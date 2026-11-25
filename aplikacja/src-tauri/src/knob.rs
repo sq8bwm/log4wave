@@ -14,7 +14,7 @@
 use serde_json::json;
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const DEFAULT_PATH: &str = "/dev/input/by-id/usb-413d_553a-event-if01";
 /// nazwa urządzenia w input-remapperze (klucz w ~/.config/input-remapper-2/config.json → autoload)
@@ -172,6 +172,7 @@ fn read_device(_c: &KnobCfg, _rx: &mpsc::Receiver<KnobCfg>, _emit: &Emit) -> Res
 fn read_device(c: &KnobCfg, rx: &mpsc::Receiver<KnobCfg>, emit: &Emit) -> Result<Option<KnobCfg>, String> {
     use std::io::Read;
     use std::os::fd::AsRawFd;
+    use std::time::Instant;
     if std::path::Path::new(&c.path).exists() {
         hold_remapper(&c.remapper);
     }

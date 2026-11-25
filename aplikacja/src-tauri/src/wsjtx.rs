@@ -346,6 +346,7 @@ fn open_socket(addr: SocketAddrV4) -> Result<(UdpSocket, bool), String> {
     if multicast {
         // wspólnie z innymi słuchaczami tej grupy (GridTracker, JTAlert…)
         s.set_reuse_address(true).map_err(|e| e.to_string())?;
+        #[cfg(unix)]   // na Windows SO_REUSEADDR (wyżej) już pozwala dzielić port; SO_REUSEPORT jest tylko w Uniksie
         let _ = s.set_reuse_port(true);
         let bind = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, addr.port());
         s.bind(&SocketAddr::V4(bind).into()).map_err(|e| format!("{addr}: {e}"))?;
