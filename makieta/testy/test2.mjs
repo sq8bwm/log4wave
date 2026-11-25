@@ -1,0 +1,25 @@
+import { createRequire } from "module";
+const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
+const puppeteer = require("puppeteer-core");
+const out = (process.argv[2] || "/tmp");
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
+const p = await b.newPage(); await p.setViewport({ width: 1500, height: 520 });
+await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // testy sprawdzają polskie teksty
+const errors = []; p.on("pageerror", e => errors.push(String(e)));
+await p.goto(new URL("../index.html", import.meta.url).href);
+const btn = () => p.$eval("#extrabtn", e => e.textContent + (e.classList.contains("on") ? " (jasny)" : ""));
+console.log("na start:", await btn());
+await p.click("#extrabtn");
+await p.click('#extramenu input[data-p="SQ8BWA"]'); await p.click('#extramenu input[data-p="SN0LPU"]');
+console.log("po wyborze 2:", await btn(), "| menu otwarte:", await p.$eval("#extramenu", e => e.classList.contains("open")));
+await p.screenshot({ path: out + "/lista-znakow.png", clip: { x: 850, y: 0, width: 650, height: 200 } });
+await p.click("#call");
+console.log("po kliknięciu obok, menu otwarte:", await p.$eval("#extramenu", e => e.classList.contains("open")), "|", await p.$eval("#extrabtn", e => e.title));
+await p.keyboard.down("Control"); await p.keyboard.press("1"); await p.keyboard.up("Control");
+console.log("po Ctrl+1:", await btn());
+await p.click('#extramenu input[data-p="SN0LPU"]').catch(() => {});
+await p.click("#extrabtn"); await p.click('#extramenu input[data-p="SN0LPU"]');
+console.log("po odznaczeniu wszystkiego:", await btn());
+console.log("nagłówek:", await p.$eval("table.log th:last-child", e => e.textContent + " / " + e.title));
+console.log("błędy strony:", errors.length ? errors : "brak");
+await b.close();

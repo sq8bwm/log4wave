@@ -1,0 +1,60 @@
+# QSOnik (nazwa robocza)
+
+Logger krótkofalarski na komputer — szybkie wpisywanie łączności, radio przez CAT i synchronizacja z
+[Wavelogiem](https://github.com/wavelog/wavelog). Polski i angielski interfejs.
+
+> Wczesna wersja, rozwijana na potrzeby autora (SQ8BWM). Działa na co dzień na Linuksie; Windows i macOS budują się
+> w GitHub Actions, ale są mniej sprawdzone.
+
+## Co umie
+
+- **Log**: szybki formularz (Tab, skróty), edycja, zmiana masowa, filtrowanie, kolumny do ułożenia, menu pod prawym
+  przyciskiem, kilka znaków naraz (dodatkowe znaki do jednej łączności).
+- **Wavelog (API v2)**: dwustronna synchronizacja z rozwiązywaniem konfliktów, wysyłka zaraz po zapisie (bez sieci —
+  później), konta osobiste i klubowe, lokalizacje (stacje) zakładane i zmieniane z loggera, przenoszenie łączności
+  między lokalizacjami.
+- **Radio (CAT)** przez rigctld (Hamlib NET; także wfweb / wfview): częstotliwość, emisja, moc, strojenie kółkiem
+  i pokrętłem, nadawanie (PTT), zegar radia, zasilanie.
+- **WSJT-X** (UDP): łączności z WSJT-X / JTDX / MSHV do logu; wysyłka łączności przez UDP (ADIF i „Logged ADIF”).
+- **DX Cluster**: lista spotów z kolorami (nowy kraj / nowe pasmo), strojenie kliknięciem, wysyłanie spotów.
+- **Mapa** (OpenStreetMap): moje QTH, korespondent i droga po kole wielkim, spoty, wcześniejsze łączności,
+  szara strefa; tryb ciemny.
+- **Dane o korespondencie** z Waveloga (callbook: HamQTH, QRZ.com), kraj DXCC z tabeli cty.csv.
+- **Bezpieczeństwo danych**: baza SQLite, kopie dzienne i przed każdą zmianą schematu, tokeny w systemowym sejfie haseł.
+- Pokrętło USB do strojenia (na razie tylko Linux).
+
+## Wymagania
+
+- Linux z WebKitGTK 4.1 (Ubuntu 22.04+, Mint 21+, Debian 12+), Windows 10/11 (WebView2) albo macOS.
+- Wavelog z API v2 (gałąź `dev`) — do synchronizacji; bez niego logger działa lokalnie.
+- Opcjonalnie: rigctld / wfweb (CAT), WSJT-X, internet (Wavelog, cluster, mapa).
+
+## Budowanie
+
+```sh
+# Linux: biblioteki
+sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+# program do uruchomienia
+cargo build --release            # wynik: aplikacja/src-tauri/target/release/logger
+# instalatory (deb, rpm, AppImage / msi, exe / dmg)
+cd aplikacja && npx @tauri-apps/cli@2 build
+```
+
+Instalatory dla wszystkich systemów buduje też GitHub Actions (`.github/workflows/wydanie.yml`).
+
+## Struktura
+
+- `aplikacja/src-tauri/` — część systemowa (Rust, Tauri 2): baza, synchronizacja, CAT, UDP, cluster, mapa.
+- `aplikacja/ui/` — okno (HTML/JS); źródło w `makieta/` (działa też w przeglądarce, na danych przykładowych).
+- `makieta/testy/` — testy okna (Chrome bez okna, `npm install` w tym katalogu, potem `uruchom.sh`).
+- `atrapa-wavelog/`, `narzedzia/` — atrapy Waveloga i rigctld oraz testy całości.
+
+## Licencja
+
+GPL-3.0 — zob. [LICENSE](LICENSE).
+
+---
+
+**English:** an amateur radio logger for the desktop — fast QSO entry, CAT via rigctld, two-way sync with Wavelog
+(API v2), WSJT-X UDP, DX Cluster, OpenStreetMap map. Polish and English UI. Early version; daily use on Linux,
+Windows/macOS builds via GitHub Actions. Licensed under GPL-3.0.

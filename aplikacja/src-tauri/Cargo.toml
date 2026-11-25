@@ -1,0 +1,36 @@
+[package]
+name = "logger"
+version = "0.1.0"
+description = "Logger stacji SQ8BWM — prototyp (krok 1: baza SQLite i import z QLoga)"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# bundled: własna kopia SQLite w programie — bez zależności od wersji w systemie
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+# dup2: komunikaty programu w trybie okna do logger.log (wersja z Cargo.lock — już w zależnościach Tauri)
+libc = "0.2"
+# kopie bazy pakowane gzipem (92 MB → 10 MB); wersja z Cargo.lock — już w zależnościach Tauri
+flate2 = "1"
+# nasłuch UDP z WSJT-X: multicast wspólnie z innymi słuchaczami (SO_REUSEADDR); wersja z Cargo.lock (Tokio)
+socket2 = { version = "0.6", features = ["all"] }
+uuid = { version = "1", features = ["v4"] }
+# zdjęcia korespondentów do okna jako data: URL; wersja z Cargo.lock — już w zależnościach Tauri
+base64 = "0.22"
+dirs = "5"
+# tokeny Waveloga w systemowym sejfie haseł (Linux: Secret Service / GNOME Keyring; macOS / Windows: natywne)
+# klient HTTP Waveloga (blokujący, TLS przez rustls — bez zależności od OpenSSL)
+ureq = { version = "2", features = ["json"] }
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
+
+# Windows: stderr programu okienkowego do logger.log (SetStdHandle); wersja z Cargo.lock — już w zależnościach Tauri
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_Foundation"] }
+
+# profil release — w ../../Cargo.toml (obszar roboczy)

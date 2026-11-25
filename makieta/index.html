@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title data-i18n="app.title">Logger — makieta</title>
+<style>
+  :root {
+    --bg: #1e1f22; --panel: #26282c; --panel2: #2d3035; --line: #3a3d43;
+    --text: #e6e6e6; --dim: #9aa0a6; --accent: #4f9cf0; --ok: #57c26b; --warn: #e3b341; --hit: #f0c674; --bad: #e5534b;
+    --input: #18191c; --row2: #26282c; --hover: #2c3a4f; --topbar: #15161a;
+    --tpota: #7fdc93; --twwff: #7cc4ef; --tsota: #f0c477; --tiota: #c3a3f0; --tsig: #cfcfcf;
+    /* czcionki (ustawienia → Ogólne): tekst oraz znaki i liczby */
+    --font-ui: "Noto Sans", "DejaVu Sans", sans-serif; --font-mono: "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-style: normal; font-weight: normal; font-size: 14px; line-height: 1.35; font-family: var(--font-ui);
+         height: 100vh; display: grid; grid-template-rows: auto auto 1fr auto;
+         min-width: 1200px; min-height: 600px; }   /* jak minimalne okno aplikacji (tauri.conf.json) — niżej układ by się nakładał */
+  input, select, button { font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--line);
+         border-radius: 4px; padding: 4px 6px; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { background: var(--panel2); cursor: pointer; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+  /* listy rozwijane i paski przewijania w kolorach skórki (WebKit rysuje je inaczej niż Chrome) */
+  select { -webkit-appearance: none; appearance: none; background-color: var(--input); color: var(--text); padding-right: 24px;
+           background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+           background-position: calc(100% - 14px) 55%, calc(100% - 9px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+  select option { background: var(--panel2); color: var(--text); }
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: var(--panel); }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; border: 3px solid var(--panel); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--dim); }
+
+  button:hover { border-color: var(--accent); }
+  .meta { color: var(--dim); }
+
+  /* górny pasek: radio, profil, lokalizacja, dodatkowe znaki */
+  #top { display: flex; flex-wrap: wrap; row-gap: 6px; align-items: center; gap: 18px; padding: 8px 12px; background: var(--topbar); border-bottom: 1px solid var(--line); }
+  #radio { display: flex; align-items: center; gap: 12px; }
+  #radio .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); display: inline-block; align-self: center; }
+  #freq { font-style: normal; font-weight: 600; font-size: 22px; line-height: 1; font-family: var(--font-mono); letter-spacing: 1px; cursor: text; }
+  #freq input { font: inherit; width: 9.5em; padding: 0 4px; }
+  #radio .dot { cursor: pointer; }
+  #radio .dot.lost { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
+  #radio .dot.manual { background: var(--dim); }
+  #catmode { padding: 1px 7px; font-size: 12px; }
+  #radioedit { display: inline-flex; gap: 6px; align-items: center; }
+  [hidden] { display: none !important; }
+  #radioedit input, #radioedit select { padding: 2px 5px; }
+  #freq .d { cursor: ns-resize; border-radius: 2px; }
+  #freq .d:hover { background: var(--hover); color: var(--hit); }
+  #freq input { font: inherit; width: 8em; padding: 0 4px; }
+  #knob { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); position: relative; cursor: grab; align-self: center;
+          background: radial-gradient(circle at 35% 30%, var(--panel2), var(--input)); flex: none; touch-action: none; }
+  #knob .mark { position: absolute; left: 50%; top: 3px; width: 3px; height: 9px; margin-left: -1.5px; background: var(--accent); border-radius: 2px; }
+  #knob:active { cursor: grabbing; }
+  /* zasilanie radia (25.11): kolor = stan — zielony włączone, szary wyłączone, żółty w trakcie / nieznany */
+  #pwrbtn { padding: 0 6px; font-size: 15px; line-height: 22px; border-radius: 50%; width: 26px; height: 26px; color: var(--dim); }
+  #pwrbtn.on { color: var(--ok); border-color: var(--ok); } #pwrbtn.pending { color: var(--warn); border-color: var(--warn); }
+  /* nadawanie (25.11): napis TX, gdy przypisane; w czasie nadawania gałka czerwona */
+  #knobtx { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
+    color: var(--dim); pointer-events: none; letter-spacing: .5px; }
+  #knob.txon { border-color: var(--bad); background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+  #knob.hastx .mark { top: 1px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; }   /* kropka przy brzegu — nie zachodzi na „TX” */
+  #knob.txon #knobtx { color: #fff; } #knob.txon .mark { background: #fff; }
+  #kstep { padding: 1px 6px; font-size: 12px; align-self: center; }
+  /* pasek radia: małe listy bez strzałki (w WebKicie nachodziła na wartość), rozwijają się kliknięciem jak zwykle */
+  #kstep, #radioedit select { background-image: none; padding-right: 6px; }
+  #timebox.manualtime input { border-color: var(--warn); color: var(--warn); }
+  input.ro { color: var(--dim); background: var(--panel); cursor: default; }
+  #qtime.ro, #qdur { cursor: pointer; }
+  #qtime.flash { animation: flash 1s ease-out; }
+  input.badval { border-color: var(--bad) !important; color: var(--bad) !important; }
+  select.noprof:disabled { border-color: var(--warn); color: var(--warn); opacity: 1; }   /* pusta baza: brak profilu */
+  /* synchronizacja: przycisk z liczbą spraw do decyzji, raport i lista decyzji */
+  #syncbtn { position: relative; padding: 2px 7px; margin-left: -4px; }
+  #syncbtn.run { color: var(--accent); border-color: var(--accent); }
+  /* liczba spraw do decyzji — osobny przycisk (20.11: wewnątrz ⟳ łatwo było trafić w liczbę zamiast w synchronizację) */
+  #syncbadge { color: var(--warn); border-color: var(--warn); font-weight: 700; padding: 2px 6px; margin-left: -4px; }
+  #syncstat { margin-left: 14px; }
+  #udpstat { margin-left: 14px; cursor: pointer; } #udpstat.bad { color: var(--bad); }
+  .udpt { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin-bottom: 6px; }
+  .udpt .r1 { display: grid; grid-template-columns: auto 1fr 15em 7.5em auto; gap: 6px; align-items: center; }
+  .udpt .r2 { display: flex; gap: 14px; align-items: center; margin-top: 6px; color: var(--dim); }
+  #setmenu .udpt .r2 input[type=text] { flex: 1; } #setmenu .udpt label { flex-direction: row; gap: 5px; align-items: center; color: var(--text); white-space: nowrap; }
+  .udpt input[type=checkbox] { width: auto; }
+  #wsjtxstat { cursor: pointer; } #wsjtxstat.bad { color: var(--bad); } #wsjtxstat.tx { color: var(--warn); }
+  #syncstat.click { cursor: pointer; text-decoration: underline dotted; }
+  #syncstat.bad { color: var(--bad); } #syncstat.warn { color: var(--warn); }
+  .modalbg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 35; }
+  .modalbg[hidden] { display: none; }
+  .modal { width: min(980px, 94vw); max-height: 88vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: 12px 14px; }
+  .modal .sethead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .modal h3 { margin: 0; }
+  .modalbody { overflow: auto; padding-right: 4px; min-height: 0; }
+  .modal .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+  .modal .btns:empty { display: none; }
+  .modal h4 { margin: 12px 0 6px; color: var(--accent); }
+  .modal .dry { border: 1px solid var(--warn); color: var(--warn); padding: 6px 10px; border-radius: 4px; margin-bottom: 8px; }
+  .modal .err { color: var(--bad); }
+  .modal details { margin: 2px 0; } .modal summary { cursor: pointer; }
+  .modal .ex { font-family: var(--font-mono); font-size: 12px; color: var(--dim); white-space: pre-wrap; margin: 2px 0 6px 16px; }
+  .modal table.st { width: 100%; }
+  #syncprog { width: 100%; height: 14px; margin: 10px 0 6px; accent-color: var(--accent); }
+  .modal table.st td.n { text-align: right; font-variant-numeric: tabular-nums; padding-left: 16px; }
+  .dec { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin: 6px 0; }
+  .dec .head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .dec .head b { font-family: var(--font-mono); }
+  .dec .acts { margin-left: auto; display: flex; gap: 6px; }
+  .dec table { margin-top: 4px; } .dec td.l { color: var(--hit); } .dec td.r { color: var(--accent); }
+  .decsec .bar { display: flex; gap: 8px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+  .decsec .rows { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+  .decsec .rows label { display: flex; flex-direction: row; gap: 8px; align-items: center; color: var(--text); margin: 0; padding: 1px 6px; font-family: var(--font-mono); font-size: 12px; cursor: pointer; }
+  .decsec .rows label input { width: auto; }
+  .wlform { display: grid; grid-template-columns: 2fr 1fr 1fr 2fr auto; gap: 6px; align-items: end; margin-top: 8px; }
+  /* okno ustawień: działy po lewej, treść po prawej; zmiany działają od razu (bez „Zapisz”) */
+  #setbg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; }
+  #setbg[hidden] { display: none; }
+  #setbox { width: min(900px, 92vw); height: min(620px, 88vh); display: grid; grid-template-rows: auto 1fr; padding: 12px 14px; }
+  #setbox .sethead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #setbox h3 { margin: 0; }
+  #setbox .setcols { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; min-height: 0; }
+  #setnav { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); padding-right: 10px; overflow: auto; }
+  #setnav button { text-align: left; background: transparent; border-color: transparent; padding: 5px 8px; }
+  #setnav button.on { background: var(--hover); border-color: var(--accent); color: var(--hit); }
+  #setnav button .soon { color: var(--dim); font-size: 11px; }
+  #setmenu { overflow: auto; padding-right: 4px; }
+  #setmenu h4 { margin: 0 0 6px; color: var(--accent); }
+  #setmenu .chk { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 4px 10px; margin: 8px 0; }
+  #setmenu .chk label { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 13px; margin: 0; cursor: pointer; }
+  #setmenu .chk input { width: auto; }
+  #setmenu .mrow { display: grid; grid-template-columns: 150px 1fr; gap: 4px 10px; padding: 4px 0; border-bottom: 1px solid var(--line); align-items: start; }
+  #setmenu .mrow .chk { margin: 0; }
+  #setmenu .mrow > label { font-weight: 600; flex-direction: row; align-items: center; gap: 6px; color: var(--text); margin: 0; font-size: 13px; cursor: pointer; }
+  #setmenu #modefilter { width: 220px; margin: 4px 0 6px; }
+  #setmenu .note { color: var(--dim); font-size: 12px; margin: 6px 0; line-height: 1.5; }
+  #setmenu .plan { border: 1px dashed var(--line); border-radius: 4px; padding: 8px 10px; margin-top: 10px; color: var(--dim); font-size: 12px; line-height: 1.5; }
+  #setmenu .plan b { color: var(--warn); }
+  #setmenu fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 8px 0; padding: 6px 10px 8px; }
+  #setmenu fieldset[disabled] { opacity: .6; }
+  #setmenu #lkfields { margin: 2px 0 6px 22px; }
+  #setmenu #lkfields.off { opacity: .5; }
+  #setmenu legend { color: var(--dim); font-size: 12px; padding: 0 4px; }
+  html.app #statusnote[data-i18n], html.app #statusdata[data-i18n] { visibility: hidden; }
+  #setmenu button.mini { padding: 0 5px; font-size: 12px; line-height: 18px; }
+  #setmenu .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  #locdlg label, #movedlg label { display: flex; flex-direction: column; gap: 3px; color: var(--dim); font-size: 12px; margin-top: 4px; }
+  #locdlg label.inl { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 13px; margin-top: 8px; }
+  #locdlg label.inl input { width: auto; }
+  #locdlg .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  #locdlg .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 10px; }
+  #locdlg .note, #movedlg .note { color: var(--dim); font-size: 12px; line-height: 1.5; white-space: pre-line; margin-top: 4px; }
+  #locdlg .err { color: var(--bad); font-size: 13px; }
+  #setmenu table.st { border-collapse: collapse; width: 100%; font-size: 13px; }
+  #setmenu table.st td, #setmenu table.st th { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #setmenu table.st th { color: var(--dim); font-weight: normal; font-size: 12px; }
+  #setmenu label { display: flex; flex-direction: column; gap: 3px; color: var(--dim); font-size: 12px; margin-top: 6px; }
+  #setmenu .pv { font-style: normal; font-weight: normal; font-size: 13px; line-height: normal; font-family: var(--font-mono); color: var(--text); margin-top: 6px; }
+  #setmenu .legend { font-style: normal; font-weight: normal; font-size: 11px; line-height: normal; font-family: var(--font-mono); color: var(--dim); margin-top: 6px; line-height: 1.5; }
+  @keyframes flash { from { background: var(--hit); color: var(--bg); } to { background: var(--input); } }
+  #mpwr { width: 4em; }
+  .catwarn { color: var(--bad); font-weight: 600; font-size: 12px; }
+  #selbar { display: flex; gap: 6px; align-items: center; }
+  #selinfo { color: var(--accent); font-weight: 600; }
+  #bulkbg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 20; }
+  #bulkbox { width: 520px; display: grid; gap: 10px; }
+  #bulkbox h3 { margin: 0; }
+  #bulkbox label { display: flex; flex-direction: column; gap: 1px; color: var(--dim); font-size: 12px; line-height: 1.15; }
+  #bulkbox .row { display: flex; gap: 14px; align-items: center; }
+  #bulkbox .btns { display: flex; gap: 8px; justify-content: flex-end; }
+  #editbg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 20; }
+  #editbg[hidden] { display: none; }
+  #editbox { width: 760px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 10px; }
+  #editbox h3 { grid-column: span 6; margin: 0; }
+  #editbox label { display: flex; flex-direction: column; gap: 1px; color: var(--dim); font-size: 12px; line-height: 1.15; }
+  #editbox input, #editbox select { width: 100%; min-width: 0; }
+  #editbox #e_loc:disabled { opacity: 1; color: var(--text); cursor: default; }
+  #rows td.loc-none { color: var(--dim); font-style: italic; }
+  #editbox .w2 { grid-column: span 2; } #editbox .w3 { grid-column: span 3; } #editbox .w6 { grid-column: span 6; }
+  #editbox .btns { grid-column: span 6; display: flex; gap: 8px; }
+  #editbox .btns .del { margin-right: auto; border-color: var(--bad); color: var(--bad); }
+  #e_ref { text-transform: uppercase; font-family: var(--font-mono); }
+  table.log tr.sel td { background: var(--hover) !important; box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
+  #profiles { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  #location { max-width: 250px; }   /* 300 → 250: miejsce na ⟳ i liczbę spraw przy 1200 px i szerokich czcionkach (test30) */
+  .popsel { position: relative; }
+  #extrabtn { min-width: 30px; padding: 2px 8px; font-weight: 700; color: var(--dim); }
+  #extrabtn.on { color: var(--bg); background: var(--hit); border-color: var(--hit); }
+  .menu { position: absolute; top: 110%; z-index: 6; background: var(--panel2); border: 1px solid var(--line);
+          border-radius: 4px; padding: 6px 10px; display: none; min-width: 170px; }
+  .menu.open { display: block; }
+  #extramenu { right: 0; min-width: 330px; }
+  #extramenu .row { display: grid; grid-template-columns: auto 80px 1fr auto; gap: 8px; align-items: center; padding: 3px 0; }
+  #extramenu select { padding: 1px 4px; font-size: 12px; }
+  #extramenu kbd { color: var(--dim); font-size: 11px; }
+  #settings { color: var(--dim); }
+
+  /* środek: formularz + info */
+  #middle { display: grid; grid-template-columns: var(--formcol, minmax(460px, 1.1fr)) minmax(0, 1fr); gap: 10px; padding: 10px 12px 0;
+    position: relative; height: var(--midh, auto); box-sizing: border-box; min-height: 0; }
+  #middle > .box { min-height: 0; }
+  #infobox #info { overflow-y: auto; min-height: 0; }
+  /* granice do przeciągania (24.11, Marek): formularz | panel, górna część | log, log | spoty, dane | mapa/spoty;
+     rozmiary zapamiętane, dwuklik — domyślny */
+  .grip { position: absolute; z-index: 5; } .grip:hover, .grip.drag { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .grip.v { cursor: col-resize; width: 8px; } .grip.h { cursor: row-resize; height: 8px; }
+  #gripA { top: 10px; bottom: 0; left: calc(var(--formw, 0px) + 12px + 1px); }
+  #gripB { left: 12px; right: 12px; bottom: -9px; }
+  #gripC { top: 0; bottom: 0; left: -10px; }
+  #gripD { display: none; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+  #form { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px 10px; align-content: start; }
+  #form input { width: 100%; min-width: 0; }
+  #form label { display: flex; flex-direction: column; gap: 1px; color: var(--dim); font-size: 12px; line-height: 1.15; }
+  #form .w2 { grid-column: span 2; } #form .w3 { grid-column: span 3; } #form .w4 { grid-column: span 4; } #form .w6 { grid-column: span 6; }
+  #call { font-style: normal; font-weight: 600; font-size: 30px; line-height: 1.15; font-family: var(--font-mono); text-transform: uppercase; padding: 3px 8px; }
+  #form .rst { font-style: normal; font-weight: 600; font-size: 30px; line-height: 1.15; font-family: var(--font-mono); text-align: center; padding: 3px 6px; }
+  #ref::placeholder { text-transform: none; }
+  #ref { text-transform: uppercase; font-family: var(--font-mono); }
+  #reftags { min-height: 20px; display: flex; flex-wrap: wrap; gap: 4px; }
+  kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--text);
+        font-style: normal; font-weight: normal; font-size: 12px; line-height: normal; font-family: var(--font-mono); white-space: nowrap; }
+  #helpbg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; }
+  #helpbox { width: 720px; max-height: 85vh; overflow: auto; }
+  #helpbox h3 { margin: 0 0 6px; } #helpbox h4 { margin: 12px 0 4px; color: var(--accent); }
+  #helpbox table { border-collapse: collapse; width: 100%; }
+  #helpbox td { padding: 3px 8px 3px 0; vertical-align: top; } #helpbox td:first-child { width: 210px; }
+  #helpbox .close { float: right; }
+
+  .tag { display: inline-block; border-radius: 3px; padding: 0 5px; font-style: normal; font-weight: 600; font-size: 11px; line-height: 17px; font-family: var(--font-mono); white-space: nowrap; }
+  .tag i { font-style: normal; opacity: .75; margin-right: 4px; }
+  /* etykiety referencji: jeden kolor na program ze skórki; tło = ten kolor wmieszany w panel */
+  .t-POTA { --c: var(--tpota); } .t-WWFF { --c: var(--twwff); } .t-SOTA { --c: var(--tsota); }
+  .t-IOTA { --c: var(--tiota); } .t-SIG { --c: var(--tsig); } .t-BAD { --c: var(--bad); }
+  /* tekst domieszany do koloru tekstu skórki: w ciemnych jaśnieje, w jasnej ciemnieje — kontrast ≥ 4.5 w każdej */
+  .tag { background: color-mix(in srgb, var(--c) 18%, var(--panel)); color: color-mix(in srgb, var(--c) 65%, var(--text)); }
+
+  #info h2 { margin: 0 0 4px; font-size: 22px; font-family: var(--font-mono); }
+  #info .sub { color: var(--dim); margin-bottom: 8px; }
+  #info table { border-collapse: collapse; }
+  #info td { padding: 2px 10px 2px 0; vertical-align: top; }
+  #info td:first-child { color: var(--dim); }
+  #lkbox { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  #lkbox::after { content: ""; display: block; clear: both; }
+  #lkbox img.thumb { float: right; max-height: 160px; max-width: min(220px, 45%); margin: 0 0 6px 10px; border-radius: 4px; cursor: zoom-in; }
+  #lkbox .meta { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  #photobg { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 8px; z-index: 70; cursor: zoom-out; }
+  #photobg img { max-width: 94vw; max-height: 88vh; border-radius: 4px; box-shadow: 0 4px 24px rgba(0,0,0,.6); }
+  #photobg div { color: #ddd; }
+  .new { color: var(--warn); font-weight: 600; }
+  /* panel korespondenta: szeroki — dane i mapa obok siebie; wąski — zakładki (zapytanie o szerokość samego panelu) */
+  #infobox { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; }
+  #infotabs { display: flex; gap: 4px; margin-bottom: 8px; }
+  #infotabs button { padding: 1px 10px; font-size: 12px; }
+  #infotabs button.on { border-color: var(--accent); color: var(--hit); }
+  #infowrap { flex: 1; min-height: 0; position: relative; }
+  #infowrap:not(.tab-map) #map { display: none; }
+  #infowrap:not(.tab-spots) #spots { display: none; }
+  #infowrap.tab-map #info, #infowrap.tab-spots #info { display: none; }
+  /* szeroki: dane zawsze, prawa kolumna — Mapa albo Spoty (przełącznik nad nią; bez clustra przełącznika nie ma) */
+  @container (min-width: 620px) {
+    #infotabs { justify-content: flex-end; }
+    #infotabs button[data-tab="info"], #infotabs:not(.has-spots) { display: none; }
+    #infowrap { display: grid; grid-template-columns: minmax(0, var(--infol, 1fr)) minmax(0, var(--infor, 1fr)); gap: 12px; }
+    #infowrap > #info { grid-column: 1; grid-row: 1; } #infowrap > #map, #infowrap > #spots { grid-column: 2; grid-row: 1; }
+    #gripD { display: block; grid-column: 1; grid-row: 1; justify-self: end; position: relative; margin-right: -10px; height: 100%; }
+    #infowrap.nomap:not(.spots-tab) #gripD { display: none; }
+    #infowrap #info { display: block !important; }
+    #infowrap:not(.tab-spots) #map { display: flex !important; }
+    #infowrap.tab-spots #spots { display: flex !important; }
+    /* bez mapy (⚙ → Mapa): dane na całą szerokość; spoty w zakładce — stale w prawej kolumnie, bez przełącznika */
+    #infotabs.nomap { display: none; }
+    #infowrap.nomap #map { display: none !important; }
+    #infowrap.nomap:not(.spots-tab) { grid-template-columns: minmax(0, 1fr); }
+    #infowrap.nomap.spots-tab #spots { display: flex !important; }
+  }
+  #infotabs.nomap button[data-tab="map"] { display: none; }
+  #spots { flex-direction: column; min-height: 0; height: 100%; font-size: 12px; }
+  #spots .head { color: var(--dim); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+  #spots .head .bad { color: var(--bad); } #spots .head .ok { color: var(--ok); }
+  #spots .list { overflow-y: auto; min-height: 0; flex: 1; }
+  #spots table { border-collapse: collapse; width: 100%; }
+  #spots td { padding: 1px 6px 1px 0; white-space: nowrap; font-family: var(--font-mono); cursor: pointer; }
+  #spots td.cm { font-family: var(--font-ui); color: var(--dim); overflow: hidden; text-overflow: ellipsis; max-width: 14em; }
+  #spots tr:hover td { background: var(--hover); }
+  #spots tr.sp-new .c { color: var(--accent); font-weight: 700; } #spots tr.sp-band .c { color: var(--warn); } #spots tr.sp-worked .c { color: var(--dim); }
+  #spots tr.mine td { background: color-mix(in srgb, var(--ok) 22%, transparent); }
+  #spots td.dx { font-size: 11px; } #spots td.dx-new { color: var(--bad); font-weight: 700; } #spots td.dx-band { color: var(--warn); font-weight: 600; }
+  #spots td.dx-ok { color: var(--dim); }
+  #spots tr.near td { box-shadow: inset 0 1px var(--accent), inset 0 -1px var(--accent); }
+  #radioview .click { cursor: pointer; border-bottom: 1px dotted var(--dim); } #radioview .click:hover { color: var(--accent); }
+  #radiomenu { position: fixed; z-index: 65; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 0;
+    box-shadow: 0 4px 16px rgba(0,0,0,.5); max-height: 70vh; overflow-y: auto; }
+  #ctxmenu { position: fixed; z-index: 65; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 0;
+    box-shadow: 0 4px 16px rgba(0,0,0,.5); min-width: 200px; }
+  #ctxmenu div { padding: 3px 14px; cursor: pointer; white-space: nowrap; } #ctxmenu div:hover { background: var(--hover); }
+  #mapmenu { position: fixed; z-index: 65; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 4px 0;
+    box-shadow: 0 4px 16px rgba(0,0,0,.5); min-width: 240px; font-size: 13px; }
+  #mapmenu label { display: flex; gap: 8px; align-items: center; padding: 3px 12px; cursor: pointer; } #mapmenu label:hover, #mapmenu .act:hover { background: var(--hover); }
+  #mapmenu input[type=checkbox], #mapmenu input[type=radio] { width: auto; margin: 0; }
+  #mapmenu .dim { display: flex; gap: 8px; align-items: center; padding: 4px 12px; color: var(--dim); font-size: 12px; } #mapmenu .dim input { flex: 1; }
+  #mapmenu .dim b { color: var(--text); min-width: 3em; text-align: right; } #mapmenu .act { padding: 3px 12px; cursor: pointer; }
+  #mapmenu .legend { padding: 3px 12px; color: var(--dim); font-size: 12px; line-height: 1.5; white-space: pre-line; }
+  #mapmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  #ctxmenu div.danger { color: var(--bad); } #ctxmenu hr { border: 0; border-top: 1px solid var(--line); margin: 3px 0; }
+  #radiomenu div { padding: 3px 14px; cursor: pointer; white-space: nowrap; } #radiomenu div:hover, #radiomenu div.on { background: var(--hover); }
+  #dxcstat { margin-left: 14px; color: var(--ok); cursor: pointer; } #dxcstat.bad { color: var(--bad); }
+  #spots .head button { padding: 0 8px; font-size: 12px; }
+  #map { height: 100%; min-height: 120px; border: 1px dashed var(--line); border-radius: 4px; color: var(--dim);
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; text-align: center; padding: 6px; box-sizing: border-box; }
+  #map svg { width: 100%; max-height: 150px; flex: 1; min-height: 0; }
+  #map svg circle { fill: none; stroke: var(--line); }
+  #map svg text { fill: var(--dim); font-size: 8px; text-anchor: middle; dominant-baseline: middle; }
+  #map svg .path { stroke: var(--hit); stroke-width: 2; stroke-linecap: round; }
+  #map svg .lp { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 2 2; }
+  #map svg .me { fill: var(--accent); stroke: none; }
+  /* mapa OpenStreetMap (25.11) */
+  #map.osm { display: block; padding: 0; position: relative; overflow: hidden; border-style: solid; background: #aad3df; cursor: grab; touch-action: none; }
+  #map.osm.dark { background: #1c2a33; }
+  #map.osm.drag { cursor: grabbing; } #map.osm.hot { cursor: pointer; }
+  #map.osm .tiles { position: absolute; inset: 0; } #map.osm .tiles img { position: absolute; width: 256px; height: 256px; user-select: none; -webkit-user-drag: none; }
+  #map.osm canvas { position: absolute; inset: 0; pointer-events: none; }
+  #map.osm .mapinfo { position: absolute; left: 6px; top: 6px; background: rgba(20,22,26,.78); color: #fff; padding: 2px 7px; border-radius: 4px;
+    font: 600 13px var(--font-mono); pointer-events: none; } #map.osm .mapinfo:empty { display: none; }
+  #map.osm .attr { position: absolute; right: 0; bottom: 0; background: rgba(255,255,255,.75); color: #333; font-size: 10px; padding: 1px 4px; text-decoration: none; }
+  #map.osm .maptip { position: absolute; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px;
+    font-size: 12px; white-space: nowrap; pointer-events: none; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  #map .dir { color: var(--text); font-style: normal; font-weight: 600; font-size: 14px; line-height: normal; font-family: var(--font-mono); }
+
+  /* log */
+  #lowrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
+  #logwrap { display: grid; grid-template-rows: auto 1fr; margin: 10px 12px 0; min-height: 140px; }
+  /* lista spotów na prawo od logu (⚙ → DX Cluster → miejsce) — pełna wysokość logu */
+  #spotside { position: relative; width: var(--spotw, 400px); margin: 10px 12px 0 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+    padding: 6px 8px; box-sizing: border-box; display: flex; min-height: 0; }
+  #spotside[hidden] { display: none; }
+  #spotside #spots { display: flex !important; flex: 1; width: 100%; }
+  #searchbar { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
+  #search { width: 280px; }
+  #fieldmenu { left: 0; }
+  #fieldmenu label { display: block; padding: 2px 0; cursor: pointer; }
+  #filterinfo { color: var(--dim); margin-left: auto; }
+  #tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  table.log { border-collapse: collapse; font-size: 13px; }
+  table.log.fixed { table-layout: fixed; }
+  table.log th { position: sticky; top: 0; background: var(--panel2); text-align: left; padding: 5px 8px; color: var(--dim);
+                 font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.log th .grip { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; }
+  table.log th .grip:hover, table.log th .grip.drag { background: var(--accent); }
+  table.log td { height: 27px; box-sizing: border-box; padding: 3px 8px; border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.log tbody tr:nth-child(even) td { background: var(--row2); }
+  table.log tr:hover td { background: var(--hover) !important; }
+  table.log td.call { font-weight: 700; font-family: var(--font-mono); }
+  mark { background: none; color: var(--hit); text-decoration: underline; }
+  .sync-wait { color: var(--warn); } .sync-ok { color: var(--ok); }
+  tr.fresh td { animation: fresh 2s ease-out; }
+  @keyframes fresh { from { background: color-mix(in srgb, var(--ok) 35%, transparent); } to { background: transparent; } }
+
+  #skinsel .menu { right: 0; min-width: 300px; }
+  #colsel .menu { right: 0; min-width: 240px; }
+  #colsmenu .colrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 1px 0; }
+  #colsmenu .colrow label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #colsmenu .colrow button { padding: 0 6px; font-size: 12px; }
+  #colsmenu .meta { font-size: 12px; margin-bottom: 6px; }
+  #colsmenu .btns { margin-top: 8px; text-align: right; }
+  table.log th.dragcol { opacity: .45; }
+  body.colmove, body.colmove * { cursor: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACrElEQVR4nJxWT4gSYRR/M7oiupd1pYxNj0uXIChDPRTiSSI9bGTitasEISR0KdAIvHTw1k0Q2aVOQiAoQpAKWdBxRW/r6tS2XQpEdKb3xm9knEZntgc/5vG+eb/ve9/7M2OBi8ljxHXEN7MOVjAvDxBvmf4H8c6MEwfm5A7HcQ1JkuQD8Tw/E0UxgupHI0cejOWaxWL5EI/HeSQFQiwW48lGa0bORhHsWa3WL4FAwN1oNCw2m002TqdTiEQi806nczabzW6iafi/G7xGPCMFTywhIUcRhEIhaT6fK76vEM/XERglOcsAW1tb5+PxeAfzQPov3GAXTIheDi7BolpWNscki+xJkDQ+FM0T5rtxg32856+wqHc3mJfLiDfMd3/dBrcwoZ8xgXuqUy0Fr4ZnTwKnd1DyJQ7i0m5wD5P4KZlMbg+Hy4I4JT4Fk8lkB9+hZAPqLvUasCoajUZAHMRFnGSje6YOPcpms1wul5OZm80m6Inf75cjWLfu8XigVCrxPp/Pls/nq2g6oAhEt9steL3eZeJcLtc/zlg54HA4wOl0yrpW1D7ERZwUgHKX97H936dSKUuhUODpJHpSq9XkTo5Go7rrgiBAJpMRy+XyHN87QFNVKcUqGkKVSqXR7Xa3YZGbK4ix4my3288xiXIfkI55UPcBvXsaDofFXq/3m82pLsBqFXWx7W8PBgMB9EW+QuoDHZGN/X5fIA6FXLsByTGe8gY+XyJ+rDComkun0c4Qh8z3WL2gNyq+I15ojQZ9MEU80uEyHNc0yJZ9QBVElaTpg6ebCIym6VUa18FgcLder+uN659sXJ+sIzCK4AQJ7rZarUkikRDZ9QDp7XZ7QmubyM1EoIj8yUyn03LOisWi6U+m2Q1IHiIOmZ5AHJlxushfBRFScnkwSU7yFwAA//9yVNo0AAAABklEQVQDAJotJOAF6LzDAAAAAElFTkSuQmCC") 12 12, all-scroll !important; }   /* przenoszenie kolumny — strzałka w cztery strony — własny obrazek: motyw whiteglass nie ma „all-scroll” ani „move”, „move” wychodzi strzałką z kwadratem (24.11) */
+  #colsmenu.at { position: fixed; top: auto; right: auto; }
+  table.log th.dropl { box-shadow: inset 3px 0 var(--accent); }
+  table.log th.dropr { box-shadow: inset -3px 0 var(--accent); }
+  #skinmenu .grid { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; margin: 8px 0; }
+  #skinmenu input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--line); background: none; }
+  #skinmenu .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  #skinmenu textarea { width: 100%; height: 70px; font-style: normal; font-weight: normal; font-size: 11px; line-height: normal; font-family: var(--font-mono); background: var(--input); color: var(--text); border: 1px solid var(--line); }
+  #status { padding: 5px 12px; color: var(--dim); border-top: 1px solid var(--line); font-size: 12px; display: flex; gap: 16px;
+            background: var(--topbar); position: relative; z-index: 2; }
+  #status .note { margin-left: auto; color: var(--warn); }
+</style>
+<script>
+// Skórka nakładana PRZED pierwszym rysowaniem strony (inaczej przez chwilę widać domyślną).
+const BUILTIN_SKINS = {
+  "Ciemna": { bg:"#1e1f22", topbar:"#15161a", panel:"#26282c", panel2:"#2d3035", input:"#18191c", text:"#e6e6e6", dim:"#9aa0a6",
+              line:"#3a3d43", row2:"#26282c", hover:"#2c3a4f", accent:"#4f9cf0", hit:"#f0c674", ok:"#57c26b", warn:"#e3b341", bad:"#e5534b",
+              tpota:"#7fdc93", twwff:"#7cc4ef", tsota:"#f0c477", tiota:"#c3a3f0", tsig:"#cfcfcf" },
+  "Kontrast (jak QLog)": { bg:"#000000", topbar:"#000000", panel:"#121212", panel2:"#2a2a2a", input:"#000000", text:"#ffffff", dim:"#c8c8c8",
+              line:"#4a4a4a", row2:"#1c1c1c", hover:"#1f4f9a", accent:"#3d8ee6", hit:"#ffd84a", ok:"#52e06a", warn:"#ffb020", bad:"#ff5c52",
+              tpota:"#6dff8a", twwff:"#6fd0ff", tsota:"#ffd36b", tiota:"#d9b6ff", tsig:"#ffffff" },
+  "Jasna": { bg:"#eef0f3", topbar:"#dde1e6", panel:"#ffffff", panel2:"#e6e9ee", input:"#ffffff", text:"#15171a", dim:"#5b6470",
+              line:"#c9ced6", row2:"#f4f6f8", hover:"#d6e6fb", accent:"#1f6fd1", hit:"#8a4600", ok:"#1f8a3a", warn:"#a86b00", bad:"#c62f27",
+              tpota:"#1e7a35", twwff:"#155f8f", tsota:"#7a4f00", tiota:"#6a3fa5", tsig:"#444444" },
+};
+// w aplikacji (Tauri) bez napisów makiety w pasku stanu od pierwszej klatki (24.11, Marek: „MAKIETA” w rogu przy starcie)
+if (window.__TAURI__) document.documentElement.classList.add("app");
+(function () {
+  try {
+    const mine = JSON.parse(localStorage.getItem("makieta-skorki") || "{}");
+    const name = localStorage.getItem("makieta-skorka") || "Ciemna";
+    const skin = Object.assign({}, BUILTIN_SKINS["Ciemna"], BUILTIN_SKINS[name] || mine[name] || {});
+    for (const k in skin) document.documentElement.style.setProperty("--" + k, skin[k]);
+    const c = parseInt(skin.bg.slice(1, 3), 16) * .299 + parseInt(skin.bg.slice(3, 5), 16) * .587 + parseInt(skin.bg.slice(5, 7), 16) * .114;
+    document.documentElement.style.colorScheme = c > 128 ? "light" : "dark";
+  } catch (e) { /* uszkodzony zapis — zostaje domyślna */ }
+  try {   // czcionki też przed pierwszym rysowaniem (wybrana pierwsza, domyślne jako zapas)
+    const f = JSON.parse(localStorage.getItem("makieta-czcionki") || "{}"), q = n => '"' + String(n).replace(/["\\]/g, "") + '"';
+    if (f.ui) document.documentElement.style.setProperty("--font-ui", q(f.ui) + ', "Noto Sans", "DejaVu Sans", sans-serif');
+    if (f.mono) document.documentElement.style.setProperty("--font-mono", q(f.mono) + ', "DejaVu Sans Mono", monospace');
+  } catch (e) { /* uszkodzony zapis — zostają domyślne */ }
+})();
+</script>
+</head>
+<body>
+<script>
+// zapamiętane rozmiary granic (app.js: applyLayout) od razu, przed narysowaniem okna — inaczej po wczytaniu logu był
+// widoczny przeskok z rozmiarów domyślnych (24.11, Marek); granice najmniejszych rozmiarów pilnuje potem app.js
+(() => { try {
+  const l = JSON.parse(localStorage.getItem("makieta-uklad") || "{}"), st = document.body.style;
+  if (l.formw) { st.setProperty("--formcol", l.formw + "px"); st.setProperty("--formw", l.formw + "px"); }
+  if (l.midh) st.setProperty("--midh", l.midh + "px");
+  if (l.spotw) st.setProperty("--spotw", l.spotw + "px");
+  if (l.infol) { st.setProperty("--infol", l.infol + "fr"); st.setProperty("--infor", (1 - l.infol) + "fr"); }
+} catch (e) {} })();
+</script>
+
+<div id="top">
+  <div id="radio">
+    <span class="dot" id="catdot"></span>
+    <button id="pwrbtn" hidden>⏻</button>
+    <button id="catmode" title="Przełącz: dane z radia (CAT) / wpisywane ręcznie" data-i18n-title="radio.catmode.title">CAT</button>
+    <span id="freq" title="Kółko myszy nad cyfrą stroi o tę cyfrę · kliknij, żeby wpisać" data-i18n-title="radio.freq.title"></span>
+    <span id="knob" title="Pokrętło: kółko myszy albo przeciąganie w kółko" data-i18n-title="radio.knob.title"><span class="mark"></span><span id="knobtx" hidden>TX</span></span>
+    <select id="kstep" title="Krok pokrętła" data-i18n-title="radio.kstep.title"><option value="10">10 Hz</option><option value="100" selected>100 Hz</option><option value="1000">1 kHz</option><option value="10000">10 kHz</option></select>
+    <span id="radioview" class="meta"><span id="rmode">USB</span> · <span id="rband">20m</span> · <span id="rpwrw"><span id="rpwr">100</span> W</span> · <span id="rrig">IC-7300 (wfweb)</span></span>
+    <span id="radioedit" hidden><select id="mband"></select> <select id="mmode"></select> <input id="mpwr" title="Moc" data-i18n-title="radio.power.title"> W</span>
+    <span id="catwarn" class="catwarn" hidden data-i18n="radio.catwarn" data-i18n-title="radio.catwarn.title" title="Brak połączenia z radiem — częstotliwość, pasmo i emisja wpisywane ręcznie (sprawdź, czy są aktualne)">⚠ brak CAT — ręcznie</span>
+  </div>
+  <div id="profiles">
+    <span class="meta" data-i18n="profile.label">Profil</span> <select id="profile"></select>
+    <span class="meta" data-i18n="loc.label">Lokalizacja</span> <select id="location" title="Lokalizacja stacji z Waveloga (przykładowe)" data-i18n-title="loc.title"></select>
+    <span class="popsel" id="extrasel"><button id="extrabtn">+</button><div class="menu" id="extramenu"></div></span>
+    <button id="helpbtn" title="Pomoc i skróty klawiszowe (F1)" data-i18n-title="app.help.title">?</button>
+    <button id="setbtn" title="Ustawienia" data-i18n-title="settings.title">⚙</button>
+    <span class="popsel" id="skinsel"><button id="skinbtn" title="Skórka kolorystyczna" data-i18n-title="skin.title">🎨</button><div class="menu" id="skinmenu"></div></span>
+    <label id="settings" title="Synchronizacja w tle z Wavelogiem (opcja)" data-i18n-title="sync.title"><input type="checkbox" id="sync" checked> Wavelog</label>
+    <button id="syncbtn" title="Synchronizuj z Wavelogiem" data-i18n-title="sync.btn.title">⟳</button><button id="syncbadge" hidden></button>
+  </div>
+</div>
+
+<div id="middle">
+  <div class="box" id="form">
+    <label class="w4"><span data-i18n="field.call">Znak</span> <input id="call" autocomplete="off" spellcheck="false"></label>
+    <label><span data-i18n="field.rs">RST nad.</span> <input id="rs" class="rst" value="59"></label>
+    <label><span data-i18n="field.rr">RST odb.</span> <input id="rr" class="rst" value="59"></label>
+    <label class="w2"><span data-i18n="field.name">Imię</span> <input id="name"></label>
+    <label class="w2"><span data-i18n="field.qth">QTH</span> <input id="qth"></label>
+    <label class="w2"><span data-i18n="field.grid">Lokator</span> <input id="grid"></label>
+    <label class="w3"><span data-i18n="field.refs">Referencje</span> <input id="ref" spellcheck="false" placeholder="np. PL-1320 SPFF-0123 · POTA:… · LLOTA:…" data-i18n-placeholder="form.ref.placeholder"></label>
+    <label class="w3"><span data-i18n="field.comment">Komentarz</span> <input id="comment"></label>
+    <div class="w6" id="timebox" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px 10px">
+      <label class="w2" id="qdatelbl"><span data-i18n="field.date">Data UTC</span> <input id="qdate" readonly tabindex="-1" class="ro" spellcheck="false"></label>
+      <label><span data-i18n="field.on">Od (UTC)</span> <input id="qtime" readonly spellcheck="false" tabindex="-1" class="ro" title="Początek: w trybie Live — chwila opuszczenia pola znaku · dwuklik = licz od teraz" data-i18n-title="time.on.title"></label>
+      <label><span data-i18n="field.off">Do (UTC)</span> <input id="qtimeoff" readonly spellcheck="false" tabindex="-1" class="ro" title="Koniec: w trybie Live — chwila zapisu; ręcznie puste = jak początek" data-i18n-title="time.off.title"></label>
+      <label><span data-i18n="field.dur">Trwanie</span> <span style="display:flex;gap:4px"><input id="qdur" readonly tabindex="-1" class="ro" style="font-family:var(--font-mono)" title="Czas trwania · dwuklik = licz od teraz" data-i18n-title="time.dur.title">
+        <button id="qrestart" tabindex="-1" title="Licz od teraz (to samo: Tab w polu znaku bez zmiany znaku)" data-i18n-title="time.restart.title" style="padding:0 6px">⟲</button></span></label>
+      <label style="justify-content:flex-end"><span><input type="checkbox" id="live" checked style="width:auto"> <span data-i18n="time.live">Live</span></span></label>
+    </div>
+    <div class="w6" id="reftags"></div>
+  </div>
+  <div class="box" id="infobox">
+    <div id="infotabs"><button data-tab="info" class="on" data-i18n="info.tab.info">Korespondent</button><button data-tab="map" data-i18n="info.tab.map">Mapa</button><button data-tab="spots" id="spotstab" data-i18n="info.tab.spots" hidden>Spoty</button></div>
+    <div id="infowrap"><div id="info"></div><div class="grip v" id="gripD"></div><div id="map"></div><div id="spots"></div></div>
+  </div>
+  <div class="grip v" id="gripA"></div><div class="grip h" id="gripB"></div>
+</div>
+
+<div id="lowrow">
+<div id="logwrap">
+  <div id="searchbar">
+    <input id="search" placeholder="Szukaj w logu…" data-i18n-placeholder="search.placeholder" spellcheck="false">
+    <span class="popsel" id="fieldsel"><button id="fieldbtn"></button><div class="menu" id="fieldmenu"></div></span>
+    <span id="selbar"><button id="selall" title="Zaznacz wszystkie widoczne (po filtrze) — Ctrl+A" data-i18n-title="sel.all.title" data-i18n="sel.all">Zaznacz wszystkie</button>
+      <span id="selinfo"></span><button id="bulkbtn" hidden></button><button id="movebtn" hidden></button><button id="udpbtn" hidden></button><button id="dxspotbtn" hidden></button><button id="selclear" hidden title="Odznacz (Esc)" data-i18n-title="sel.clear.title">✕</button></span>
+    <span id="filterinfo"></span>
+    <!-- kolumny: prawy przycisk na nagłówku (24.11, Marek) — menu pojawia się przy kursorze -->
+    <span class="popsel" id="colsel"><div class="menu" id="colsmenu"></div></span>
+  </div>
+  <div id="tablewrap"><table class="log" id="logtable"><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table><div id="vfill"></div></div>
+</div>
+<aside id="spotside" hidden><div class="grip v" id="gripC"></div></aside>
+</div>
+
+<div id="status"><span id="count"></span><span id="syncstat"></span><span id="wsjtxstat" hidden></span><span id="udpstat" hidden></span><span id="dxcstat" hidden></span><span id="statusdata" data-i18n="status.data">Dane: ostatnie QSO z QLoga + QSO z referencjami (kopia lokalna) · lokalizacje przykładowe</span>
+  <span class="note" id="statusnote" data-i18n="status.mockup">MAKIETA — nic nie trafia do QLoga ani do Waveloga</span></div>
+
+<!-- pomoc: teksty z plików języków (i18n/*.js); tu polski jako stan przed wczytaniem skryptów -->
+<!-- synchronizacja z Wavelogiem: raport przebiegu i łączności do decyzji (treść z app.js) -->
+<div id="syncbg" class="modalbg" hidden><div class="box modal" id="syncbox">
+  <div class="sethead"><h3 data-i18n="sync.report.title">Synchronizacja z Wavelogiem</h3><button class="close" id="syncclose" data-i18n="settings.close">✕ (Esc)</button></div>
+  <div class="modalbody" id="syncbody"></div><div class="btns" id="syncbtns"></div>
+</div></div>
+<div id="decbg" class="modalbg" hidden><div class="box modal" id="decbox">
+  <div class="sethead"><h3 data-i18n="dec.title">Do decyzji</h3><button class="close" id="decclose" data-i18n="settings.close">✕ (Esc)</button></div>
+  <div class="modalbody" id="decbody"></div>
+</div></div>
+
+<div id="setbg" hidden><div class="box" id="setbox">
+  <div class="sethead"><h3 data-i18n="settings.title">Ustawienia</h3><button class="close" id="setclose" data-i18n="settings.close">✕ (Esc)</button></div>
+  <div class="setcols"><nav id="setnav"></nav><div id="setmenu"></div></div>
+</div></div>
+
+<div id="helpbg" hidden><div class="box" id="helpbox">
+  <button class="close" id="helpclose">✕ (Esc)</button>
+  <h3 data-i18n="help.title">Pomoc — skróty klawiszowe</h3>
+  <h4 data-i18n="help.form">Formularz łączności</h4><table>
+    <tr><td><kbd>Enter</kbd></td><td data-i18n="help.form.enter">zapisz łączność (na profil i zaznaczone dodatkowe znaki)</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td data-i18n="help.form.esc">wyczyść formularz</td></tr>
+    <tr><td data-i18n="help.form.typing.k">wpisywanie znaku</td><td data-i18n="help.form.typing">fragment znaku od razu filtruje log; pełny znak uzupełnia imię, QTH, lokator</td></tr>
+    <tr><td data-i18n="help.form.variant.k">wariant znaku</td><td data-i18n-html="help.form.variant_html">(<kbd>/P</kbd>, <kbd>/M</kbd>, prefiks kraju) — przenoszone tylko imię; QTH i lokator nie, bo stacja jest gdzie indziej</td></tr>
+    <tr><td data-i18n="help.form.autofill.k">uzupełnione pola</td><td data-i18n="help.form.autofill">przy zmianie znaku program podmienia tylko to, co sam wpisał — Twoje ręczne wpisy zostają</td></tr>
+    <tr><td><kbd>Ctrl+1</kbd> … <kbd>Ctrl+3</kbd></td><td data-i18n="help.form.extra">włącz/wyłącz logowanie także na dodatkowy znak</td></tr>
+    <tr><td data-i18n="field.refs">Referencje</td><td data-i18n-html="help.form.refs_html">kilka po spacji; program rozpoznawany po formacie; <kbd>PROGRAM:REF</kbd> zawsze wygrywa</td></tr>
+    <tr><td data-i18n="help.form.time.k">czas łączności</td><td data-i18n-html="help.form.time_html">zegar rusza po opuszczeniu pola znaku (<kbd>Tab</kbd> albo klik obok), kończy się przy zapisie; <kbd>Esc</kbd> zeruje</td></tr>
+    <tr><td data-i18n-html="help.form.restart.k_html"><kbd>Tab</kbd> w polu znaku bez zmian · ⟲ · dwuklik na Od / Trwanie</td><td data-i18n-html="help.form.restart_html">licz od nowa (np. po długim wołaniu); po poprawce znaku <kbd>Tab</kbd> zegara nie zeruje; samo kliknięcie obok też nie</td></tr>
+    <tr><td data-i18n="time.live">Live</td><td data-i18n="help.form.live">wyłącz, żeby wpisać datę i czas Od/Do po fakcie (puste Do = jak Od; Do &lt; Od = przez północ)</td></tr>
+  </table>
+  <h4 data-i18n="help.log">Log</h4><table>
+    <tr><td><kbd>Ctrl+F</kbd></td><td data-i18n="help.log.search">szukaj w logu (wybór pól, „All”)</td></tr>
+    <tr><td data-i18n-html="help.log.click.k_html">klik · <kbd>Ctrl</kbd>+klik · <kbd>Shift</kbd>+klik</td><td data-i18n="help.log.click">zaznacz wpis · dodaj/odejmij · zakres</td></tr>
+    <tr><td data-i18n="help.log.pick.k">klik przy wpisanym fragmencie znaku</td><td data-i18n="help.log.pick">znak, imię, QTH i lokator z klikniętego wiersza wskakują do formularza</td></tr>
+    <tr><td><kbd>Ctrl+A</kbd></td><td data-i18n="help.log.selall">zaznacz wszystkie widoczne (po filtrze)</td></tr>
+    <tr><td data-i18n-html="help.log.edit.k_html">dwuklik · <kbd>F2</kbd></td><td data-i18n="help.log.edit">edycja wpisu; przy kilku zaznaczonych — zmiana masowa</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td data-i18n="help.log.delete">usuń zaznaczone (po potwierdzeniu)</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td data-i18n="help.log.esc">odznacz</td></tr>
+    <tr><td data-i18n="help.log.resize.k">krawędź nagłówka</td><td data-i18n="help.log.resize">przeciągnij, żeby zmienić szerokość kolumny</td></tr>
+  </table>
+  <h4 data-i18n="help.radio">Radio</h4><table>
+    <tr><td data-i18n="help.radio.wheel.k">kółko myszy nad cyfrą</td><td data-i18n="help.radio.wheel">stroi o wartość tej cyfry</td></tr>
+    <tr><td data-i18n="help.radio.knob.k">pokrętło</td><td data-i18n="help.radio.knob">kółko myszy albo przeciąganie w kółko; krok z listy obok</td></tr>
+    <tr><td data-i18n="help.radio.freq.k">klik na częstotliwość</td><td data-i18n="help.radio.freq">wpisz częstotliwość</td></tr>
+    <tr><td data-i18n="help.radio.cat.k">CAT / Ręcznie</td><td data-i18n="help.radio.cat">dane z radia albo wpisywane ręcznie (przy braku połączenia — samo)</td></tr>
+  </table>
+  <h4 data-i18n="help.general">Ogólne</h4><table>
+    <tr><td><kbd>F1</kbd></td><td data-i18n="help.general.f1">ta pomoc</td></tr>
+    <tr><td>🎨</td><td data-i18n="help.general.skin">skórki kolorystyczne i ich edycja</td></tr>
+    <tr><td>⚙</td><td data-i18n-html="help.general.settings_html">ustawienia: język, format daty i czasu (z systemu, gotowe, własny wzorzec jak w <kbd>date +FORMAT</kbd>, Unix)</td></tr>
+  </table>
+</div></div>
+
+<div id="bulkbg" hidden><div class="box" id="bulkbox">
+  <h3 id="b_title"></h3>
+  <label><span data-i18n="bulk.field">Pole</span> <select id="b_field"></select></label>
+  <label><span data-i18n="bulk.value">Nowa wartość</span> <span id="b_valwrap"></span></label>
+  <div class="row" id="b_moderow"><label style="flex-direction:row;gap:6px"><input type="radio" name="b_mode" value="replace" checked> <span data-i18n="bulk.replace">zastąp</span></label>
+    <label style="flex-direction:row;gap:6px"><input type="radio" name="b_mode" value="append"> <span data-i18n="bulk.append">dopisz do istniejących</span></label></div>
+  <div id="b_tags"></div>
+  <div class="meta" id="b_preview"></div>
+  <div class="btns"><button id="b_cancel" data-i18n="dialog.cancelEsc">Anuluj (Esc)</button><button id="b_apply" data-i18n="bulk.apply">Zmień</button></div>
+</div></div>
+
+<div id="editbg" hidden><div class="box" id="editbox">
+  <h3 data-i18n="edit.title">Edycja łączności</h3>
+  <label class="w2" id="e_datelbl"><span data-i18n="field.date">Data UTC</span> <input id="e_date" spellcheck="false"></label>
+  <label><span data-i18n="field.on">Od (UTC)</span> <input id="e_time" spellcheck="false"></label>
+  <label><span data-i18n="field.off">Do (UTC)</span> <input id="e_timeoff" spellcheck="false"></label>
+  <label class="w2"><span data-i18n="field.call">Znak</span> <input id="e_call" spellcheck="false" style="text-transform:uppercase;font-weight:700"></label>
+  <label><span data-i18n="field.band">Pasmo</span> <select id="e_band"></select></label>
+  <label><span data-i18n="field.mode">Emisja</span> <select id="e_mode"></select></label>
+  <label><span data-i18n="field.submode">Podrodzaj</span> <select id="e_submode"></select></label>
+  <label><span data-i18n="field.mhz">MHz</span> <input id="e_freq"></label>
+  <label><span data-i18n="field.rs">RST nad.</span> <input id="e_rs"></label>
+  <label><span data-i18n="field.rr">RST odb.</span> <input id="e_rr"></label>
+  <label class="w2"><span data-i18n="field.st">Mój znak</span> <select id="e_st"></select></label>
+  <label class="w2"><span data-i18n="field.name">Imię</span> <input id="e_name"></label>
+  <label class="w2"><span data-i18n="field.qth">QTH</span> <input id="e_qth"></label>
+  <label class="w2"><span data-i18n="field.grid">Lokator</span> <input id="e_grid"></label>
+  <label class="w2"><span data-i18n="field.refs">Referencje</span> <input id="e_ref" spellcheck="false"></label>
+  <label class="w2"><span data-i18n="field.comment">Komentarz</span> <input id="e_comment"></label>
+  <label class="w6"><span data-i18n="field.loc">Lokalizacja</span> <input id="e_loc" disabled data-i18n-title="edit.loc.title" title="Zmiana — „Przenieś do lokalizacji…” na pasku zaznaczenia"></label>
+  <div class="w6" id="e_reftags"></div>
+  <div class="btns"><button class="del" id="e_del" data-i18n="edit.delete">Usuń wpis</button><span class="meta" id="e_note"></span>
+    <button id="e_cancel" data-i18n="dialog.cancelEsc">Anuluj (Esc)</button><button id="e_save" data-i18n="edit.save">Zapisz (Enter)</button></div>
+</div></div>
+
+<!-- języki interfejsu: jeden plik na język (nowy = kopia i18n/en.js + wiersz tutaj), potem rdzeń i18n.js -->
+<!-- emisje ADIF (wygenerowane ze specyfikacji: narzedzia/adif-emisje.py) -->
+<script src="adif/emisje.js"></script>
+<script src="i18n/pl.js"></script>
+<script src="i18n/en.js"></script>
+<script src="i18n/i18n.js"></script>
+<script>
+// Ładowacz danych — ten sam plik w makiecie i w aplikacji: w aplikacji (Tauri) łączności i lokalizacje z bazy SQLite,
+// w zwykłej przeglądarce z dane.js. Etapy i błędy JavaScriptu idą w aplikacji do logu programu (js_log).
+(async function () {
+  const T = window.__TAURI__, call = (c, a) => T.core.invoke(c, a);
+  const load = src => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = bad; document.body.appendChild(s); });
+  const stage = m => { if (T) call("js_log", { msg: m }).catch(() => {}); };
+  try {
+    if (T) {
+      window.SYS_LOCALE = await call("system_locale");
+      window.LOCS = await call("list_locations");
+      window.QSOS = await call("list_qsos", { limit: Number(new URLSearchParams(location.search).get("limit")) || 1000000 });
+      // pasek stanu w aplikacji: baza i ostatnia kopia (app.js, showDbStatus) — tu tylko bez napisów makiety
+      for (const id of ["statusdata", "statusnote"]) { const e = document.getElementById(id); delete e.dataset.i18n; e.textContent = ""; }
+    } else await load("dane.js").catch(() => load("dane-przyklad.js"));   // dane.js — prywatny wycinek logu (poza repozytorium)
+    stage("dane: " + (window.QSOS ? window.QSOS.length : "brak"));
+    await load("app.js");
+    stage("app.js wczytany");
+  } catch (e) {
+    stage("błąd: " + e);
+    document.body.insertAdjacentHTML("afterbegin", `<pre style="position:fixed;z-index:99;inset:auto 0 0 0;background:#600;color:#fff;margin:0;padding:8px">BŁĄD ŁADOWANIA: ${String(e && (e.stack || e.message) || e)}</pre>`);
+  }
+})();
+window.addEventListener("error", e => window.__TAURI__ && window.__TAURI__.core.invoke("js_log", { msg: `BŁĄD: ${e.message} (${e.filename}:${e.lineno}:${e.colno})` }));
+window.addEventListener("unhandledrejection", e => window.__TAURI__ && window.__TAURI__.core.invoke("js_log", { msg: `NIEOBSŁUŻONE: ${e.reason}` }));
+</script>
+</body>
+</html>

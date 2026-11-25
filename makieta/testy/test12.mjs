@@ -1,0 +1,20 @@
+import { createRequire } from "module";
+const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
+const puppeteer = require("puppeteer-core");
+const out = (process.argv[2] || "/tmp");
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
+const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
+await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // testy sprawdzają polskie teksty
+const errors = []; p.on("pageerror", e => errors.push(String(e)));
+await p.goto(new URL("../index.html", import.meta.url).href);
+const vis = () => p.$eval("#helpbg", e => !e.hidden);
+await p.keyboard.press("F1"); console.log("F1 otwiera:", await vis());
+await p.screenshot({ path: out + "/pomoc.png" });
+await p.keyboard.press("Escape"); console.log("Esc zamyka:", !(await vis()), "| fokus:", await p.evaluate(() => document.activeElement.id));
+await p.click("#helpbtn"); console.log("przycisk ? otwiera:", await vis());
+await p.mouse.click(20, 880); console.log("klik obok zamyka:", !(await vis()));
+await p.type("#call", "SP9X"); await p.keyboard.press("F1"); await p.keyboard.press("Escape");
+console.log("Esc w pomocy nie czyści formularza:", await p.$eval("#call", e => e.value));
+console.log("brak podpowiedzi w formularzu:", await p.$("#hint") === null);
+console.log("błędy strony:", errors.length ? errors : "brak");
+await b.close();

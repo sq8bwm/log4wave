@@ -1,0 +1,23 @@
+import { createRequire } from "module";
+const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
+const puppeteer = require("puppeteer-core");
+const out = (process.argv[2] || "/tmp");
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
+const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
+await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // testy sprawdzają polskie teksty
+const errors = []; p.on("pageerror", e => errors.push(String(e)));
+await p.goto(new URL("../index.html", import.meta.url).href);
+const form = () => p.evaluate(() => ["name", "qth", "grid"].map(id => document.getElementById(id).value || "—").join(" | "));
+const info = () => p.$eval("#info", e => e.innerText.replace(/\s+/g, " ").slice(0, 170));
+const setCall = async v => { await p.$eval("#call", (e, v) => { e.value = v; e.dispatchEvent(new Event("input")); }, v); };
+await setCall("SP8X/P"); console.log("SP8X/P (dokładny):", await form());
+await setCall("SP8X");   console.log("SP8X (wariant):   ", await form(), "\n   info:", await info());
+await p.screenshot({ path: out + "/wariant.png", clip: { x: 0, y: 50, width: 1500, height: 300 } });
+await setCall("SP8X/P"); console.log("z powrotem SP8X/P:", await form());
+await setCall("SP8X/M"); console.log("SP8X/M (wariant):", await form());
+await setCall("SP8X/P"); await p.$eval("#qth", e => e.value = "Moje QTH ręczne");
+await setCall("SP8X");   console.log("ręczne QTH zostaje:", await form());
+await setCall("SP9ZZZ"); console.log("inny znak:", await form());
+await setCall("SP/OK1XYZ/P"); console.log("rdzeń z prefiksem:", await p.evaluate(() => baseCall("SP/OK1XYZ/P")), "| EX/SP9DLM →", await p.evaluate(() => baseCall("EX/SP9DLM")));
+console.log("błędy strony:", errors.length ? errors : "brak");
+await b.close();
