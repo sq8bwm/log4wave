@@ -8,7 +8,7 @@
 // New language: copy en.js to xx.js, change ".en =" to ".xx =", translate the values, set "_name", add a <script> tag.
 (window.I18N ||= {}).pl = {
   "_name": "Polski",
-  "app.title": "Logger — makieta",
+  "app.title": "Log4Wave — makieta",
 
   // pola łączności (formularz, log, edycja, zmiana masowa, wyszukiwanie)
   "field.call": "Znak",

@@ -8,7 +8,7 @@ Użycie: test_wsjtx_udp.py <baza loggera>   (tylko odczyt — test pracuje na ko
 import json, os, socket, sqlite3, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
 MCAST, MPORT, UPORT = "224.0.0.222", 22390, 22380
 T = tempfile.mkdtemp(prefix="logger-test-wsjtx.")
 DB = os.path.join(T, "log.sqlite")

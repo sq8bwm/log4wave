@@ -22,7 +22,7 @@ import argparse, json, os, sqlite3, subprocess, sys
 
 FIELDS = ["name", "qth", "comment", "notes"]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
 
 
 def broken(s):

@@ -1,6 +1,6 @@
 # Obszar roboczy Cargo: jeden członek — aplikacja (Tauri). Plik jest w głównym katalogu projektu, żeby rust-analyzer
 # (wtyczka LSP w Claude Code) i `cargo` znajdowały projekt z katalogu sesji. Budowanie bez zmian:
-#   cd aplikacja/src-tauri && cargo build      (albo stąd: cargo build -p logger)
+#   cd aplikacja/src-tauri && cargo build      (albo stąd: cargo build -p log4wave)
 [workspace]
 members = ["aplikacja/src-tauri"]
 resolver = "2"

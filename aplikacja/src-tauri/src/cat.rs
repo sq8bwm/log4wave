@@ -403,7 +403,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 if let Some((hz, t, first_ok)) = awaiting {
                     let f = k.ask("f", 1)?;
                     let now = f[0].trim().parse::<f64>().map(|x| x as u64).unwrap_or(0);
-                    // dziennik strojenia (logger.log): czy i po ilu ms radio potwierdziło — diagnoza kolejki w wfweb (24.11)
+                    // dziennik strojenia (log4wave.log): czy i po ilu ms radio potwierdziło — diagnoza kolejki w wfweb (24.11)
                     if now.abs_diff(hz) <= 10 {
                         match first_ok {
                             Some(f1) if f1.elapsed() >= Duration::from_millis(300) => {

@@ -1,7 +1,9 @@
-# QSOnik (nazwa robocza)
+# Log4Wave
 
-Logger krótkofalarski na komputer — szybkie wpisywanie łączności, radio przez CAT i synchronizacja z
-[Wavelogiem](https://github.com/wavelog/wavelog). Polski i angielski interfejs.
+Logger krótkofalarski na komputer: szybkie wpisywanie łączności, radio przez CAT, praca bez sieci i synchronizacja
+z [Wavelogiem](https://github.com/wavelog/wavelog) — Log4Wave to jego rozszerzenie na komputer, nie zamiennik (wysyłki do
+serwisów, potwierdzenia i dyplomy zostają w Wavelogu). Niezależny projekt, niezwiązany z Wavelogiem ani z Log4OM.
+Polski i angielski interfejs.
 
 > Wczesna wersja, rozwijana na potrzeby autora (SQ8BWM). Działa na co dzień na Linuksie; Windows i macOS budują się
 > w GitHub Actions, ale są mniej sprawdzone.
@@ -35,7 +37,7 @@ Logger krótkofalarski na komputer — szybkie wpisywanie łączności, radio pr
 # Linux: biblioteki
 sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 # program do uruchomienia
-cargo build --release            # wynik: aplikacja/src-tauri/target/release/logger
+cargo build --release            # wynik: aplikacja/src-tauri/target/release/log4wave
 # instalatory (deb, rpm, AppImage / msi, exe / dmg)
 cd aplikacja && npx @tauri-apps/cli@2 build
 ```
@@ -55,6 +57,7 @@ GPL-3.0 — zob. [LICENSE](LICENSE).
 
 ---
 
-**English:** an amateur radio logger for the desktop — fast QSO entry, CAT via rigctld, two-way sync with Wavelog
-(API v2), WSJT-X UDP, DX Cluster, OpenStreetMap map. Polish and English UI. Early version; daily use on Linux,
-Windows/macOS builds via GitHub Actions. Licensed under GPL-3.0.
+**English:** Log4Wave is an amateur radio logger for the desktop — an offline companion for Wavelog: fast QSO entry,
+CAT via rigctld, two-way sync with Wavelog (API v2), WSJT-X UDP, DX Cluster, OpenStreetMap map. Polish and English UI.
+Not affiliated with Wavelog or Log4OM. Early version; daily use on Linux, Windows/macOS builds via GitHub Actions.
+Licensed under GPL-3.0.

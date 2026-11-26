@@ -214,7 +214,7 @@ fn sync_start(app: tauri::AppHandle, state: tauri::State<AppState>, accounts: Op
     Ok("started".into())
 }
 
-/// Tryb okna: komunikaty programu (stderr, także panic) dopisywane do `logger.log` obok bazy — program uruchomiony
+/// Tryb okna: komunikaty programu (stderr, także panic) dopisywane do `log4wave.log` obok bazy — program uruchomiony
 /// z menu albo z zamkniętego terminala inaczej nie zostawia śladu (20.11: nie dało się ustalić, czemu synchronizacja
 /// stanęła). `LOGGER_LOG=terminal` zostawia stderr w terminalu.
 #[cfg(unix)]
@@ -224,16 +224,16 @@ fn log_to_file(db_path: &std::path::Path) {
     if std::env::var("LOGGER_LOG").as_deref() == Ok("terminal") {
         return;
     }
-    let path = db_path.with_file_name("logger.log");
+    let path = db_path.with_file_name(db::LOG_FILE);
     let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
-    let _ = writeln!(f, "\n=== {} logger {} — baza {}", db::now_iso(), env!("CARGO_PKG_VERSION"), db_path.display());
+    let _ = writeln!(f, "\n=== {} Log4Wave {} — baza {}", db::now_iso(), env!("CARGO_PKG_VERSION"), db_path.display());
     // SAFETY: dup2 na otwartym deskryptorze pliku; stderr (2) zostaje zastąpiony, plik żyje do końca procesu
     unsafe {
         libc::dup2(f.as_raw_fd(), 2);
     }
     std::mem::forget(f);
 }
-/// Windows: program okienkowy nie ma konsoli — stderr na plik `logger.log` przez SetStdHandle (std czyta uchwyt przy
+/// Windows: program okienkowy nie ma konsoli — stderr na plik `log4wave.log` przez SetStdHandle (std czyta uchwyt przy
 /// każdym zapisie). Panic i eprintln! trafiają do pliku jak na Linuksie.
 #[cfg(windows)]
 fn log_to_file(db_path: &std::path::Path) {
@@ -242,9 +242,9 @@ fn log_to_file(db_path: &std::path::Path) {
     if std::env::var("LOGGER_LOG").as_deref() == Ok("terminal") {
         return;
     }
-    let path = db_path.with_file_name("logger.log");
+    let path = db_path.with_file_name(db::LOG_FILE);
     let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
-    let _ = writeln!(f, "\n=== {} logger {} — baza {}", db::now_iso(), env!("CARGO_PKG_VERSION"), db_path.display());
+    let _ = writeln!(f, "\n=== {} Log4Wave {} — baza {}", db::now_iso(), env!("CARGO_PKG_VERSION"), db_path.display());
     // SAFETY: uchwyt otwartego pliku; plik żyje do końca procesu (forget)
     unsafe {
         windows_sys::Win32::System::Console::SetStdHandle(windows_sys::Win32::System::Console::STD_ERROR_HANDLE, f.as_raw_handle() as _);
@@ -590,7 +590,14 @@ fn print_stats(conn: &rusqlite::Connection) -> Result<(), String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // nazwa programu zmieniona 26.11 (logger → Log4Wave): stary katalog danych przenoszony — tylko przy domyślnej bazie
+    let moved = if arg_value(&args, "--db").is_none() { db::migrate_data_dir() } else { Ok(None) };
     let db_path = arg_value(&args, "--db").map(PathBuf::from).unwrap_or_else(db::default_path);
+    match &moved {
+        Ok(Some(m)) => eprintln!("{m}"),
+        Ok(None) => {}
+        Err(e) => eprintln!("błąd: {e}"),
+    }
 
     if let Some(src) = arg_value(&args, "--import-qlog") {
         let result = db::open(&db_path).and_then(|mut conn| {
@@ -1024,6 +1031,9 @@ fn main() {
         }
     };
     log_to_file(&db_path);
+    if let Ok(Some(m)) = &moved {
+        eprintln!("{m}");   // także do dziennika (w trybie okna stderr idzie do pliku dopiero od tego miejsca)
+    }
     let bk_path = db_path.clone();
     tauri::Builder::default()
         .manage(AppState {

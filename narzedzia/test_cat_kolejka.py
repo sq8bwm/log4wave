@@ -9,7 +9,7 @@ częstotliwości i czy po zakończeniu loggera nic już nie zostało do wykonani
 import json, os, socket, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
 PORT, CI_V_MS = 24532, 250
 st = {"freq": 7000000, "asked": 7000000, "echo": False, "queue": [], "maxq": 0, "sets": 0, "lock": threading.Lock(), "stop": False}
 

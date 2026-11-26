@@ -12,7 +12,7 @@ from evdev import _uinput
 from evdev import ecodes as e
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
 NAME = "Test pokretla loggera"
 fails = 0
 

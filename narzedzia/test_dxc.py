@@ -6,7 +6,7 @@ lokatorem, spotującym „-#”), sekwencje telnetu w strumieniu, zdarzenie zerw
 import json, os, socket, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
 PORT = 27300
 fails = 0
 got = {"call": None, "cmds": []}

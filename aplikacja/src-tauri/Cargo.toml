@@ -1,5 +1,5 @@
 [package]
-name = "logger"
+name = "log4wave"
 version = "0.1.0"
 description = "Logger stacji SQ8BWM — prototyp (krok 1: baza SQLite i import z QLoga)"
 edition = "2021"

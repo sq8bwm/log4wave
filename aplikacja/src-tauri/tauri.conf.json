@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Logger",
-  "mainBinaryName": "qsonik",
+  "productName": "Log4Wave",
+  "mainBinaryName": "log4wave",
   "version": "0.1.0",
-  "identifier": "pl.sq8bwm.logger",
+  "identifier": "pl.sq8bwm.log4wave",
   "build": {
     "frontendDist": "../ui"
   },
@@ -12,7 +12,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Logger",
+        "title": "Log4Wave",
         "width": 1500,
         "height": 900,
         "minWidth": 1200,
@@ -27,7 +27,7 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
-    "shortDescription": "Amateur radio logger (Wavelog client)",
+    "shortDescription": "Log4Wave — amateur radio logger, offline companion for Wavelog",
     "copyright": "SQ8BWM, GPL-3.0",
     "icon": [
       "icons/32x32.png",

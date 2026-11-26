@@ -9,7 +9,7 @@
 // markup (<kbd>, <b>, <br>) — write a literal "<" there as &lt;.
 (window.I18N ||= {}).en = {
   "_name": "English",
-  "app.title": "Logger — mock-up",
+  "app.title": "Log4Wave — mock-up",
 
   // QSO fields (form, log, edit, bulk edit, search)
   "field.call": "Callsign",

@@ -72,7 +72,7 @@ pub fn refresh_if_old(db_path: &Path, days: u64) -> Result<bool, String> {
         return Ok(false);
     }
     let text = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30))
-        .user_agent(concat!("logger/", env!("CARGO_PKG_VERSION"))).build()
+        .user_agent(concat!("Log4Wave/", env!("CARGO_PKG_VERSION"))).build()
         .get(URL).call().map_err(|e| format!("cty.csv: {e}"))?
         .into_string().map_err(|e| format!("cty.csv: {e}"))?;
     parse(&text)?;   // tylko poprawna tabela zastępuje poprzednią

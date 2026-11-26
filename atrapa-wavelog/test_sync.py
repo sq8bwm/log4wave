@@ -11,7 +11,7 @@ stronach (scalanie, konflikty, usunięcia, ponowienie błędu, nowe łączności
 import json, os, secrets, socket, sqlite3, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")   # LOGGER=…/release/logger — pomiar czasu
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")   # LOGGER=…/release/logger — pomiar czasu
 SRC = sys.argv[1]
 T = tempfile.mkdtemp(prefix="logger-test-sync.")
 DB = os.path.join(T, "log.sqlite")

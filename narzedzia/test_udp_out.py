@@ -11,7 +11,7 @@ Użycie: test_udp_out.py <baza loggera>   (tylko odczyt — test pracuje na kopi
 import json, os, re, socket, sqlite3, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
 T = tempfile.mkdtemp(prefix="logger-test-udpout.")
 DB = os.path.join(T, "log.sqlite")
 P_ADIF, P_WSJTX, P_FWD, P_LISTEN = 22060, 22061, 22062, 22380
@@ -91,7 +91,7 @@ ident = d[16:16 + n].decode()
 m = struct.unpack(">I", d[16 + n:20 + n])[0]
 body = d[20 + n:20 + n + m].decode()
 fw = adif_fields(body)
-ok((magic, kind) == (0xADBCCBDA, 12) and ident == "QSOnik" and "<EOH>" in body, f"WSJT-X Logged ADIF: typ {kind}, id „{ident}”")
+ok((magic, kind) == (0xADBCCBDA, 12) and ident == "Log4Wave" and "<EOH>" in body, f"WSJT-X Logged ADIF: typ {kind}, id „{ident}”")
 ok(fw.get("NAME") == "Lukasz" and fw.get("QTH") == "Lodz" and fw.get("CALL") == "SP9JMP", f"wersja ASCII: {fw.get('NAME')}, {fw.get('QTH')}")
 r = subprocess.run([LOGGER, "--udp-send", "brak-takiej", "--to", f"127.0.0.1:{P_ADIF}", "--db", DB], capture_output=True, text=True)
 ok(r.returncode == 0 and '"sent":[]' in r.stdout.replace(" ", ""), "łączność, której nie ma — nic nie wysłane, bez błędu")

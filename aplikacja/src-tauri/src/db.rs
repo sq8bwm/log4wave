@@ -11,12 +11,39 @@ use std::path::{Path, PathBuf};
 
 pub const SCHEMA_VERSION: i64 = 11;
 
-/// Domyślne miejsce bazy: ~/.local/share/pl.sq8bwm.logger/log.sqlite (XDG).
+/// Identyfikator programu (Tauri: katalog danych okna; tu: katalog bazy). Do 26.11.2026 „pl.sq8bwm.logger” (nazwa robocza
+/// „logger”) — przy pierwszym starcie Log4Wave katalog przenoszony (`migrate_data_dir`).
+pub const APP_ID: &str = "pl.sq8bwm.log4wave";
+pub const OLD_APP_ID: &str = "pl.sq8bwm.logger";
+/// Dziennik programu obok bazy (do 26.11 „logger.log”).
+pub const LOG_FILE: &str = "log4wave.log";
+
+/// Domyślne miejsce bazy: ~/.local/share/pl.sq8bwm.log4wave/log.sqlite (XDG).
 pub fn default_path() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("pl.sq8bwm.logger")
-        .join("log.sqlite")
+    dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_ID).join("log.sqlite")
+}
+
+/// Nazwa programu zmieniona 26.11.2026 (logger → Log4Wave, Marek): stary katalog danych (baza, kopie, kafelki, zdjęcia, cty.csv
+/// i ustawienia okna — WebKit trzyma je w tym samym katalogu) przenoszony w całości, gdy nowego jeszcze nie ma; w starym miejscu
+/// dowiązanie do nowego (inne narzędzia i notatki ze starą ścieżką działają dalej); `logger.log` → `log4wave.log`.
+/// Zwraca opis zrobionej zmiany (do dziennika) albo None, gdy nic do zrobienia.
+pub fn migrate_data_dir() -> Result<Option<String>, String> {
+    let Some(base) = dirs::data_dir() else { return Ok(None) };
+    let (old, new) = (base.join(OLD_APP_ID), base.join(APP_ID));
+    let old_is_dir = std::fs::symlink_metadata(&old).map(|m| m.is_dir()).unwrap_or(false);   // dowiązanie — już przeniesione
+    if new.exists() || !old_is_dir {
+        return Ok(None);
+    }
+    std::fs::rename(&old, &new).map_err(|e| format!("przeniesienie {} → {}: {e}", old.display(), new.display()))?;
+    let log_old = new.join("logger.log");
+    if log_old.exists() && !new.join(LOG_FILE).exists() {
+        let _ = std::fs::rename(&log_old, new.join(LOG_FILE));
+    }
+    #[cfg(unix)]
+    let link = std::os::unix::fs::symlink(&new, &old).map(|_| " (dowiązanie w starym miejscu)").unwrap_or("");
+    #[cfg(not(unix))]
+    let link = "";
+    Ok(Some(format!("katalog danych przeniesiony: {} → {}{link}", old.display(), new.display())))
 }
 
 pub fn open(path: &Path) -> Result<Connection, String> {

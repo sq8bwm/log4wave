@@ -70,13 +70,13 @@ ok((await texts()).lang === x.lang, "nieznany zapisany język → jak bez zapisu
 await p.evaluate(() => localStorage.setItem("makieta-jezyk", "pl")); await p.reload();
 x = await texts();
 console.log("  pl:", JSON.stringify(x));
-ok(x.lang === "pl" && x.htmlLang === "pl" && x.title === "Logger — makieta" && x.call === "Znak" && x.search === "Szukaj w logu…" &&
+ok(x.lang === "pl" && x.htmlLang === "pl" && x.title === "Log4Wave — makieta" && x.call === "Znak" && x.search === "Szukaj w logu…" &&
    /^\d+ QSO w logu$/.test(x.count) && x.th === "Znak" && x.selall === "Wszystkie" && x.fieldbtn === "Pola ▾" &&
    x.info.startsWith("Wpisz znak — tu pojawi się informacja"), "polski: teksty jak przed tłumaczeniem");
 await p.click("#setbtn"); await p.select("#langsel", "en");
 x = await texts();
 console.log("  en:", JSON.stringify(x));
-ok(x.lang === "en" && x.htmlLang === "en" && x.title === "Logger — mock-up" && x.call === "Callsign" && x.search === "Search the log…" &&
+ok(x.lang === "en" && x.htmlLang === "en" && x.title === "Log4Wave — mock-up" && x.call === "Callsign" && x.search === "Search the log…" &&
    /^\d+ QSOs in the log$/.test(x.count) && x.th === "Callsign" && x.selall === "All" && x.fieldbtn === "Fields ▾" &&
    x.info.startsWith("Enter a callsign"), "przełączenie w ⚙ bez przeładowania: teksty po angielsku");
 ok(await p.evaluate(() => !$("setbg").hidden && $("langsel").value === "en" && localStorage.getItem("makieta-jezyk") === "en"),

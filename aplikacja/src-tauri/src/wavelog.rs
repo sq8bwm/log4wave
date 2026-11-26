@@ -35,7 +35,7 @@ impl Client {
     pub fn new(base: &str, token: &str) -> Self {
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(120))
-            .user_agent(concat!("logger/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Log4Wave/", env!("CARGO_PKG_VERSION")))
             .build();
         Client { base: base.trim_end_matches('/').to_string(), token: token.to_string(), agent }
     }

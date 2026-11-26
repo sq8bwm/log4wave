@@ -9,7 +9,7 @@ import os, socket, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
 T = tempfile.mkdtemp(prefix="logger-test-kafelki.")
 DB = os.path.join(T, "log.sqlite")
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
@@ -48,7 +48,7 @@ r = tile("5/17/10")
 path = os.path.join(T, "kafelki", "5", "17", "10.png")
 ok(r.returncode == 0 and r.stdout.startswith("ok ") and hits == ["/5/17/10.png"], f"pobrany: {r.stdout.strip()} {hits}")
 ok(os.path.exists(path) and open(path, "rb").read() == PNG, "zapisany w pamięci kafelki/5/17/10.png")
-ok(agents and agents[0].startswith("logger-idealny/") and "SQ8" not in agents[0], f"User-Agent programu, bez danych użytkownika: {agents[0] if agents else ''}")
+ok(agents and agents[0].startswith("Log4Wave/") and "SQ8" not in agents[0], f"User-Agent programu, bez danych użytkownika: {agents[0] if agents else ''}")
 r = tile("5/17/10")
 ok(r.returncode == 0 and len(hits) == 1, "drugi raz — z pamięci, bez zapytania")
 old = time.time() - 20 * 24 * 3600

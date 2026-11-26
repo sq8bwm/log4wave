@@ -72,7 +72,7 @@ fn fetch(z: u32, x: u32, y: u32) -> Result<Vec<u8>, String> {
     let url = tpl.replace("{z}", &z.to_string()).replace("{x}", &x.to_string()).replace("{y}", &y.to_string());
     let resp = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
-        .user_agent(concat!("logger-idealny/", env!("CARGO_PKG_VERSION"), " (amateur radio logbook)"))
+        .user_agent(concat!("Log4Wave/", env!("CARGO_PKG_VERSION"), " (amateur radio logbook)"))
         .build()
         .get(&url)
         .call()

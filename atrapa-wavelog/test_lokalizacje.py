@@ -10,7 +10,7 @@ klubowego poniżej oficera (uwaga, bez ponawiania), konto bez station:write i lo
 import json, os, socket, sqlite3, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/logger")
+LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
 T = tempfile.mkdtemp(prefix="logger-test-lokalizacje.")
 DB = os.path.join(T, "log.sqlite")
 fails = 0
@@ -273,7 +273,7 @@ try:
 finally:
     srv.terminate()
     for uid in (20, 30, 40):
-        subprocess.run(["secret-tool", "clear", "service", "pl.sq8bwm.logger", "username", f"wavelog:{uid}@{URL}"], capture_output=True)
+        subprocess.run(["secret-tool", "clear", "service", "pl.sq8bwm.log4wave", "username", f"wavelog:{uid}@{URL}"], capture_output=True)
 print(f"katalog {T}")
 print(f"NIEUDANE: {fails}" if fails else "wszystko OK")
 sys.exit(1 if fails else 0)

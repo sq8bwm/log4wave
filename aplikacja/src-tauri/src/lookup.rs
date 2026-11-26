@@ -108,7 +108,7 @@ pub fn photo(db_path: &Path, url: &str) -> Result<String, String> {
     }
     let resp = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent(concat!("logger/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Log4Wave/", env!("CARGO_PKG_VERSION")))
         .build()
         .get(url)
         .call()

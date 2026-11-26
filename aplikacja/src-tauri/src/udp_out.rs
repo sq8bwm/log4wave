@@ -19,7 +19,7 @@ use std::net::{ToSocketAddrs, UdpSocket};
 use std::sync::Mutex;
 
 /// Identyfikator nadawcy w komunikatach WSJT-X — nasłuch (wsjtx.rs) pomija własne datagramy (pętla przy celu = adres nasłuchu).
-pub const OUR_ID: &str = "QSOnik";   // identyfikator programu w UDP (WSJT-X); nazwa robocza 25.11 — przed publikacją bez znaku Marka
+pub const OUR_ID: &str = "Log4Wave";   // identyfikator programu w UDP (WSJT-X)
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Target {
