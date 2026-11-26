@@ -447,7 +447,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
   <div id="profiles">
     <span class="opsel" id="opbox" hidden><span class="meta tip" data-i18n="op.label" data-i18n-title="op.title" title="Kto robi łączność — jego token Waveloga wyśle łączność (stacja klubowa z kilkoma tokenami)">Operator</span> <select id="operator"></select></span>
     <span class="meta tip" id="proflabel" data-i18n="profile.label">Znak</span> <select id="profile"></select>
-    <span class="meta tip" data-i18n="loc.label" title="Lokalizacja stacji z Waveloga (przykładowe)" data-i18n-title="loc.title">Lokalizacja</span> <select id="location"></select>
+    <span class="meta tip" data-i18n="loc.label" title="Lokalizacja stacji: lokator, QTH i moje referencje (MY_*), które dostaje łączność; w Wavelogu — „Station Location” znaku. ★ — domyślna dla znaku. Na końcu listy: nowa lokalizacja i zmiana bieżącej" data-i18n-title="loc.title">Lokalizacja</span> <select id="location"></select>
     <span class="popsel" id="extrasel"><button id="extrabtn">+</button><div class="menu" id="extramenu"></div></span>
     <button id="helpbtn" title="Pomoc i skróty klawiszowe (F1)" data-i18n-title="app.help.title">?</button>
     <button id="setbtn" title="Ustawienia" data-i18n-title="settings.title">⚙</button>
@@ -611,6 +611,9 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
       // sekundy — 26.11, Marek: „program zastyga”), potem baza i ostatnia kopia (app.js, showDbStatus)
       const sd = document.getElementById("statusdata"), sn = document.getElementById("statusnote");
       for (const e of [sd, sn]) { delete e.dataset.i18n; e.textContent = ""; }
+      // pasek radia do czasu app.js: bez napisów makiety (zielona kropka i „IC-7300 (wfweb)” w czasie przygotowania bazy
+      // wyglądały jak połączone radio)
+      document.getElementById("catdot").className = "dot manual"; document.getElementById("rrig").textContent = "";
       const show = (k, p) => { sd.textContent = t(k, p); };
       let st = null;
       const STAGE = { connect: "status.start.connect", check: "status.start.check", backup: "status.start.backup", migrate: "status.start.migrate" };

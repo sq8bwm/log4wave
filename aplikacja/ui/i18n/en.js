@@ -59,7 +59,7 @@
   "profile.none.settings": "Settings → Callsigns",
   "settings.prof.none": "No callsigns — the database is empty. A callsign comes from importing a QLog log (log4wave --import-qlog) or from a Wavelog account (log4wave --add-account, then log4wave --sync).",
   "loc.label": "Location",
-  "loc.title": "Station location from Wavelog (examples)",
+  "loc.title": "Station location: locator, QTH and my references (MY_*) given to the QSO; in Wavelog — the callsign's “Station Location”. ★ — default for the callsign. At the end of the list: new location and editing the current one",
   "loc.new": "+ new location…",
   "loc.f.call": "Callsign",
   "loc.f.name": "Name (as the Wavelog station)",

@@ -58,7 +58,7 @@
   "profile.none.message": "Łączność zapisuje się na znak stacji i lokalizację, a w bazie nie ma jeszcze żadnego.\nZnak pojawia się z importu logu QLoga albo z konta Waveloga — na razie z wiersza poleceń:\n  log4wave --import-qlog <kopia qlog.db>\n  log4wave --add-account <adres Waveloga>, potem log4wave --sync\nPo uruchomieniu programu od nowa znak pojawi się na pasku. Wpisana łączność zostaje w formularzu.",
   "profile.none.settings": "Ustawienia → Znaki",
   "settings.prof.none": "Brak znaków — baza jest pusta. Znak pojawia się z importu logu QLoga (log4wave --import-qlog) albo z konta Waveloga (log4wave --add-account, potem log4wave --sync).",
-  "loc.title": "Lokalizacja stacji z Waveloga (przykładowe)",
+  "loc.title": "Lokalizacja stacji: lokator, QTH i moje referencje (MY_*), które dostaje łączność; w Wavelogu — „Station Location” znaku. ★ — domyślna dla znaku. Na końcu listy: nowa lokalizacja i zmiana bieżącej",
   "loc.new": "+ nowa lokalizacja…",
   "loc.f.call": "Znak",
   "loc.f.name": "Nazwa (jak stacja w Wavelogu)",
