@@ -46,7 +46,28 @@ pub fn migrate_data_dir() -> Result<Option<String>, String> {
     Ok(Some(format!("katalog danych przeniesiony: {} → {}{link}", old.display(), new.display())))
 }
 
+/// Etap przygotowania bazy przy otwarciu — okno pokazuje go w pasku stanu (26.11, Marek: „program zastyga” przy zmianie
+/// schematu; kopia przed zmianą to kilka sekund przy 50 tys. łączności).
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum Prep {
+    Check,
+    Backup { from: i64, to: i64 },
+    Migrate { from: i64, to: i64 },
+}
+
+/// Przygotowanie bazy (sprawdzenie, kopia, zmiana schematu) — jedno naraz w całym programie: inne wątki otwierające bazę
+/// (UDP WSJT-X, synchronizacja) czekają, aż start skończy, zamiast drugi raz robić kopię i zmieniać schemat równolegle.
+static PREPARE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn open(path: &Path) -> Result<Connection, String> {
+    let conn = connect(path)?;
+    prepare(&conn, path, &|_| {})?;
+    Ok(conn)
+}
+
+/// Samo połączenie (katalog, plik, ustawienia) — szybkie; bez sprawdzenia i zmiany schematu (to `prepare`).
+pub fn connect(path: &Path) -> Result<Connection, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("nie mogę utworzyć {}: {e}", dir.display()))?;
     }
@@ -62,6 +83,13 @@ pub fn open(path: &Path) -> Result<Connection, String> {
          PRAGMA busy_timeout = 5000;",
     )
     .map_err(|e| format!("ustawienia bazy: {e}"))?;
+    Ok(conn)
+}
+
+/// Sprawdzenie spójności, kopia przed zmianą schematu i sama zmiana; `progress` dostaje bieżący etap.
+pub fn prepare(conn: &Connection, path: &Path, progress: &dyn Fn(Prep)) -> Result<(), String> {
+    let _one = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
+    progress(Prep::Check);
     let check: String = conn
         .query_row("PRAGMA quick_check", [], |r| r.get(0))
         .map_err(|e| format!("sprawdzenie spójności: {e}"))?;
@@ -71,11 +99,14 @@ pub fn open(path: &Path) -> Result<Connection, String> {
     // przed zmianą schematu istniejącej bazy — kopia (kopie.rs)
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if version > 0 && version < SCHEMA_VERSION {
-        let k = crate::kopie::make(&conn, path, &format!("przed-schematem-{SCHEMA_VERSION}"))?;
+        progress(Prep::Backup { from: version, to: SCHEMA_VERSION });
+        let k = crate::kopie::make(conn, path, &format!("przed-schematem-{SCHEMA_VERSION}"))?;
         eprintln!("kopia przed zmianą schematu {version} → {SCHEMA_VERSION}: {}", k.path);
     }
-    migrate(&conn)?;
-    Ok(conn)
+    if version < SCHEMA_VERSION {
+        progress(Prep::Migrate { from: version, to: SCHEMA_VERSION });
+    }
+    migrate(conn)
 }
 
 fn migrate(conn: &Connection) -> Result<(), String> {

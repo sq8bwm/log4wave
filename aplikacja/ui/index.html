@@ -596,11 +596,27 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
   const stage = m => { if (T) call("js_log", { msg: m }).catch(() => {}); };
   try {
     if (T) {
+      // pasek stanu w aplikacji: najpierw etap startu (sprawdzenie bazy, kopia i zmiana schematu trwają przy dużym logu
+      // sekundy — 26.11, Marek: „program zastyga”), potem baza i ostatnia kopia (app.js, showDbStatus)
+      const sd = document.getElementById("statusdata"), sn = document.getElementById("statusnote");
+      for (const e of [sd, sn]) { delete e.dataset.i18n; e.textContent = ""; }
+      const show = (k, p) => { sd.textContent = t(k, p); };
+      let st = null;
+      const STAGE = { connect: "status.start.connect", check: "status.start.check", backup: "status.start.backup", migrate: "status.start.migrate" };
+      const poll = async () => {
+        try { st = await call("startup_status"); } catch (e) { return; }
+        if (st.stage === "error") { show("status.start.error", st); sd.style.color = "var(--bad)"; }
+        else if (STAGE[st.stage]) show(STAGE[st.stage], st);
+      };
+      await poll();
+      const timer = setInterval(poll, 150);
       window.SYS_LOCALE = await call("system_locale");
-      window.LOCS = await call("list_locations");
+      try { window.LOCS = await call("list_locations"); }
+      catch (e) { clearInterval(timer); await poll(); throw st && st.stage === "error" ? st.error : e; }   // powód z bazy, nie „no such table”
+      clearInterval(timer);
+      show("status.start.load");
       window.QSOS = await call("list_qsos", { limit: Number(new URLSearchParams(location.search).get("limit")) || 1000000 });
-      // pasek stanu w aplikacji: baza i ostatnia kopia (app.js, showDbStatus) — tu tylko bez napisów makiety
-      for (const id of ["statusdata", "statusnote"]) { const e = document.getElementById(id); delete e.dataset.i18n; e.textContent = ""; }
+      show("status.start.show", { n: window.QSOS.length.toLocaleString(LANG) });
     } else await load("dane.js").catch(() => load("dane-przyklad.js"));   // dane.js — prywatny wycinek logu (poza repozytorium)
     stage("dane: " + (window.QSOS ? window.QSOS.length : "brak"));
     await load("app.js");

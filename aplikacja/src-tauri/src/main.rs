@@ -48,6 +48,8 @@ struct AppState {
     sync_running: Arc<AtomicBool>,
     /// prośba o samą wysyłkę w trakcie innego przebiegu — wątek wykona ją po zakończeniu bieżącego
     push_again: Arc<AtomicBool>,
+    /// etap startu bazy (`startup_status`)
+    start: Arc<Mutex<serde_json::Value>>,
 }
 
 #[tauri::command]
@@ -255,6 +257,28 @@ fn log_to_file(db_path: &std::path::Path) {
 fn log_to_file(_db_path: &std::path::Path) {}
 
 /// CAT (rigctld) — kanał do wątku CAT (cat.rs); konfiguracja i strojenie z okna.
+/// Kopia dzienna (wątek startu, po przygotowaniu bazy — okno nie czeka): gdy najnowsza starsza niż 20 h; potem porządki
+/// według zasad (kopie.rs); zdarzenie „backup” — pasek stanu pokaże nową datę.
+fn daily_backup(h: &tauri::AppHandle, p: &std::path::Path) {
+    match db::open(p).and_then(|c| kopie::if_due(&c, p, 20)) {
+        Ok(Some(k)) => {
+            eprintln!("kopia dzienna: {} ({} B)", k.path, k.size);
+            for n in kopie::prune(p) {
+                eprintln!("usunięta stara kopia: {n}");
+            }
+            let _ = h.emit("backup", &k);
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!("kopia dzienna NIE powiodła się: {e}"),
+    }
+}
+
+/// Etap startu bazy dla okna: connect → check → backup → migrate → ready | error (z opisem).
+#[tauri::command]
+fn startup_status(state: tauri::State<'_, AppState>) -> serde_json::Value {
+    state.start.lock().map(|v| v.clone()).unwrap_or_default()
+}
+
 struct CatState(Mutex<std::sync::mpsc::Sender<cat::Cmd>>);
 struct KnobState(Mutex<std::sync::mpsc::Sender<knob::KnobCfg>>);
 
@@ -1023,7 +1047,9 @@ fn main() {
 
     // okno czeka na blokadę bazy do 60 s: synchronizacja trzyma ją przez całe uzgadnianie (sekundy przy dużym logu),
     // a zapis łączności ma się wtedy opóźnić, nie nie udać (polecenia zapisu są async — okno nie zamarza)
-    let conn = match db::open(&db_path).and_then(|c| c.busy_timeout(std::time::Duration::from_secs(60)).map(|_| c).map_err(|e| e.to_string())) {
+    // tu samo połączenie; sprawdzenie, kopia i zmiana schematu dopiero przy otwartym oknie (setup → wątek startu), żeby okno
+    // nie zastygało bez słowa (26.11, Marek) — pasek stanu pokazuje etap (`startup_status`)
+    let conn = match db::connect(&db_path).and_then(|c| c.busy_timeout(std::time::Duration::from_secs(60)).map(|_| c).map_err(|e| e.to_string())) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("błąd: {e}");
@@ -1035,39 +1061,65 @@ fn main() {
         eprintln!("{m}");   // także do dziennika (w trybie okna stderr idzie do pliku dopiero od tego miejsca)
     }
     let bk_path = db_path.clone();
+    let start = Arc::new(Mutex::new(serde_json::json!({ "stage": "connect" })));
+    let start_bg = start.clone();
     tauri::Builder::default()
         .manage(AppState {
             db: Mutex::new(conn),
             db_path: db_path.clone(),
             sync_running: Arc::new(AtomicBool::new(false)),
             push_again: Arc::new(AtomicBool::new(false)),
+            start,
         })
         .setup(move |app| {
             use tauri::Manager;
+            // start bazy w tle: wątek bierze blokadę połączenia okna, ZANIM setup odda sterowanie (kanał) — polecenia okna
+            // czekają na nią i dostają bazę już sprawdzoną i w nowym schemacie; etap do `startup_status`
+            let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
+            let (h, p, st) = (app.handle().clone(), bk_path.clone(), start_bg.clone());
+            std::thread::spawn(move || {
+                let state = h.state::<AppState>();
+                let mut conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = ready_tx.send(());
+                let t0 = std::time::Instant::now();
+                let set = |v: serde_json::Value| *st.lock().unwrap_or_else(|e| e.into_inner()) = v;
+                match db::prepare(&conn, &p, &|prep| {
+                    eprintln!("start bazy: {prep:?}");
+                    set(serde_json::to_value(&prep).unwrap_or_default());
+                }) {
+                    Ok(()) => {
+                        let ms = t0.elapsed().as_millis();
+                        if ms > 1000 {
+                            eprintln!("start bazy: gotowa po {ms} ms");
+                        }
+                        set(serde_json::json!({ "stage": "ready" }));
+                    }
+                    Err(e) => {
+                        // uszkodzona albo niedostępna baza: okno pokazuje błąd; połączenie z plikiem zamienione na puste
+                        // w pamięci — żadne polecenie nie zapisze do bazy, której nie sprawdzono
+                        eprintln!("błąd: {e}");
+                        if let Ok(m) = rusqlite::Connection::open_in_memory() {
+                            *conn = m;
+                        }
+                        set(serde_json::json!({ "stage": "error", "error": e }));
+                        return;
+                    }
+                }
+                drop(conn);
+                daily_backup(&h, &p);
+            });
+            let _ = ready_rx.recv();
             let c = cat::start(app.handle().clone());
             app.manage(CatState(Mutex::new(c.tx)));
             app.manage(KnobState(Mutex::new(knob::start(app.handle().clone()))));
             let h = app.handle().clone();
             app.manage(DxcState(Mutex::new(dxcluster::start(Arc::new(move |v| { let _ = h.emit("dxc", v); })))));
             app.manage(UdpState(Mutex::new(wsjtx::start(app.handle().clone(), bk_path.clone()))));
-            // kopia dzienna w tle (okno nie czeka): gdy najnowsza starsza niż 20 h; potem porządki według zasad (kopie.rs);
-            // zdarzenie „backup” — pasek stanu pokaże nową datę
-            let (p, h) = (bk_path.clone(), app.handle().clone());
-            std::thread::spawn(move || match db::open(&p).and_then(|c| kopie::if_due(&c, &p, 20)) {
-                Ok(Some(k)) => {
-                    eprintln!("kopia dzienna: {} ({} B)", k.path, k.size);
-                    for n in kopie::prune(&p) {
-                        eprintln!("usunięta stara kopia: {n}");
-                    }
-                    let _ = h.emit("backup", &k);
-                }
-                Ok(None) => {}
-                Err(e) => eprintln!("kopia dzienna NIE powiodła się: {e}"),
-            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             add_location,
+            startup_status,
             map_tile,
             cached_grids,
             knob_config,

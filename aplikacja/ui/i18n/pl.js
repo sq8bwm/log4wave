@@ -191,6 +191,13 @@
   "status.app.backup": "Kopia: {when}",
   "status.app.nobackup": "Brak kopii bazy",
   "status.app.backup.title": "Kopie bazy — kliknij: ⚙ → Ogólne (lista, „Zrób kopię teraz”)",
+  "status.start.connect": "Otwieranie bazy…",
+  "status.start.check": "Sprawdzanie bazy…",
+  "status.start.backup": "Kopia bazy przed zmianą schematu ({from} → {to})…",
+  "status.start.migrate": "Zmiana schematu bazy ({from} → {to})…",
+  "status.start.load": "Wczytywanie logu…",
+  "status.start.show": "Wczytywanie logu: {n} łączności…",
+  "status.start.error": "Baza się nie otworzyła: {error}",
   "status.data": "Dane: ostatnie QSO z QLoga + QSO z referencjami (kopia lokalna) · lokalizacje przykładowe",
   "status.mockup": "MAKIETA — nic nie trafia do QLoga ani do Waveloga",
 

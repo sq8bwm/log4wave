@@ -187,6 +187,13 @@
   "status.app.backup": "Backup: {when}",
   "status.app.nobackup": "No database backup",
   "status.app.backup.title": "Database backups — click: ⚙ → General (list, “Back up now”)",
+  "status.start.connect": "Opening the database…",
+  "status.start.check": "Checking the database…",
+  "status.start.backup": "Backing up the database before the schema change ({from} → {to})…",
+  "status.start.migrate": "Updating the database schema ({from} → {to})…",
+  "status.start.load": "Loading the log…",
+  "status.start.show": "Loading the log: {n} QSOs…",
+  "status.start.error": "The database did not open: {error}",
   "status.data": "Data: latest QSOs from QLog + QSOs with references (local copy) · example locations",
   "status.mockup": "MOCK-UP — nothing is sent to QLog or Wavelog",
 

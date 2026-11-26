@@ -119,7 +119,12 @@ pub fn start_with(emit: Emit) -> mpsc::Sender<KnobCfg> {
                 cfg = Some(c);
                 last_err.clear();
             }
-            let c = cfg.clone().unwrap();
+            let mut c = cfg.clone().unwrap();
+            // testy okna na kopii bazy: pokrętło wyłączone niezależnie od ustawień — test nie zabiera urządzenia
+            // działającemu Log4Wave i nie rusza input-remappera
+            if std::env::var("LOGGER_KNOB").as_deref() == Ok("off") {
+                c.enabled = false;
+            }
             if !c.enabled {
                 release(); // pokrętło znowu dla systemu (input-remapper)
                 emit(json!({"type": "status", "ok": false, "off": true, "path": c.path}));
