@@ -805,7 +805,7 @@ const QSO_COLS: &str = "start_utc, coalesce(end_utc, start_utc), call, band, mod
                     pota_ref, wwff_ref, sota_ref, iota, sig, sig_info, comment, sync_state, tx_pwr, uuid, group_uuid, sync_error, source,
                     EXISTS (SELECT 1 FROM location l JOIN location_account la ON la.location_id = l.id JOIN account a ON a.id = la.account_id WHERE l.callsign = qso.station_callsign AND a.removed_at IS NULL),
                     CAST(nullif(dxcc, '') AS INTEGER),
-                    my_grid, my_pota_ref, my_wwff_ref, my_sota_ref, my_sig, my_sig_info";
+                    my_grid, my_pota_ref, my_wwff_ref, my_sota_ref, my_sig, my_sig_info, upper(coalesce(operator, ''))";
 
 pub fn list_qsos(conn: &Connection, limit: i64) -> Result<Vec<serde_json::Value>, String> {
     let mut st = conn
@@ -841,6 +841,8 @@ fn qso_row(r: &rusqlite::Row) -> rusqlite::Result<serde_json::Value> {
                 "dxcc": r.get::<_, Option<i64>>(28)?,
                 // moja lokalizacja (lokator i referencje) — okno dopasowuje ją do lokalizacji znaku (kolumna „Lokalizacja”, 24.11)
                 "my_grid": s(r, 29)?, "my_pota": s(r, 30)?, "my_wwff": s(r, 31)?, "my_sota": s(r, 32)?, "my_sig": s(r, 33)?, "my_sig_info": s(r, 34)?,
+                // operator — przypisanie znaków do operatorów z historii (Ustawienia → Znaki i lokalizacje, 26.11)
+                "operator": s(r, 35)?,
             }))
         }
     }

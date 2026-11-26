@@ -129,12 +129,44 @@ function operatorsList() {
 }
 let OPERATORS = operatorsList();
 let operator = (() => { const s = localStorage.getItem("makieta-operator"); return OPERATORS.includes(s) ? s : OPERATORS[0] ?? null; })();
+// Przypisanie znaków do operatorów (26.11, Marek: „pokazywać tylko znaki wybranego operatora”; „lista przyporządkowująca”):
+//   token — znak z tokenem Waveloga tego operatora (konto osobiste albo token klubowy z jego operatorem): ⇅, samo;
+//   foreign — cudzy znak osobisty (tam operatorem jest zawsze właściciel): nigdy;
+//   on / off — pozostałe (tylko w loggerze albo token klubowy innego operatora): ręcznie w Ustawieniach → Znaki i lokalizacje,
+//   na początek z historii logu (kto był operatorem na tym znaku). Pasek: tylko token + on; opcja „wszystkie znaki” — bez foreign.
+const accsOf = p => {
+  const ids = new Set((LOCATIONS[p] || []).flatMap(l => l.accounts && l.accounts.length ? l.accounts : l.account_id != null ? [l.account_id] : []));
+  return [...ids].map(id => ACCS.find(a => a.id === id)).filter(Boolean);
+};
+let OPASSIGN = JSON.parse(localStorage.getItem("makieta-znaki-operatorow") || "null");   // { operator: [znak, …] }
+let showAllCalls = localStorage.getItem("makieta-wszystkie-znaki") === "1";
+function callCell(p, op) {
+  const accs = accsOf(p);
+  if (accs.some(a => accOp(a) === op)) return "token";
+  if (accs.length && accs.every(a => !a.operator)) return "foreign";
+  return (OPASSIGN?.[op] || []).includes(p) ? "on" : "off";
+}
+// pierwsze przypisanie z historii: znak, na którym operator ma łączności (bez znaków z jego tokenem i cudzych osobistych)
+function seedAssign() {
+  if (OPASSIGN || !OPERATORS.length) return;
+  const seen = new Set((typeof QSOS !== "undefined" ? QSOS : window.QSOS || []).filter(q => q.operator && q.st).map(q => q.operator.toUpperCase() + "|" + q.st));
+  OPASSIGN = {};
+  for (const op of OPERATORS) OPASSIGN[op] = PROFILES.filter(p => seen.has(op + "|" + p) && !["token", "foreign"].includes(callCell(p, op)));
+  localStorage.setItem("makieta-znaki-operatorow", JSON.stringify(OPASSIGN));
+}
+function setAssign(p, op, on) {
+  OPASSIGN ??= {};
+  const l = new Set(OPASSIGN[op] || []);
+  on ? l.add(p) : l.delete(p);
+  OPASSIGN[op] = [...l];
+  localStorage.setItem("makieta-znaki-operatorow", JSON.stringify(OPASSIGN));
+}
 function profileAllowed(p, op = operator) {
   if (!op || !LOCATIONS[p]) return true;
-  const ids = new Set(LOCATIONS[p].flatMap(l => l.accounts && l.accounts.length ? l.accounts : l.account_id != null ? [l.account_id] : []));
-  const accs = [...ids].map(id => ACCS.find(a => a.id === id)).filter(Boolean);
-  return !accs.length || accs.some(a => a.operator || accOp(a) === op);
+  const c = callCell(p, op);
+  return c !== "foreign" && (showAllCalls || c !== "off");
 }
+seedAssign();
 const opProfiles = () => PROFILES.filter(p => profileAllowed(p));
 // pusta baza (pierwsze uruchomienie): brak profilu — log działa, zapis łączności czeka na profil
 let profile = opProfiles()[0] ?? PROFILES[0] ?? null;
@@ -593,13 +625,15 @@ function showProfiles() {
     $("extrabtn").title = t("profile.none.title");
     return;
   }
-  $("profile").innerHTML = opProfiles().map(p => `<option${p === profile ? " selected" : ""}>${p}</option>`).join("");
+  const wl = p => operator && callCell(p, operator) === "token" ? " ⇅" : "";
+  $("profile").innerHTML = opProfiles().map(p => `<option value="${esc(p)}"${p === profile ? " selected" : ""}>${esc(p + wl(p))}</option>`).join("");
+  $("profile").title = profile ? t(operator ? "profile.title.op" : "profile.title", { op: operator || "" }) : $("profile").title;
   $("location").innerHTML = LOCATIONS[profile].map(l => `<option value="${l.id}"${l.id === locationId ? " selected" : ""}>${esc(locLabel(l))}${l.active ? " ★" : ""}</option>`).join("") +
     `<option value="new">${esc(t("loc.new"))}</option><option value="edit">${esc(t("loc.edit"))}</option>`;
   $("extramenu").innerHTML = `<div class="meta" style="margin-bottom:4px">${esc(t("extra.head"))}</div>` +
     opProfiles().filter(p => p !== profile).map((p, i) => {
       const on = extras.has(p), loc = on ? extras.get(p) : matchLocation(p);
-      return `<div class="row"><input type="checkbox" data-p="${p}"${on ? " checked" : ""}><span>${p}</span>` +
+      return `<div class="row"><input type="checkbox" data-p="${p}"${on ? " checked" : ""}><span>${esc(p + wl(p))}</span>` +
         `<select data-loc="${p}"${on ? "" : " disabled"}>${LOCATIONS[p].map(l => `<option value="${l.id}"${l.id === loc ? " selected" : ""}>${esc(locLabel(l))}</option>`).join("")}</select>` +
         `<kbd>Ctrl+${i + 1}</kbd></div>`;
     }).join("");
@@ -725,6 +759,7 @@ async function newLocationDialog(edit = null) {
     }
     close();
     await refreshLocations();
+    if (operator && !["token", "foreign"].includes(callCell(call, operator))) setAssign(call, operator, true);
     profile = call; locationId = res.id; extras.delete(call);
     for (const p of extras.keys()) extras.set(p, matchLocation(p));
     showProfiles(); showInfo(); $("call").focus();
@@ -821,12 +856,27 @@ $("operator").addEventListener("change", e => {
   operator = e.target.value; localStorage.setItem("makieta-operator", operator);
   fitProfile(); showProfiles(); $("call").focus();
 });
+// Ustawienia → Znaki i lokalizacje: kto loguje na znak (wiersze — znaki, kolumny — operatorzy)
+function opAssignHtml() {
+  if (!OPERATORS.length || !PROFILES.length) return "";
+  const cell = (p, op) => {
+    const c = callCell(p, op);
+    return c === "token" ? `<td class="c" title="${esc(t("settings.opas.token"))}">⇅</td>`
+      : c === "foreign" ? `<td class="c meta" title="${esc(t("settings.opas.foreign"))}">—</td>`
+      : `<td class="c"><input type="checkbox" data-assign="${esc(p + "|" + op)}"${c === "on" ? " checked" : ""}></td>`;
+  };
+  return `<h4 style="margin-top:14px">${esc(t("settings.opas.head"))}</h4><div class="note">${esc(t("settings.opas.note"))}</div>
+    <table class="st opas"><tr><th>${esc(t("settings.prof.call"))}</th>${OPERATORS.map(o => `<th class="c">${esc(o)}</th>`).join("")}</tr>` +
+    PROFILES.map(p => `<tr><td><b>${esc(p)}</b></td>${OPERATORS.map(o => cell(p, o)).join("")}</tr>`).join("") + `</table>
+    <label style="flex-direction:row;gap:6px;color:var(--text);margin-top:6px"><input type="checkbox" id="allcalls" style="width:auto"${showAllCalls ? " checked" : ""}> ${esc(t("settings.opas.all"))}</label>`;
+}
 // konta zmienione (dodanie, usunięcie, operator, synchronizacja) — operatorzy na pasku na nowo
 async function refreshOperators() {
   if (!APP) return;
   try { ACCS = await api("list_accounts"); } catch (e) { return; }
   OPERATORS = operatorsList();
   if (!OPERATORS.includes(operator)) operator = OPERATORS[0] ?? null;
+  seedAssign();
   fitProfile(); showProfiles();
 }
 $("location").addEventListener("change", e => {
@@ -2001,7 +2051,7 @@ function showSettings() {
       (PROFILES.length ? "" : `<tr><td colspan="5" class="note">${esc(t("settings.prof.none"))}</td></tr>`) +
       PROFILES.map(pr => (LOCATIONS[pr] || []).map((l, i) => `<tr><td>${i ? "" : `<b>${esc(pr)}</b>`}</td><td><button class="mini" data-locedit="${l.id}" data-call="${esc(pr)}" title="${esc(t("loc.edit"))}">✎</button> ${esc(locLabel(l))}${l.active ? " ★" : ""}</td><td>${esc(l.grid)}</td><td>${(l.refs || []).map(([p, r]) => tag({ prog: p, ref: r, ok: true })).join(" ")}</td>` +
         `<td class="meta"${l.note ? ` title="${esc(l.note)}" style="color:var(--warn)"` : ""}>${esc(locWlState(l))}</td></tr>`).join("")).join("") +
-      `</table>` + plan("settings.prof.plan"),
+      `</table>` + opAssignHtml() + plan("settings.prof.plan"),
     cat: () => `<h4>${esc(t("settings.sec.cat"))}</h4><fieldset${APP ? "" : " disabled"}><legend>${esc(t("settings.cat.legend"))}</legend>
       ${fld("settings.cat.source", `<select id="catsrc"><option value="rigctld"${catCfg.enabled ? " selected" : ""}>rigctld (Hamlib NET)</option><option value="manual"${catCfg.enabled ? "" : " selected"}>${esc(t("settings.cat.manual"))}</option></select>`)}
       <div class="row2">${fld("settings.cat.host", `<input id="cathost" value="${esc(catCfg.host)}" spellcheck="false">`)}${fld("settings.cat.port", `<input id="catport" value="${esc(catCfg.port)}">`)}</div>
@@ -2182,6 +2232,16 @@ $("setmenu").addEventListener("input", e => {
   if (e.target.id !== "mapdim") return;
   mapLayers.dim = Number(e.target.value); $("mapdimv").textContent = mapLayers.dim + "%";
   localStorage.setItem("makieta-mapa-warstwy", JSON.stringify(mapLayers)); if ($("map").classList.contains("osm")) osmMap();
+});
+$("setmenu").addEventListener("change", e => {
+  if (e.target.dataset.assign) {
+    const [p, op] = e.target.dataset.assign.split("|"); setAssign(p, op, e.target.checked);
+    fitProfile(); showProfiles();
+  }
+  if (e.target.id === "allcalls") {
+    showAllCalls = e.target.checked; localStorage.setItem("makieta-wszystkie-znaki", showAllCalls ? "1" : "0");
+    fitProfile(); showProfiles();
+  }
 });
 $("setmenu").addEventListener("click", e => {
   if (e.target.id === "locnew2") newLocationDialog();

@@ -1,8 +1,9 @@
 // Operator → Znak → Lokalizacja (26.11, Marek): kilka tokenów jednej stacji klubowej (SN0LPU — Marek i Agnieszka).
 // Udawana część systemowa: konta osobiste SQ8BWM i SQ8BWA, dwa tokeny klubowe SN0LPU (operatorzy SQ8BWM i SQ8BWA), znak bez
-// konta SP0PYL. Sprawdzamy: pole „Operator” na pasku; pod operatorem jego znak osobisty, znaki klubowe i znaki bez konta (bez
-// cudzego znaku osobistego); zmiana operatora przestawia znak, gdy był cudzy; zapis łączności niesie operatora; wybór
-// zapamiętany; jeden operator — pola nie ma; dodatkowe znaki tylko dozwolone.
+// konta SP0PYL i SN8N. Sprawdzamy: pole „Operator” na pasku; pod operatorem tylko jego znaki — z tokenem (⇅) i przypisane
+// (na początek z historii logu: SN8N robił SQ8BWM, SP0PYL — SQ8BWA); cudzego znaku osobistego nigdy; zmiana operatora
+// przestawia znak, gdy był nie jego; zapis łączności niesie operatora; wybór zapamiętany; Ustawienia → Znaki i lokalizacje:
+// tabela „Kto loguje na znak” (⇅, —, pola wyboru) i „wszystkie znaki”; jeden operator — pola nie ma.
 import { createRequire } from "module";
 const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
 const puppeteer = require("puppeteer-core");
@@ -14,6 +15,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function fake(cfg) {
   localStorage.setItem("makieta-jezyk", "pl");
+  // strony testu dzielą localStorage (file://) — każda zaczyna od czystych przypisań i wyboru
+  for (const k of ["makieta-operator", "makieta-znaki-operatorow", "makieta-wszystkie-znaki"]) localStorage.removeItem(k);
   if (cfg.saved) localStorage.setItem("makieta-operator", cfg.saved);
   const acc = (id, owner, operator) => ({ id, name: operator ? `${owner} op ${operator}` : owner, base_url: "http://x", owner, user_id: id, scopes: "",
     last_sync: "2026-11-26T10:00:00Z", last_result: null, operator, stations: null });
@@ -22,10 +25,14 @@ function fake(cfg) {
   const loc = (id, callsign, name, qsos, accounts) => ({ id, callsign, name, grid: "KO11BB", qth: "", active: true, refs: [], qsos,
     account_id: accounts[0] ?? null, accounts, station_id: accounts.length ? 100 + id : null });
   const locs = [loc(1, "SQ8BWM", "Dom", 500, [1]), loc(2, "SQ8BWA", "Dom", 300, [2]), loc(3, "SN0LPU", "Motycz", 200, cfg.one ? [3] : [3, 4]),
-    loc(4, "SP0PYL", "Dom", 50, [])];
+    loc(4, "SP0PYL", "Dom", 50, []), loc(5, "SN8N", "Dom", 40, [])];
+  // historia: kto był operatorem na znakach bez konta (przypisanie na początek)
+  const hq = (st, operator, uuid) => ({ uuid, callsign: "TE5H", start_time: "2026-11-01T10:00:00.000Z", end_time: "2026-11-01T10:00:00.000Z", band: "40m",
+    mode: "SSB", submode: "LSB", freq: 7.1, rs: "59", rr: "59", st, operator, name: "", qth: "", grid: "", country: "", sync: "ok" });
+  const qsos = [hq("SN8N", "SQ8BWM", "h1"), hq("SP0PYL", "SQ8BWA", "h2"), hq("SP0PYL", "SQ8KJC", "h3")];
   const h = {
     system_locale: () => "pl-PL", list_fonts: () => ({ all: [], mono: [] }), js_log: () => null, set_ui_zoom: () => null,
-    list_locations: () => locs, list_qsos: () => [], list_accounts: () => F.accounts, sync_running: () => false, list_pending: () => [],
+    list_locations: () => locs, list_qsos: () => qsos, list_accounts: () => F.accounts, sync_running: () => false, list_pending: () => [],
     add_qso: a => { (F.added ??= []).push(a.q); return "u-" + F.added.length; }, backup_list: () => ({ dir: "/k", db: "/k/log.sqlite", items: [] }),
     open_url: () => null, knob_config: () => null, cached_grids: () => ({}), cat_config: () => null, udp_config: () => null, udp_out_config: () => null,
     dxc_config: () => null, lookup_call: () => null, map_tile: () => Promise.reject("bez kafelków"),
@@ -52,15 +59,18 @@ console.log("dwóch operatorów:");
   const { p, errors } = await open();
   let s = await bar(p);
   ok(s.shown && JSON.stringify(s.ops) === '["SQ8BWM","SQ8BWA"]' && s.op === "SQ8BWM", `pole „Operator” na pasku: ${JSON.stringify(s.ops)}, wybrany ${s.op}`);
-  ok(JSON.stringify(s.profs) === '["SQ8BWM","SN0LPU","SP0PYL"]' && s.prof === "SQ8BWM",
-     `operator SQ8BWM — znaki: ${JSON.stringify(s.profs)} (bez SQ8BWA — cudzy znak osobisty)`);
-  ok(JSON.stringify(s.extras) === '["SN0LPU","SP0PYL"]', `dodatkowe znaki tylko dozwolone: ${JSON.stringify(s.extras)}`);
+  ok(JSON.stringify(s.profs) === '["SQ8BWM","SN0LPU","SN8N"]' && s.prof === "SQ8BWM",
+     `operator SQ8BWM — znaki: ${JSON.stringify(s.profs)} (bez SQ8BWA — cudzy osobisty, bez SP0PYL — nie jego)`);
+  const texts = await p.evaluate(() => [...$("profile").options].map(o => o.textContent));
+  ok(JSON.stringify(texts) === '["SQ8BWM ⇅","SN0LPU ⇅","SN8N"]', `⇅ przy znakach z jego tokenem: ${JSON.stringify(texts)}`);
+  ok(JSON.stringify(s.extras) === '["SN0LPU","SN8N"]', `dodatkowe znaki tylko jego: ${JSON.stringify(s.extras)}`);
+  ok(await p.evaluate(() => /SQ8BWM/.test($("profile").title) && /⇅/.test($("profile").title)), "dymek przy „Znak” wyjaśnia listę i ⇅");
   const labels = await p.evaluate(() => [...document.querySelectorAll("#profiles > .meta, #opbox .meta")].map(e => e.textContent));
   ok(labels.includes("Operator") && labels.includes("Znak") && labels.includes("Lokalizacja"), `napisy: ${labels.join(" → ")}`);
   await p.select("#operator", "SQ8BWA"); await sleep(100);
   s = await bar(p);
   ok(s.op === "SQ8BWA" && JSON.stringify(s.profs) === '["SQ8BWA","SN0LPU","SP0PYL"]' && s.prof === "SQ8BWA",
-     `operator SQ8BWA — znaki: ${JSON.stringify(s.profs)}, znak przestawiony z cudzego SQ8BWM na ${s.prof}`);
+     `operator SQ8BWA — znaki: ${JSON.stringify(s.profs)} (SP0PYL z historii), znak przestawiony z cudzego SQ8BWM na ${s.prof}`);
   await p.select("#profile", "SN0LPU"); await sleep(100);
   await p.click("#call"); await p.type("#call", "TE5TOP"); await p.keyboard.press("Enter"); await sleep(200);
   let added = await p.evaluate(() => window.FAKE.added || []);
@@ -73,6 +83,23 @@ console.log("dwóch operatorów:");
   added = await p.evaluate(() => window.FAKE.added || []);
   ok(added.length === 2 && added[1].operator === "SQ8BWM", `drugi zapis z operatorem ${added[1] && added[1].operator}`);
   ok(await p.evaluate(() => localStorage.getItem("makieta-operator")) === "SQ8BWM", "wybór operatora zapamiętany");
+  // Ustawienia → Znaki i lokalizacje: tabela przypisań
+  await p.evaluate(() => { setSec = "profiles"; openSettings(); }); await sleep(150);
+  const tab = await p.evaluate(() => [...document.querySelectorAll("#setmenu table.opas tr")].slice(1).map(tr =>
+    [...tr.cells].map(td => td.querySelector("input") ? (td.querySelector("input").checked ? "[x]" : "[ ]") : td.textContent.trim()).join(" ")));
+  ok(JSON.stringify(tab) === JSON.stringify(["SQ8BWM ⇅ —", "SQ8BWA — ⇅", "SN0LPU ⇅ ⇅", "SP0PYL [ ] [x]", "SN8N [x] [ ]"]),
+     `tabela „Kto loguje na znak”: ${JSON.stringify(tab)}`);
+  // odznaczenie SN8N u SQ8BWM — znika z paska (bieżący znak SN0LPU zostaje); zaznaczenie SP0PYL — pojawia się
+  await p.click('#setmenu input[data-assign="SN8N|SQ8BWM"]'); await sleep(80);
+  await p.click('#setmenu input[data-assign="SP0PYL|SQ8BWM"]'); await sleep(80);
+  s = await bar(p);
+  ok(JSON.stringify(s.profs) === '["SQ8BWM","SN0LPU","SP0PYL"]' && s.prof === "SN0LPU", `po zmianie przypisań: ${JSON.stringify(s.profs)}, znak ${s.prof}`);
+  await p.click("#allcalls"); await sleep(80);
+  s = await bar(p);
+  ok(JSON.stringify(s.profs) === '["SQ8BWM","SN0LPU","SP0PYL","SN8N"]', `„wszystkie znaki”: ${JSON.stringify(s.profs)} (bez cudzego osobistego SQ8BWA)`);
+  await p.click("#allcalls"); await sleep(80);
+  const saved = await p.evaluate(() => JSON.parse(localStorage.getItem("makieta-znaki-operatorow")));
+  ok(JSON.stringify(saved) === '{"SQ8BWM":["SP0PYL"],"SQ8BWA":["SP0PYL"]}', `przypisania zapamiętane: ${JSON.stringify(saved)}`);
   ok(errors.length === 0, `błędy strony: ${errors.join(" | ") || "brak"}`);
   await p.close();
 }
@@ -91,7 +118,7 @@ console.log("jeden operator:");
   const { p, errors } = await open({ one: true });
   const s = await bar(p);
   ok(!s.shown, "pola „Operator” nie ma (nie ma czego wybierać)");
-  ok(JSON.stringify(s.profs) === '["SQ8BWM","SQ8BWA","SN0LPU","SP0PYL"]' || s.profs.includes("SN0LPU"), `znaki: ${JSON.stringify(s.profs)}`);
+  ok(JSON.stringify(s.profs) === '["SQ8BWM","SN0LPU","SN8N"]', `znaki: ${JSON.stringify(s.profs)} (z tokenem i z historii SQ8BWM)`);
   ok(errors.length === 0, `błędy strony: ${errors.join(" | ") || "brak"}`);
   await p.close();
 }
