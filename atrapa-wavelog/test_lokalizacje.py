@@ -72,7 +72,7 @@ try:
                                        {"id": 2, "user_id": 30, "name": "Zawody", "active": False, "station_ids": []}]})
     subprocess.run([LOGGER, "--stats", "--db", DB], capture_output=True, check=True)
     c = sqlite3.connect(DB)
-    ok(c.execute("PRAGMA user_version").fetchone()[0] == 11, "schemat 11")
+    ok(c.execute("PRAGMA user_version").fetchone()[0] == 12, "schemat 12")
     ok(run("--add-account", URL, stdin=OSOB + "\n").returncode == 0, "konto osobiste SQ8ABC (1)")
     ok(run("--add-account", URL, "--name", "SN0LPU", "--operator", "SQ8ABC", stdin=KLUB + "\n").returncode == 0, "konto klubowe SN0LPU, członek (2)")
     ok(run("--add-account", URL, stdin=BEZ + "\n").returncode == 0, "konto SQ8XYZ bez station:write (3)")

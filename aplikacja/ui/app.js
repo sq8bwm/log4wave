@@ -45,7 +45,7 @@ const toDb = q => ({ start_time: q.start_time, end_time: q.end_time, callsign: q
   submode: q.submode || "", freq: q.freq ?? null, tx_pwr: q.tx_pwr ?? null, rs: q.rs || "", rr: q.rr || "", st: q.st,
   name: q.name || "", qth: q.qth || "", grid: q.grid || "", pota: q.pota || "", wwff: q.wwff || "", sota: q.sota || "",
   iota: q.iota || "", sig: q.sig || "", sig_info: q.sig_info || "", comment: q.comment || "", group_uuid: q.group_uuid || null,
-  location_id: q.location_id ?? null, wavelog: q.sync !== "off" });
+  location_id: q.location_id ?? null, wavelog: q.sync !== "off", operator: q.operator || null });
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let PROFILES = ["SQ8BWM", "SQ8BWA", "SN0LPU", "SN8N"];   // przykładowe (makieta); w aplikacji z bazy — niżej
@@ -116,8 +116,28 @@ const visIds = () => filtered.map(q => q._id);   // widoczne po filtrze (liczone
 let logVersion = 0; const logChanged = () => { logVersion++; };
 let freshList = []; const markFresh = q => { q.fresh = true; freshList.push(q); };
 let freq = 14.074, mode = "USB";
+// ---------- operator (26.11, Marek: Operator → Znak → Lokalizacja) ----------
+// Operator = osoba z jej tokenami Waveloga: konto osobiste (właściciel) i tokeny klubowe (pole „Operator” konta). Stacja klubowa
+// z kilkoma tokenami (SN0LPU: Marek i Agnieszka) — łączność idzie tokenem operatora (sync.rs: route). Znaki pod operatorem:
+// jego znak osobisty, znaki klubowe i znaki bez konta; cudzych znaków osobistych nie ma (tam operator to zawsze właściciel).
+let ACCS = window.ACCS || [];
+const accOp = a => String(a.operator || a.owner || "").toUpperCase();
+function operatorsList() {
+  const ops = [...new Set(ACCS.map(accOp).filter(Boolean))];
+  const rank = o => { const i = PROFILES.indexOf(o); return i < 0 ? 1e6 : i; };   // jak znaki: według liczby łączności
+  return ops.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+let OPERATORS = operatorsList();
+let operator = (() => { const s = localStorage.getItem("makieta-operator"); return OPERATORS.includes(s) ? s : OPERATORS[0] ?? null; })();
+function profileAllowed(p, op = operator) {
+  if (!op || !LOCATIONS[p]) return true;
+  const ids = new Set(LOCATIONS[p].flatMap(l => l.accounts && l.accounts.length ? l.accounts : l.account_id != null ? [l.account_id] : []));
+  const accs = [...ids].map(id => ACCS.find(a => a.id === id)).filter(Boolean);
+  return !accs.length || accs.some(a => a.operator || accOp(a) === op);
+}
+const opProfiles = () => PROFILES.filter(p => profileAllowed(p));
 // pusta baza (pierwsze uruchomienie): brak profilu — log działa, zapis łączności czeka na profil
-let profile = PROFILES[0] ?? null;
+let profile = opProfiles()[0] ?? PROFILES[0] ?? null;
 let locationId = profile ? LOCATIONS[profile].find(l => l.active).id : null;
 const extras = new Map();   // znak -> id lokalizacji
 let fields = new Set(Object.keys(FIELDS));
@@ -561,6 +581,8 @@ function matchLocation(call) {   // dobór lokalizacji dla dodatkowego znaku
   return (list.find(l => l.grid === main.grid && key(l) === key(main)) || list.find(l => l.grid === main.grid) || list.find(l => l.active)).id;
 }
 function showProfiles() {
+  $("opbox").hidden = OPERATORS.length < 2;   // jeden operator — nie ma czego wybierać
+  $("operator").innerHTML = OPERATORS.map(o => `<option${o === operator ? " selected" : ""}>${esc(o)}</option>`).join("");
   for (const id of ["profile", "location", "extrabtn"]) $(id).disabled = !profile;
   $("profile").classList.toggle("noprof", !profile);
   $("profile").title = profile ? "" : t("profile.none.title");
@@ -571,11 +593,11 @@ function showProfiles() {
     $("extrabtn").title = t("profile.none.title");
     return;
   }
-  $("profile").innerHTML = PROFILES.map(p => `<option${p === profile ? " selected" : ""}>${p}</option>`).join("");
+  $("profile").innerHTML = opProfiles().map(p => `<option${p === profile ? " selected" : ""}>${p}</option>`).join("");
   $("location").innerHTML = LOCATIONS[profile].map(l => `<option value="${l.id}"${l.id === locationId ? " selected" : ""}>${esc(locLabel(l))}${l.active ? " ★" : ""}</option>`).join("") +
     `<option value="new">${esc(t("loc.new"))}</option><option value="edit">${esc(t("loc.edit"))}</option>`;
   $("extramenu").innerHTML = `<div class="meta" style="margin-bottom:4px">${esc(t("extra.head"))}</div>` +
-    PROFILES.filter(p => p !== profile).map((p, i) => {
+    opProfiles().filter(p => p !== profile).map((p, i) => {
       const on = extras.has(p), loc = on ? extras.get(p) : matchLocation(p);
       return `<div class="row"><input type="checkbox" data-p="${p}"${on ? " checked" : ""}><span>${p}</span>` +
         `<select data-loc="${p}"${on ? "" : " disabled"}>${LOCATIONS[p].map(l => `<option value="${l.id}"${l.id === loc ? " selected" : ""}>${esc(locLabel(l))}</option>`).join("")}</select>` +
@@ -787,6 +809,26 @@ $("profile").addEventListener("change", e => {
   profile = e.target.value; extras.delete(profile); locationId = LOCATIONS[profile].find(l => l.active).id;
   for (const p of extras.keys()) extras.set(p, matchLocation(p)); showProfiles(); $("call").focus();
 });
+// znak niedostępny dla nowego operatora (cudzy znak osobisty) — pierwszy dostępny; dodatkowe znaki też
+function fitProfile() {
+  if (profile && !profileAllowed(profile)) {
+    profile = opProfiles()[0] ?? null;
+    locationId = profile ? LOCATIONS[profile].find(l => l.active).id : null;
+  }
+  for (const p of [...extras.keys()]) if (!profileAllowed(p) || p === profile) extras.delete(p);
+}
+$("operator").addEventListener("change", e => {
+  operator = e.target.value; localStorage.setItem("makieta-operator", operator);
+  fitProfile(); showProfiles(); $("call").focus();
+});
+// konta zmienione (dodanie, usunięcie, operator, synchronizacja) — operatorzy na pasku na nowo
+async function refreshOperators() {
+  if (!APP) return;
+  try { ACCS = await api("list_accounts"); } catch (e) { return; }
+  OPERATORS = operatorsList();
+  if (!OPERATORS.includes(operator)) operator = OPERATORS[0] ?? null;
+  fitProfile(); showProfiles();
+}
 $("location").addEventListener("change", e => {
   if (e.target.value === "new") { showProfiles(); newLocationDialog(); return; }
   if (e.target.value === "edit") { showProfiles(); editLocation(profile, locationId); return; }
@@ -1553,7 +1595,7 @@ function save() {
     const q = { _id: nextId++, start_time: now, end_time: off, callsign: c, band: bandOf(freq), mode: qm, submode: qsm, freq, tx_pwr: power, rs: $("rs").value, rr: $("rr").value, st,
       name: $("name").value, qth: $("qth").value, grid: $("grid").value.toUpperCase(), country: "",
       ...base, sig: other ? other.prog : "", sig_info: other ? other.ref : "",
-      comment: $("comment").value, sync: $("sync").checked ? "wait" : "off", group_uuid: group, location_id: locId };
+      comment: $("comment").value, sync: $("sync").checked ? "wait" : "off", group_uuid: group, location_id: locId, operator: operator || "" };
     log.unshift(q); markFresh(q);
     if (APP) dbw("add_qso", { q: toDb(q) }).then(uuid => { q.uuid = uuid; }).catch(e => { q.sync = "err"; render(); dbError(t("db.add", { call: q.callsign, st: q.st }), e); });
     else if ($("sync").checked) setTimeout(() => { q.sync = "ok"; render(); }, 1200 + Math.random() * 1200);
@@ -2372,7 +2414,7 @@ async function refreshPending() {
 function buildLocations(locs) {
   const L = {};
   for (const l of locs) (L[l.callsign] ??= []).push({ id: l.id, name: l.name, grid: l.grid, qth: l.qth || "", active: l.active, refs: l.refs, qsos: l.qsos,
-    account_id: l.account_id ?? null, station_id: l.station_id ?? null, pending: !!l.pending, note: l.note || "", patch: !!l.patch });
+    account_id: l.account_id ?? null, accounts: l.accounts || [], station_id: l.station_id ?? null, pending: !!l.pending, note: l.note || "", patch: !!l.patch });
   for (const list of Object.values(L)) if (!list.some(l => l.active)) list[0].active = true;
   const total = c => L[c].reduce((n, l) => n + (l.qsos || 0), 0);
   return [L, Object.keys(L).sort((a, b) => total(b) - total(a))];
@@ -2380,7 +2422,7 @@ function buildLocations(locs) {
 // lokalizacje z bazy na nowo: profil, lokalizacja i dodatkowe znaki zostają, jeśli nadal są
 function applyLocations(locs) {
   [LOCATIONS, PROFILES] = buildLocations(locs);
-  if (!PROFILES.includes(profile)) profile = PROFILES[0] ?? null;
+  if (!PROFILES.includes(profile) || !profileAllowed(profile)) profile = opProfiles()[0] ?? PROFILES[0] ?? null;
   if (profile && !LOCATIONS[profile].some(l => l.id === locationId)) locationId = LOCATIONS[profile].find(l => l.active).id;
   if (!profile) locationId = null;
   for (const [c, id] of [...extras]) if (!LOCATIONS[c] || c === profile) extras.delete(c); else if (!LOCATIONS[c].some(l => l.id === id)) extras.set(c, matchLocation(c));
@@ -2438,7 +2480,7 @@ async function onSync(p) {
   else if (p.type === "report") sync.reports.push(p);
   else if (p.type === "error") sync.errors.push(p);
   else if (p.type === "done") {
-    sync.running = false; sync.at = new Date(); accounts = null;
+    sync.running = false; sync.at = new Date(); accounts = null; refreshOperators();
     if (!p.dry_run) { try { await reloadFromDb(); } catch (e) { dbError(t("sync.reload.err"), e); } }
     await refreshPending();
     if (!$("setbg").hidden && setSec === "wavelog") openSettings();
@@ -3148,7 +3190,7 @@ async function addAccount() {
   try {
     const r = await api("add_account", { url, name: name || null, token, operator: operator || null });
     $("wltoken").value = "";   // token nie zostaje w oknie
-    accounts = null; openSettings();
+    accounts = null; refreshOperators(); openSettings();
     uiDialog({ title: t(r.replaced ? "settings.wl.replaced.title" : "settings.wl.added.title"), cancel: null,
       message: t(r.replaced ? "settings.wl.replaced" : "settings.wl.added", { name: r.account.name, owner: r.account.owner, url: r.account.base_url }) +
       (r.account.operator ? "\n" + t("settings.wl.op", { op: r.account.operator }) : "") +
@@ -3207,13 +3249,13 @@ $("setmenu").addEventListener("click", async e => {
     const a = (accounts || []).find(x => x.id === Number(b.dataset.wlOp)); if (!a) return;
     const v = await uiDialog({ title: t("settings.wl.op.dlg", { name: a.name }), message: t("settings.wl.op.note"), input: a.operator || "", ok: t("dialog.ok") });
     if (v === null) return;
-    try { await api("set_account_operator", { id: a.id, operator: v.trim().toUpperCase() || null }); accounts = null; openSettings(); }
+    try { await api("set_account_operator", { id: a.id, operator: v.trim().toUpperCase() || null }); accounts = null; refreshOperators(); openSettings(); }
     catch (err) { uiDialog({ title: t("settings.wl.op.dlg", { name: a.name }), message: String(err), cancel: null }); }
   }
   if (b.dataset.wlDel) {
     const a = (accounts || []).find(x => x.id === Number(b.dataset.wlDel)); if (!a) return;
     if (!await uiDialog({ title: t("settings.wl.del.title"), message: t("settings.wl.del.message", { name: a.name, url: a.base_url }), ok: t("settings.wl.del.ok"), danger: true })) return;
-    try { await api("remove_account", { id: a.id }); accounts = null; openSettings(); }
+    try { await api("remove_account", { id: a.id }); accounts = null; refreshOperators(); openSettings(); }
     catch (err) { uiDialog({ title: t("settings.wl.del.title"), message: String(err) === "sync.busy" ? t("sync.busy") : String(err), cancel: null }); }
   }
 });

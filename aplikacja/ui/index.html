@@ -182,6 +182,7 @@
   #e_ref { text-transform: uppercase; font-family: var(--font-mono); }
   table.log tr.sel td { background: var(--hover) !important; box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
   #profiles { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  #opbox:not([hidden]) { display: inline-flex; align-items: center; gap: 8px; }
   #location { max-width: 250px; }   /* 300 → 250: miejsce na ⟳ i liczbę spraw przy 1200 px i szerokich czcionkach (test30) */
   .popsel { position: relative; }
   #extrabtn { min-width: 30px; padding: 2px 8px; font-weight: 700; color: var(--dim); }
@@ -435,7 +436,8 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <span id="catwarn" class="catwarn" hidden data-i18n="radio.catwarn" data-i18n-title="radio.catwarn.title" title="Brak połączenia z radiem — częstotliwość, pasmo i emisja wpisywane ręcznie (sprawdź, czy są aktualne)">⚠ brak CAT — ręcznie</span>
   </div>
   <div id="profiles">
-    <span class="meta" data-i18n="profile.label">Profil</span> <select id="profile"></select>
+    <span class="opsel" id="opbox" hidden><span class="meta" data-i18n="op.label">Operator</span> <select id="operator" data-i18n-title="op.title" title="Kto robi łączność — jego token Waveloga wyśle łączność (stacja klubowa z kilkoma tokenami)"></select></span>
+    <span class="meta" data-i18n="profile.label">Znak</span> <select id="profile"></select>
     <span class="meta" data-i18n="loc.label">Lokalizacja</span> <select id="location" title="Lokalizacja stacji z Waveloga (przykładowe)" data-i18n-title="loc.title"></select>
     <span class="popsel" id="extrasel"><button id="extrabtn">+</button><div class="menu" id="extramenu"></div></span>
     <button id="helpbtn" title="Pomoc i skróty klawiszowe (F1)" data-i18n-title="app.help.title">?</button>
@@ -512,7 +514,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
   <button class="close" id="helpclose">✕ (Esc)</button>
   <h3 data-i18n="help.title">Pomoc — skróty klawiszowe</h3>
   <h4 data-i18n="help.form">Formularz łączności</h4><table>
-    <tr><td><kbd>Enter</kbd></td><td data-i18n="help.form.enter">zapisz łączność (na profil i zaznaczone dodatkowe znaki)</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td data-i18n="help.form.enter">zapisz łączność (na wybrany znak i zaznaczone dodatkowe znaki)</td></tr>
     <tr><td><kbd>Esc</kbd></td><td data-i18n="help.form.esc">wyczyść formularz</td></tr>
     <tr><td data-i18n="help.form.typing.k">wpisywanie znaku</td><td data-i18n="help.form.typing">fragment znaku od razu filtruje log; pełny znak uzupełnia imię, QTH, lokator</td></tr>
     <tr><td data-i18n="help.form.variant.k">wariant znaku</td><td data-i18n-html="help.form.variant_html">(<kbd>/P</kbd>, <kbd>/M</kbd>, prefiks kraju) — przenoszone tylko imię; QTH i lokator nie, bo stacja jest gdzie indziej</td></tr>
@@ -615,6 +617,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
       catch (e) { clearInterval(timer); await poll(); throw st && st.stage === "error" ? st.error : e; }   // powód z bazy, nie „no such table”
       clearInterval(timer);
       show("status.start.load");
+      window.ACCS = await call("list_accounts").catch(() => []);   // operatorzy na pasku (Operator → Znak → Lokalizacja)
       window.QSOS = await call("list_qsos", { limit: Number(new URLSearchParams(location.search).get("limit")) || 1000000 });
       show("status.start.show", { n: window.QSOS.length.toLocaleString(LANG) });
     } else await load("dane.js").catch(() => load("dane-przyklad.js"));   // dane.js — prywatny wycinek logu (poza repozytorium)

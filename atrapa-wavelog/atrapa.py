@@ -23,7 +23,11 @@ Odtwarza zachowanie z kodu Waveloga (master ca2ed3d, 7.11.2026; specyfikacja z 1
 
 Sterowanie testami (bez tokenu): POST /__test/reset|seed|edit|delete, GET /__test/state, GET /__test/log.
 
-Uruchomienie: atrapa.py --port 18080 --token wl2_<40 hex>=SQ8BWM:1[:zakresy,…,club_level=5] [--limit 10]
+- token klubowy członka poniżej oficera (club_level < 9, member=ZNAK — twórca tokenu): jak Qso_resource z dev (od 3.1):
+  lista i pojedyncza łączność tylko z OPERATOR = member (cudza → 404), POST zawsze z operatorem member; token klubowy
+  oficera: operator z programu, pusty albo równy znakowi stacji → member,
+
+Uruchomienie: atrapa.py --port 18080 --token wl2_<40 hex>=SQ8BWM:1[:zakresy,…,club_level=5,member=SQ8BWA] [--limit 10]
 """
 import argparse, json, re, threading, time
 from collections import defaultdict, deque
@@ -239,6 +243,9 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, {"data": fmt(lb), "meta": {}})
                 return self.send(*api_error("method_not_allowed", "not in atrapa", 405))
             # --- qso ---
+            # członek klubu poniżej oficera widzi i zmienia tylko własne łączności (Qso_resource: is_restricted_club_member)
+            self.only_op = tok.get("member") if club is not None and club < 9 else None
+            self.tok = tok
             if method == "GET" and len(parts) == 1:
                 return self.list_qsos(q, mine_ids)
             if method == "GET":
@@ -261,7 +268,9 @@ class H(BaseHTTPRequestHandler):
     def find(self, sid, mine_ids):
         if not str(sid).isdigit():
             return None
-        return next((x for x in STATE["qsos"] if x["id"] == int(sid) and x["station_id"] in mine_ids), None)
+        op = getattr(self, "only_op", None)
+        return next((x for x in STATE["qsos"] if x["id"] == int(sid) and x["station_id"] in mine_ids
+                     and (op is None or str(x.get("operator") or "").upper() == op.upper())), None)
 
     def list_qsos(self, q, mine_ids):
         ids = mine_ids
@@ -274,6 +283,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(*api_error("forbidden", "station_id does not belong to the API key owner", 403))
             ids = want
         rows = [x for x in STATE["qsos"] if x["station_id"] in ids]
+        if getattr(self, "only_op", None):
+            rows = [x for x in rows if str(x.get("operator") or "").upper() == self.only_op.upper()]
         if q.get("callsign"):
             rows = [x for x in rows if x["call"].upper() == q["callsign"].upper()]
         if q.get("since_id"):
@@ -337,6 +348,13 @@ class H(BaseHTTPRequestHandler):
         for f in QSO_FIELDS:
             if f not in ("call", "band") and f in b:
                 rec[f] = b[f]
+        # force_club_operator: token klubowy — pusty operator albo równy znakowi stacji → twórca tokenu; członek → zawsze on
+        member = getattr(self, "tok", {}).get("member")
+        if member:
+            if not rec.get("operator") or str(rec["operator"]).upper() == st["callsign"].upper():
+                rec["operator"] = member
+            if getattr(self, "only_op", None):
+                rec["operator"] = member
         if "distance" in b:   # jak Wavelog: import bierze liczbę; JSON GET jej nie zwraca (tylko lista ADIF i stan atrapy)
             rec["distance"] = b["distance"]
         STATE["next_id"] += 1
@@ -426,7 +444,9 @@ def main():
         parts = rest.split(":", 2)   # zakresy same mają dwukropki (qso:read,…)
         scopes = parts[2].split(",") if len(parts) > 2 else ["qso:read", "qso:write", "qso:delete", "station:read"]
         club = next((int(x.split("=")[1]) for x in scopes if x.startswith("club_level=")), None)   # token klubowy: poziom członka
-        TOKENS[tok] = {"owner": parts[0], "user_id": int(parts[1]), "scopes": [x for x in scopes if not x.startswith("club_level=")], "club_level": club}
+        member = next((x.split("=")[1].upper() for x in scopes if x.startswith("member=")), None)   # twórca tokenu klubowego
+        TOKENS[tok] = {"owner": parts[0], "user_id": int(parts[1]), "scopes": [x for x in scopes if "=" not in x], "club_level": club,
+                       "member": member}
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     print(f"atrapa Waveloga na http://127.0.0.1:{a.port}", flush=True)
     srv.serve_forever()

@@ -9,7 +9,7 @@
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::path::{Path, PathBuf};
 
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 
 /// Identyfikator programu (Tauri: katalog danych okna; tu: katalog bazy). Do 26.11.2026 „pl.sq8bwm.logger” (nazwa robocza
 /// „logger”) — przy pierwszym starcie Log4Wave katalog przenoszony (`migrate_data_dir`).
@@ -208,6 +208,61 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             COMMIT;",
         )
         .map_err(|e| format!("zmiany lokalizacji do Waveloga (schemat 11): {e}"))?;
+    }
+    if version < 12 {
+        migrate_v12(conn)?;
+    }
+    Ok(())
+}
+
+/// v12 (26.11, Marek: „oba konta mogą mieć i będą mieć token SN0LPU”): kilka tokenów jednego klubu. Konto = serwer +
+/// właściciel tokenu + operator (dotąd UNIQUE (base_url, user_id) — drugi token klubu nadpisałby pierwszy); lokalizacja
+/// (stacja Waveloga) może należeć do kilku kont — `location_account`; `location.account_id` zostaje kontem, które stację
+/// zakłada i zmienia (pierwsze powiązane, zwykle oficer). Przebudowa tabeli kont przy wyłączonych kluczach obcych
+/// (SQLite nie usuwa ograniczenia UNIQUE inaczej).
+fn migrate_v12(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch("PRAGMA foreign_keys = OFF;").map_err(|e| format!("schemat 12: {e}"))?;
+    let r = conn.execute_batch(
+        "BEGIN;
+        CREATE TABLE account_v12 (
+            id          INTEGER PRIMARY KEY,
+            name        TEXT NOT NULL,
+            base_url    TEXT NOT NULL,
+            owner       TEXT NOT NULL DEFAULT '',
+            user_id     INTEGER,
+            scopes      TEXT NOT NULL DEFAULT '',
+            last_sync   TEXT,
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL,
+            last_result TEXT,
+            operator    TEXT,
+            stations    TEXT,
+            removed_at  TEXT
+        );
+        INSERT INTO account_v12 (id, name, base_url, owner, user_id, scopes, last_sync, created_at, updated_at, last_result, operator, stations, removed_at)
+            SELECT id, name, base_url, owner, user_id, scopes, last_sync, created_at, updated_at, last_result, operator, stations, removed_at FROM account;
+        DROP TABLE account;
+        ALTER TABLE account_v12 RENAME TO account;
+        CREATE UNIQUE INDEX account_key ON account(base_url, user_id, coalesce(operator, ''));
+        CREATE TABLE location_account (
+            location_id INTEGER NOT NULL REFERENCES location(id) ON DELETE CASCADE,
+            account_id  INTEGER NOT NULL REFERENCES account(id),
+            PRIMARY KEY (location_id, account_id)
+        );
+        INSERT INTO location_account (location_id, account_id) SELECT id, account_id FROM location WHERE account_id IS NOT NULL;
+        -- łączność rozpoznawana po numerze w Wavelogu niezależnie od konta (kilka tokenów widzi tę samą)
+        CREATE INDEX IF NOT EXISTS qso_wavelog_id ON qso(wavelog_id) WHERE wavelog_id IS NOT NULL;
+        PRAGMA user_version = 12;
+        COMMIT;",
+    );
+    if r.is_err() {
+        let _ = conn.execute_batch("ROLLBACK;");
+    }
+    let bad: i64 = conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap_or(0);
+    conn.execute_batch("PRAGMA foreign_keys = ON;").map_err(|e| format!("schemat 12: {e}"))?;
+    r.map_err(|e| format!("kilka tokenów jednego klubu (schemat 12): {e}"))?;
+    if bad > 0 {
+        eprintln!("schemat 12: UWAGA — {bad} naruszeń kluczy obcych po przebudowie tabeli kont");
     }
     Ok(())
 }
@@ -449,6 +504,8 @@ pub struct Location {
     pub note: Option<String>,
     /// nazwa / QTH zmienione w oknie, jeszcze niewysłane do stacji Waveloga
     pub patch: bool,
+    /// wszystkie konta (tokeny) z tą stacją — kilka tokenów jednego klubu (schemat 12); bez usuniętych
+    pub accounts: Vec<i64>,
 }
 
 /// Lokalizacje z liczbą łączności (do kolejności profili w interfejsie).
@@ -460,7 +517,9 @@ pub fn list_locations(conn: &Connection) -> Result<Vec<Location>, String> {
                        AND upper(substr(coalesce(q.my_grid,''),1,6)) = substr(l.grid,1,6)
                        AND upper(coalesce(q.my_pota_ref,'')) = l.my_pota_ref AND upper(coalesce(q.my_wwff_ref,'')) = l.my_wwff_ref
                        AND upper(coalesce(q.my_sota_ref,'')) = l.my_sota_ref),
-                    l.account_id, l.wavelog_station_id, l.wavelog_pending, l.wavelog_note, l.wavelog_patch
+                    l.account_id, l.wavelog_station_id, l.wavelog_pending, l.wavelog_note, l.wavelog_patch,
+                    (SELECT group_concat(la.account_id) FROM location_account la JOIN account a ON a.id = la.account_id
+                       WHERE la.location_id = l.id AND a.removed_at IS NULL)
              FROM location l ORDER BY l.callsign, l.active DESC, l.id",
         )
         .map_err(|e| e.to_string())?;
@@ -475,7 +534,8 @@ pub fn list_locations(conn: &Connection) -> Result<Vec<Location>, String> {
             if !sig.is_empty() { refs.push((sig, r.get(9)?)); }
             Ok(Location { id: r.get(0)?, callsign: r.get(1)?, name: r.get(2)?, grid: r.get(3)?, qth: r.get(4)?, refs,
                           active: r.get::<_, i64>(10)? != 0, qsos: r.get(11)?, account_id: r.get(12)?, station_id: r.get(13)?,
-                          pending: r.get::<_, i64>(14)? != 0, note: r.get(15)?, patch: r.get::<_, i64>(16)? != 0 })
+                          pending: r.get::<_, i64>(14)? != 0, note: r.get(15)?, patch: r.get::<_, i64>(16)? != 0,
+                          accounts: r.get::<_, Option<String>>(17)?.map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default() })
         })
         .map_err(|e| e.to_string())?;
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
@@ -583,6 +643,10 @@ pub fn add_location(conn: &Connection, l: &LocationIn) -> Result<i64, String> {
     )
     .map_err(|e| format!("lokalizacja: {e}"))?;
     let id = tx.last_insert_rowid();
+    if let Some(acc) = l.account_id {
+        tx.execute("INSERT OR IGNORE INTO location_account (location_id, account_id) VALUES (?1, ?2)", rusqlite::params![id, acc])
+            .map_err(|e| format!("lokalizacja: {e}"))?;
+    }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(id)
 }
@@ -739,7 +803,7 @@ pub fn stats(conn: &Connection) -> Result<Stats, String> {
 const QSO_COLS: &str = "start_utc, coalesce(end_utc, start_utc), call, band, mode, submode, freq_mhz,
                     rst_sent, rst_rcvd, station_callsign, name, qth, grid, country,
                     pota_ref, wwff_ref, sota_ref, iota, sig, sig_info, comment, sync_state, tx_pwr, uuid, group_uuid, sync_error, source,
-                    EXISTS (SELECT 1 FROM location l JOIN account a ON a.id = l.account_id WHERE l.callsign = qso.station_callsign AND a.removed_at IS NULL),
+                    EXISTS (SELECT 1 FROM location l JOIN location_account la ON la.location_id = l.id JOIN account a ON a.id = la.account_id WHERE l.callsign = qso.station_callsign AND a.removed_at IS NULL),
                     CAST(nullif(dxcc, '') AS INTEGER),
                     my_grid, my_pota_ref, my_wwff_ref, my_sota_ref, my_sig, my_sig_info";
 
@@ -972,7 +1036,7 @@ pub fn update_qso(conn: &Connection, uuid: &str, q: &QsoIn) -> Result<&'static s
     }
     let (st, src, acc): (String, String, bool) = conn
         .query_row(
-            "SELECT sync_state, source, EXISTS (SELECT 1 FROM location l JOIN account a ON a.id = l.account_id WHERE l.callsign = qso.station_callsign AND a.removed_at IS NULL)
+            "SELECT sync_state, source, EXISTS (SELECT 1 FROM location l JOIN location_account la ON la.location_id = l.id JOIN account a ON a.id = la.account_id WHERE l.callsign = qso.station_callsign AND a.removed_at IS NULL)
              FROM qso WHERE uuid = ?1",
             [uuid],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -1041,7 +1105,8 @@ mod tests {
                VALUES (1, 'SN0LPU', 'Dom', 'KO11BB', 'log', 'a', 'a', 1, 6), (2, 'SN8N', 'Dom', 'KO11BB', 'log', 'a', 'a', NULL, NULL);
              INSERT INTO account (id, name, base_url, owner, user_id, created_at, updated_at) VALUES (2, 'SQ8BWM', 'http://x', 'SQ8BWM', 2, 'a', 'a');
              INSERT INTO location (id, callsign, name, grid, source, created_at, updated_at, account_id, wavelog_station_id)
-               VALUES (3, 'SQ8BWM', 'Dom', 'KO11BB', 'log', 'a', 'a', 2, 5);",
+               VALUES (3, 'SQ8BWM', 'Dom', 'KO11BB', 'log', 'a', 'a', 2, 5);
+             INSERT INTO location_account (location_id, account_id) VALUES (1, 1), (3, 2);",
         )
         .unwrap();
         let op = |u: &str| conn.query_row("SELECT operator FROM qso WHERE uuid = ?1", [u], |r| r.get::<_, String>(0)).unwrap();

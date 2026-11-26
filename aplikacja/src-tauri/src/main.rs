@@ -409,7 +409,7 @@ async fn account_stations(state: tauri::State<'_, AppState>, id: i64) -> Result<
         let conn = state.db.lock().map_err(|e| e.to_string())?;
         sync::list_accounts(&conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| format!("nie ma konta {id}"))?
     };
-    let token = secrets::get(&sync::token_key(&acc.base_url, acc.user_id))?.ok_or("brak tokenu konta w sejfie haseł — dodaj konto ponownie")?;
+    let token = acc.token()?;
     let r = wavelog::Client::new(&acc.base_url, &token).request("GET", "station", None)?;
     if !r.ok() {
         return Err(format!("lista stacji: {}", r.error_text()));
@@ -823,7 +823,7 @@ fn main() {
                 sync::set_stations(&c, id, list.as_deref())?;
             }
             let acc = sync::list_accounts(&c)?.into_iter().find(|a| a.id == id).ok_or_else(|| format!("nie ma konta {id}"))?;
-            let token = secrets::get(&sync::token_key(&acc.base_url, acc.user_id))?.ok_or("brak tokenu konta w sejfie haseł")?;
+            let token = acc.token()?;
             let r = wavelog::Client::new(&acc.base_url, &token).request("GET", "station", None)?;
             if !r.ok() {
                 return Err(format!("lista stacji: {}", r.error_text()));

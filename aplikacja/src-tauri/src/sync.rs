@@ -33,9 +33,13 @@ type MatchKey = (i64, String, i64, String, String);
 pub const NEEDED_SCOPES: [&str; 4] = ["qso:read", "qso:write", "qso:delete", "station:read"];
 
 /// Klucz w sejfie: użytkownik i serwer, nie numer konta — numery w różnych bazach (testowej i prawdziwej) się
-/// powtarzają, a token tego samego użytkownika na tym samym serwerze jest jeden.
-pub fn token_key(base_url: &str, user_id: Option<i64>) -> String {
-    format!("wavelog:{}@{}", user_id.unwrap_or(0), base_url)
+/// powtarzają. Token klubowy — także operator: tokeny SN0LPU Marka i Agnieszki mają tego samego właściciela (klub),
+/// 26.11 (schemat 12). Konto osobiste — klucz jak dotąd.
+pub fn token_key(base_url: &str, user_id: Option<i64>, operator: Option<&str>) -> String {
+    match operator {
+        Some(op) => format!("wavelog:{}/{}@{}", user_id.unwrap_or(0), op.to_uppercase(), base_url),
+        None => format!("wavelog:{}@{}", user_id.unwrap_or(0), base_url),
+    }
 }
 
 fn e(x: impl std::fmt::Display) -> String {
@@ -59,6 +63,9 @@ pub struct Account {
     pub operator: Option<String>,
     /// wybrane stacje Waveloga (JSON: [id, …]); None — domyślnie (zob. `select_stations`)
     pub stations: Option<String>,
+    /// liczba kont (także usuniętych) z tym samym serwerem i właścicielem — >1: kilka tokenów jednego klubu
+    #[serde(skip)]
+    pub siblings: i64,
 }
 
 impl Account {
@@ -66,17 +73,50 @@ impl Account {
     pub fn chosen(&self) -> Option<HashSet<i64>> {
         self.stations.as_deref().and_then(|s| serde_json::from_str::<Vec<i64>>(s).ok()).map(|v| v.into_iter().collect())
     }
+
+    pub fn token_key(&self) -> String {
+        token_key(&self.base_url, self.user_id, self.operator.as_deref())
+    }
+
+    /// Operator łączności wysyłanych tym tokenem: klubowy — pole „Operator”, osobisty — właściciel.
+    pub fn op(&self) -> String {
+        self.operator.clone().unwrap_or_else(|| self.owner.clone()).to_uppercase()
+    }
+
+    /// Token z sejfu. Token klubowy zapisany przed schematem 12 (klucz bez operatora) przenoszony pod klucz z operatorem —
+    /// tylko gdy to jedyne konto tego właściciela na serwerze (inaczej nie wiadomo, czyj to token).
+    pub fn token(&self) -> Result<String, String> {
+        if let Some(t) = secrets::get(&self.token_key())? {
+            return Ok(t);
+        }
+        if self.operator.is_some() && self.siblings <= 1 {
+            let old = token_key(&self.base_url, self.user_id, None);
+            if let Some(t) = secrets::get(&old)? {
+                secrets::set(&self.token_key(), &t)?;
+                if secrets::get(&self.token_key())?.as_deref() == Some(t.as_str()) {
+                    secrets::delete(&old)?;
+                    eprintln!("konto „{}”: token przeniesiony pod klucz z operatorem {}", self.name, self.op());
+                }
+                return Ok(t);
+            }
+        }
+        Err(format!("brak tokenu konta „{}” w sejfie haseł — dodaj konto ponownie", self.name))
+    }
 }
 
 pub fn list_accounts(conn: &Connection) -> Result<Vec<Account>, String> {
     let mut st = conn
-        .prepare("SELECT id, name, base_url, owner, user_id, scopes, last_sync, last_result, operator, stations FROM account WHERE removed_at IS NULL ORDER BY id")
+        .prepare(
+            "SELECT id, name, base_url, owner, user_id, scopes, last_sync, last_result, operator, stations,
+                    (SELECT count(*) FROM account b WHERE b.base_url = a.base_url AND b.user_id IS a.user_id)
+             FROM account a WHERE removed_at IS NULL ORDER BY id",
+        )
         .map_err(e)?;
     let rows = st
         .query_map([], |r| {
             Ok(Account {
                 id: r.get(0)?, name: r.get(1)?, base_url: r.get(2)?, owner: r.get(3)?, user_id: r.get(4)?, scopes: r.get(5)?,
-                last_sync: r.get(6)?, last_result: r.get(7)?, operator: r.get(8)?, stations: r.get(9)?,
+                last_sync: r.get(6)?, last_result: r.get(7)?, operator: r.get(8)?, stations: r.get(9)?, siblings: r.get(10)?,
             })
         })
         .map_err(e)?;
@@ -107,21 +147,40 @@ pub fn add_account(
     let user_id = num(&info["user_id"]);
     let scopes: Vec<String> = info["scopes"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default();
     let operator = operator.map(|o| o.trim().to_uppercase()).filter(|o| !o.is_empty());
-    // konto już znane (także usunięte — wtedy wraca z powiązaniami): (id, nazwa, operator)
-    let existing: Option<(i64, String, Option<String>)> = conn
-        .query_row("SELECT id, name, operator FROM account WHERE base_url = ?1 AND user_id IS ?2", params![cl.base(), user_id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .optional()
-        .map_err(e)?;
+    // konta tego właściciela na serwerze (także usunięte — wraca z powiązaniami): (id, nazwa, operator). Token klubowy
+    // bywa kilka (schemat 12, 26.11: SN0LPU — token Marka i token Agnieszki) — konto to właściciel + operator.
+    let same_owner: Vec<(i64, String, Option<String>)> = {
+        let mut st = conn.prepare("SELECT id, name, operator FROM account WHERE base_url = ?1 AND user_id IS ?2 ORDER BY id").map_err(e)?;
+        let v = st.query_map(params![cl.base(), user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?.collect::<Result<_, _>>().map_err(e)?;
+        v
+    };
     let club_hint = "Token klubowy tworzy się w Wavelogu po przełączeniu na stację klubową (menu stacji → API Keys) — jego właścicielem jest wtedy klub (np. SN0LPU), nie osoba.";
     if let Some(op) = &operator {
-        // znane konto OSOBISTE (bez operatora) + operator → to nie token klubowy; konto klubowe — odnowienie, operator wolno zmienić
-        if let Some((_, ename, None)) = &existing {
+        // znane konto OSOBISTE (bez operatora) + operator → to nie token klubowy
+        if let Some((_, ename, _)) = same_owner.iter().find(|x| x.2.is_none()) {
             return Err(format!("ten token należy do konta „{ename}” (właściciel {owner}), które już jest na liście — to token osobisty, nie klubowy; nic nie zmieniłam. {club_hint}"));
         }
         if owner.eq_ignore_ascii_case(op) {
             return Err(format!("właścicielem tokenu jest {owner} — to token osobisty, nie klubowy (pole „Operator” zostaw wtedy puste). {club_hint}"));
+        }
+    }
+    // to samo konto: z operatorem — ten operator (odnowienie); bez operatora — jedyne konto tego właściciela (wymiana tokenu)
+    let existing = match &operator {
+        Some(op) => same_owner.iter().find(|x| x.2.as_deref() == Some(op.as_str())).cloned(),
+        None if same_owner.len() > 1 => {
+            let names: Vec<&str> = same_owner.iter().map(|x| x.1.as_str()).collect();
+            return Err(format!(
+                "właściciel tokenu ({owner}) ma na liście kilka kont: {} — podaj operatora, którego to token; nic nie zmieniłam",
+                names.join(", ")
+            ));
+        }
+        None => same_owner.first().cloned(),
+    };
+    if existing.is_none() && operator.is_some() {
+        // drugi token tego samego klubu: token już zapisanego konta (klucz bez operatora sprzed schematu 12) najpierw pod
+        // klucz z jego operatorem — potem nie byłoby wiadomo, czyj jest
+        for a in list_accounts(conn)?.iter().filter(|a| a.base_url == cl.base() && a.user_id == user_id && a.operator.is_some()) {
+            let _ = a.token();
         }
     }
     let now = db::now_iso();
@@ -146,16 +205,32 @@ pub fn add_account(
             conn.last_insert_rowid()
         }
     };
-    secrets::set(&token_key(cl.base(), user_id), token)?;
-    let missing = NEEDED_SCOPES.iter().filter(|s| !scopes.iter().any(|x| x == *s)).map(|s| s.to_string()).collect();
     let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or("konto zniknęło")?;
+    secrets::set(&acc.token_key(), token)?;
+    let missing = NEEDED_SCOPES.iter().filter(|s| !scopes.iter().any(|x| x == *s)).map(|s| s.to_string()).collect();
     Ok((acc, missing, existing.is_some()))
 }
 
 /// Operator łączności na stacjach konta (token klubowy); pusty — konto osobiste.
+/// Token w sejfie przechodzi pod klucz z nowym operatorem (klucz zależy od operatora — schemat 12).
 pub fn set_operator(conn: &Connection, id: i64, operator: Option<&str>) -> Result<(), String> {
     let op = operator.map(|o| o.trim().to_uppercase()).filter(|o| !o.is_empty());
-    conn.execute("UPDATE account SET operator = ?2 WHERE id = ?1", params![id, op]).map_err(e)?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| format!("nie ma konta {id}"))?;
+    if acc.operator == op {
+        return Ok(());
+    }
+    let token = acc.token()?;
+    conn.execute("UPDATE account SET operator = ?2 WHERE id = ?1", params![id, op]).map_err(|x| {
+        if x.to_string().contains("UNIQUE") { format!("konto z operatorem {} już jest na liście", op.clone().unwrap_or_default()) } else { x.to_string() }
+    })?;
+    let new_key = token_key(&acc.base_url, acc.user_id, op.as_deref());
+    secrets::set(&new_key, &token)?;
+    if secrets::get(&new_key)?.as_deref() != Some(token.as_str()) {
+        return Err("zapis tokenu pod nowym operatorem się nie udał".into());
+    }
+    if new_key != acc.token_key() {
+        secrets::delete(&acc.token_key())?;
+    }
     Ok(())
 }
 
@@ -216,7 +291,7 @@ pub fn remove_account(conn: &mut Connection, id: i64) -> Result<(), String> {
         return Err(format!("nie ma konta {id}"));
     }
     tx.commit().map_err(e)?;
-    secrets::delete(&token_key(&acc.base_url, acc.user_id))
+    secrets::delete(&acc.token_key())
 }
 
 // ---------------------------------------------------------------- raport
@@ -640,8 +715,17 @@ enum LocMatch {
 }
 
 fn find_location(c: &Connection, acc: i64, si: &StInfo) -> Result<Option<(i64, LocMatch)>, String> {
+    // powiązana z tym kontem albo z innym tokenem tego samego właściciela (klubu) na tym serwerze — numery stacji są
+    // właściciela, więc to ta sama stacja (schemat 12: tokeny SN0LPU Marka i Agnieszki → jedna lokalizacja)
     if let Some(lid) = c
-        .query_row("SELECT id FROM location WHERE account_id = ?1 AND wavelog_station_id = ?2", params![acc, si.sid], |r| r.get::<_, i64>(0))
+        .query_row(
+            "SELECT l.id FROM location l JOIN location_account la ON la.location_id = l.id JOIN account a ON a.id = la.account_id
+                                         JOIN account me ON me.id = ?1
+             WHERE l.wavelog_station_id = ?2 AND a.base_url = me.base_url AND a.user_id IS me.user_id
+             ORDER BY la.account_id <> ?1, l.id LIMIT 1",
+            params![acc, si.sid],
+            |r| r.get::<_, i64>(0),
+        )
         .optional()
         .map_err(e)?
     {
@@ -676,6 +760,10 @@ fn link_stations(tx: &Transaction, acc: i64, stations: &[Value], rep: &mut Repor
             Some((lid, LocMatch::Linked)) => {
                 // zmiana nazwy w oknie jeszcze niewysłana (bez sieci) — nie cofać jej nazwą z Waveloga
                 tx.execute("UPDATE location SET name = ?2, updated_at = ?3 WHERE id = ?1 AND name <> ?2 AND wavelog_patch = 0", params![lid, name, now]).map_err(e)?;
+                // stacja dotąd tylko przy innym tokenie tego klubu — teraz także przy tym
+                if tx.execute("INSERT OR IGNORE INTO location_account (location_id, account_id) VALUES (?1, ?2)", params![lid, acc]).map_err(e)? == 1 {
+                    rep.stations_linked.add(format!("{label} → lokalizacja {lid} (wspólna z innym tokenem tej stacji)"));
+                }
                 map.insert(sid, lid);
                 continue;
             }
@@ -685,6 +773,7 @@ fn link_stations(tx: &Transaction, acc: i64, stations: &[Value], rep: &mut Repor
                     params![lid, acc, sid, name, now],
                 )
                 .map_err(e)?;
+                tx.execute("INSERT OR IGNORE INTO location_account (location_id, account_id) VALUES (?1, ?2)", params![lid, acc]).map_err(e)?;
                 rep.stations_linked.add(format!("{label} → lokalizacja {lid}"));
                 map.insert(sid, lid);
                 continue;
@@ -705,6 +794,7 @@ fn link_stations(tx: &Transaction, acc: i64, stations: &[Value], rep: &mut Repor
         )
         .map_err(|x| format!("lokalizacja ze stacji {label}: {x}"))?;
         let lid = tx.last_insert_rowid();
+        tx.execute("INSERT OR IGNORE INTO location_account (location_id, account_id) VALUES (?1, ?2)", params![lid, acc]).map_err(e)?;
         rep.stations_new.add(format!("{label} → nowa lokalizacja {lid}"));
         map.insert(sid, lid);
     }
@@ -1033,7 +1123,11 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
             (Some(id), Some(acc), Some(sid)) => {
                 if q.13 == "conflict" {
                     rep.blocked.push((u.clone(), label, "najpierw rozstrzygnij konflikt z Wavelogiem".into()));
-                } else if loc.7 != Some(acc) || loc.8.is_none() {
+                } else if loc.8.is_none()
+                    || !conn
+                        .query_row("SELECT EXISTS (SELECT 1 FROM location_account WHERE location_id = ?1 AND account_id = ?2)", params![loc_id, acc], |r| r.get::<_, bool>(0))
+                        .map_err(e)?
+                {
                     rep.blocked.push((u.clone(), label, "nowa lokalizacja nie ma stacji w Wavelogu na koncie tej łączności — usunięta tam, nie miałaby dokąd wrócić".into()));
                 } else {
                     remote.push((u.clone(), label, id, acc, sid));
@@ -1052,7 +1146,7 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
     for (u, label, id, acc, sid) in remote {
         let cl = clients.entry(acc).or_insert_with(|| {
             let a = accounts.iter().find(|a| a.id == acc)?;
-            let t = secrets::get(&token_key(&a.base_url, a.user_id)).ok()??;
+            let t = a.token().ok()?;
             Some(Client::new(&a.base_url, &t))
         });
         let Some(cl) = cl.as_ref() else {
@@ -1555,7 +1649,7 @@ pub type Progress<'a> = &'a dyn Fn(&str, usize, usize);
 pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progress) -> Result<Report, String> {
     let t0 = std::time::Instant::now();
     let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| format!("nie ma konta {acc_id}"))?;
-    let token = secrets::get(&token_key(&acc.base_url, acc.user_id))?.ok_or_else(|| format!("brak tokenu konta {acc_id} w sejfie haseł — dodaj konto ponownie"))?;
+    let token = acc.token()?;
     let cl = Client::new(&acc.base_url, &token);
     let mut rep = Report { dry_run, mode: "sync".into(), ..Default::default() };
 
@@ -1577,11 +1671,34 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     if !dry_run {
         let ids: HashSet<i64> = all_stations.iter().filter_map(|x| num(&x["id"])).collect();
         let linked: Vec<(i64, i64, String)> = {
-            let mut st = conn.prepare("SELECT id, wavelog_station_id, name FROM location WHERE account_id = ?1 AND wavelog_station_id IS NOT NULL").map_err(e)?;
+            let mut st = conn
+                .prepare(
+                    "SELECT l.id, l.wavelog_station_id, l.name FROM location l JOIN location_account la ON la.location_id = l.id
+                     WHERE la.account_id = ?1 AND l.wavelog_station_id IS NOT NULL",
+                )
+                .map_err(e)?;
             let v = st.query_map([acc.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?.collect::<Result<_, _>>().map_err(e)?;
             v
         };
         for (lid, sid, name) in linked.into_iter().filter(|x| !ids.contains(&x.1)) {
+            // kilka tokenów tej stacji: ten jej nie widzi (np. członek wypisany z klubu) — odpięty tylko ten token;
+            // ostatni — stacja odpięta od lokalizacji
+            conn.execute("DELETE FROM location_account WHERE location_id = ?1 AND account_id = ?2", params![lid, acc.id]).map_err(e)?;
+            let others: Option<i64> = conn
+                .query_row(
+                    "SELECT la.account_id FROM location_account la JOIN account a ON a.id = la.account_id
+                     WHERE la.location_id = ?1 AND a.removed_at IS NULL ORDER BY la.account_id LIMIT 1",
+                    [lid],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(e)?;
+            if let Some(other) = others {
+                conn.execute("UPDATE location SET account_id = ?2 WHERE id = ?1 AND account_id = ?3", params![lid, other, acc.id]).map_err(e)?;
+                rep.stations_notes.add(format!("lokalizacja „{name}”: token „{}” nie widzi już stacji #{sid} — odpięty od niej (inne tokeny zostają)", acc.name));
+                eprintln!("lokalizacja „{name}” ({lid}): token „{}” nie widzi stacji #{sid} — odpięty", acc.name);
+                continue;
+            }
             conn.execute(
                 "UPDATE location SET wavelog_station_id = NULL, wavelog_patch = 0, wavelog_note = ?2, updated_at = ?3 WHERE id = ?1",
                 params![lid, format!("stacja #{sid} usunięta w Wavelogu"), db::now_iso()],
@@ -1623,6 +1740,17 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     }
 
     let mut locals = load_locals(&tx)?;
+    let routes = station_routes(&tx, &acc)?;
+    // inne konta tego serwera (także usunięte): numer łączności w Wavelogu jest wspólny dla serwera — łączność powiązana
+    // przez inny token (np. drugi token klubu) to ta sama, nie nowa do dopisania (schemat 12)
+    let server_accs: HashSet<i64> = {
+        let mut st = tx.prepare("SELECT id FROM account WHERE base_url = ?1 AND id <> ?2").map_err(e)?;
+        let v = st.query_map(params![acc.base_url, acc_id], |r| r.get(0)).map_err(e)?.collect::<Result<_, _>>().map_err(e)?;
+        v
+    };
+    // tylko do uzgadniania zmian; o usunięciu w Wavelogu rozstrzyga konto, które łączność powiązało (token członka klubu
+    // nie widzi cudzych łączności)
+    let mut shared: HashMap<i64, usize> = HashMap::new();
     let mut by_wl: HashMap<i64, usize> = HashMap::new();
     let mut cand: HashMap<MatchKey, Vec<usize>> = HashMap::new();
     let mut local_sid: Vec<(usize, i64)> = Vec::new();
@@ -1635,6 +1763,9 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
             (Some(a), Some(_)) if a == acc_id && l.wl_station.is_some_and(|s| skipped_ids.contains(&s)) => {}
             (Some(a), Some(id)) if a == acc_id => {
                 by_wl.insert(id, i);
+            }
+            (Some(a), Some(id)) if server_accs.contains(&a) => {
+                shared.insert(id, i);
             }
             (_, None) if !l.deleted => {
                 let lk = local_loc_key(l);
@@ -1666,7 +1797,7 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
         let sid = num(&r["station_id"]).unwrap_or(0);
         seen.insert(rid);
         let rf = remote_fields(r);
-        if let Some(&i) = by_wl.get(&rid) {
+        if let Some(&i) = by_wl.get(&rid).or_else(|| shared.get(&rid)) {
             reconcile_linked(&tx, &mut locals[i], &rf, &mut rep)?;
             continue;
         }
@@ -1759,6 +1890,10 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     let mut posts: Vec<(usize, i64)> = Vec::new();
     for &(i, sid) in &local_sid {
         if claimed.contains(&i) {
+            continue;
+        }
+        // stacja z kilkoma tokenami: łączność innego operatora wyśle (i oceni) jego token
+        if route(&routes, sid, &locals[i].operator).is_some_and(|a| a != acc_id) {
             continue;
         }
         let l = &mut locals[i];
@@ -1854,7 +1989,10 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
 /// Stacje konta ↔ lokalizacje z ostatniej pełnej synchronizacji (bez pytania Waveloga).
 fn account_loc_station(conn: &Connection, acc_id: i64) -> Result<HashMap<LocKey, i64>, String> {
     let mut st = conn
-        .prepare("SELECT id, wavelog_station_id FROM location WHERE account_id = ?1 AND wavelog_station_id IS NOT NULL ORDER BY wavelog_station_id, id")
+        .prepare(
+            "SELECT l.id, l.wavelog_station_id FROM location l JOIN location_account la ON la.location_id = l.id
+             WHERE la.account_id = ?1 AND l.wavelog_station_id IS NOT NULL ORDER BY l.wavelog_station_id, l.id",
+        )
         .map_err(e)?;
     let pairs: Vec<(i64, i64)> = st.query_map([acc_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?.collect::<Result<_, _>>().map_err(e)?;
     let mut map = HashMap::new();
@@ -1862,6 +2000,42 @@ fn account_loc_station(conn: &Connection, acc_id: i64) -> Result<HashMap<LocKey,
         map.entry(loc_key_of(conn, lid)?).or_insert(sid);
     }
     Ok(map)
+}
+
+/// Stacje z kilkoma tokenami (schemat 12): numer stacji → (konto, operator konta, czy konto główne lokalizacji). Tylko
+/// tokeny tego samego właściciela na tym serwerze co `acc` (numery stacji są właściciela), bez usuniętych.
+fn station_routes(conn: &Connection, acc: &Account) -> Result<HashMap<i64, Vec<(i64, String, bool)>>, String> {
+    let mut st = conn
+        .prepare(
+            "SELECT l.wavelog_station_id, a.id, upper(coalesce(nullif(trim(a.operator), ''), a.owner)), l.account_id IS a.id
+             FROM location l JOIN location_account la ON la.location_id = l.id JOIN account a ON a.id = la.account_id
+             WHERE a.removed_at IS NULL AND l.wavelog_station_id IS NOT NULL AND a.base_url = ?1 AND a.user_id IS ?2",
+        )
+        .map_err(e)?;
+    let rows: Vec<(i64, i64, String, bool)> =
+        st.query_map(params![acc.base_url, acc.user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(e)?.collect::<Result<_, _>>().map_err(e)?;
+    let mut map: HashMap<i64, Vec<(i64, String, bool)>> = HashMap::new();
+    for (sid, a, op, primary) in rows {
+        let v = map.entry(sid).or_default();
+        if !v.iter().any(|x| x.0 == a) {
+            v.push((a, op, primary));
+        }
+    }
+    Ok(map)
+}
+
+/// Którym tokenem wysłać nową łączność na stację: tokenem jej operatora (członek klubu — Wavelog i tak wpisze jego znak),
+/// inaczej kontem głównym lokalizacji (zwykle oficer — zostawia operatora z programu), inaczej pierwszym. None — stacja
+/// bez powiązań (wtedy decyduje dotychczasowa reguła: konto, które ją widzi).
+fn route(routes: &HashMap<i64, Vec<(i64, String, bool)>>, sid: i64, operator: &str) -> Option<i64> {
+    let v = routes.get(&sid)?;
+    let op = operator.trim().to_uppercase();
+    if !op.is_empty() {
+        if let Some(x) = v.iter().find(|x| x.1 == op) {
+            return Some(x.0);
+        }
+    }
+    v.iter().find(|x| x.2).or_else(|| v.iter().min_by_key(|x| x.0)).map(|x| x.0)
 }
 
 /// Sama wysyłka: nowe, zmienione i usunięte łączności konta — bez pobierania całego logu (to robi `sync`). Wymaga
@@ -1875,7 +2049,7 @@ pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Re
     let mut rep = Report { mode: "push".into(), ..Default::default() };
     // nowe lokalizacje z okna: stacja w Wavelogu zaraz po zapisie (bez sieci — w następnym przebiegu)
     if has_pending_stations(conn, acc_id)? {
-        let token = secrets::get(&token_key(&acc.base_url, acc.user_id))?.ok_or_else(|| format!("brak tokenu konta {acc_id} w sejfie haseł — dodaj konto ponownie"))?;
+        let token = acc.token()?;
         create_pending_stations(conn, &acc, &Client::new(&acc.base_url, &token), &mut rep)?;
     }
     let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| format!("nie ma konta {acc_id}"))?;
@@ -1889,6 +2063,7 @@ pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Re
         loc_station.retain(|_, sid| c.contains(sid));
     }
     let off_station = |l: &Local| matches!((&chosen, l.wl_station), (Some(c), Some(s)) if !c.contains(&s));
+    let routes = station_routes(conn, &acc)?;
     let mut locals = load_locals(conn)?;
     let mut posts: Vec<(usize, i64)> = Vec::new();
     let mut patches: Vec<usize> = Vec::new();
@@ -1908,7 +2083,7 @@ pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Re
             Some(&sid) => vec![sid],
             None => prefix_stations(&lk, &loc_station),
         };
-        if sids.len() == 1 {
+        if sids.len() == 1 && !route(&routes, sids[0], &l.operator).is_some_and(|a| a != acc_id) {
             posts.push((i, sids[0]));
         }
     }
@@ -1921,7 +2096,7 @@ pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Re
         rep.seconds = t0.elapsed().as_secs_f64();
         return Ok(rep); // nic do wysłania — bez sieci też bez błędu
     }
-    let token = secrets::get(&token_key(&acc.base_url, acc.user_id))?.ok_or_else(|| format!("brak tokenu konta {acc_id} w sejfie haseł — dodaj konto ponownie"))?;
+    let token = acc.token()?;
     let cl = Client::new(&acc.base_url, &token);
     eprintln!("konto „{}”: sama wysyłka — {} nowych, {} zmian, {} usunięć", acc.name, posts.len(), patches.len(), deletes.len());
     let mut touched: Vec<usize> = Vec::new();

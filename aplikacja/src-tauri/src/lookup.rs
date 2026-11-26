@@ -11,7 +11,7 @@
 //! Po naszej stronie: pamięć wyników w bazie (`lookup_cache`, ważność z ustawień; nieznany znak — 1 dzień, żeby nie
 //! zużywać limitu QRZ), zdjęcia pobierane przez program (nie przez okno) i trzymane na dysku obok bazy.
 
-use crate::{db, secrets, sync, wavelog};
+use crate::{db, sync, wavelog};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -63,7 +63,7 @@ pub fn store(conn: &Connection, call: &str, data: &Value) -> Result<String, Stri
 
 /// Zapytanie do Waveloga (bez bazy — wywołujący nie trzyma blokady na czas sieci).
 pub fn fetch(acc: &sync::Account, call: &str) -> Result<Value, String> {
-    let token = secrets::get(&sync::token_key(&acc.base_url, acc.user_id))?.ok_or("brak tokenu konta w sejfie haseł — dodaj konto ponownie")?;
+    let token = acc.token()?;
     let cl = wavelog::Client::new(&acc.base_url, &token);
     let enc: String = call.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     let r = cl.request("GET", &format!("lookup?callsign={enc}&detail=full&callbook=true"), None)?;

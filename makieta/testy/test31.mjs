@@ -30,14 +30,14 @@ for (const [name, emptyLog] of [["A: pusta baza", true], ["B: łączności bez l
   ok(await p.evaluate(() => typeof render === "function" && profile === null && PROFILES.length === 0), "app.js wczytany do końca, profil = brak");
   const bar = await p.evaluate(() => ({ prof: $("profile").value, pd: $("profile").disabled, ld: $("location").disabled, xd: $("extrabtn").disabled,
     border: getComputedStyle($("profile")).borderColor, warn: getComputedStyle(document.documentElement).getPropertyValue("--warn").trim() }));
-  ok(bar.prof === "brak profilu" && bar.pd && bar.ld && bar.xd, `pasek: „${bar.prof}”, profil/lokalizacja/+ wyłączone`);
-  ok(await p.evaluate(() => /Brak profilu/.test($("map").innerText)), "panel mapy: brak profilu (nie „lokalizacja bez lokatora”)");
+  ok(bar.prof === "brak znaku" && bar.pd && bar.ld && bar.xd, `pasek: „${bar.prof}”, profil/lokalizacja/+ wyłączone`);
+  ok(await p.evaluate(() => /Brak znaku/.test($("map").innerText)), "panel mapy: brak profilu (nie „lokalizacja bez lokatora”)");
   ok(bar.border !== "" && bar.border.replace(/\s/g, "") !== "rgb(0,0,0)", `ramka profilu wyróżniona (${bar.border}, --warn ${bar.warn})`);
 
   // wpisanie i Enter → okno z wyjaśnieniem, nic nie zapisane, formularz zostaje
   await p.click("#call"); await p.type("#call", "TE5TPU"); await p.type("#name", "Test"); await p.keyboard.press("Enter"); await sleep(150);
   const dlg = await p.evaluate(() => document.getElementById("uidlg")?.innerText || "");
-  ok(/Brak profilu/.test(dlg) && /--import-qlog/.test(dlg) && /--add-account/.test(dlg), "Enter → okno „Brak profilu” z drogą do profilu");
+  ok(/Brak znaku/.test(dlg) && /--import-qlog/.test(dlg) && /--add-account/.test(dlg), "Enter → okno „Brak profilu” z drogą do profilu");
   ok(await p.evaluate(n0 => log.length === n0 && !log.some(q => q.callsign === "TE5TPU"), n), "nic nie zapisane");
   await p.keyboard.press("Escape"); await sleep(100);
   ok(await p.evaluate(() => !document.getElementById("uidlg") && $("call").value === "TE5TPU" && $("name").value === "Test"), "Esc zamyka okno, formularz zostaje wypełniony");
@@ -46,7 +46,7 @@ for (const [name, emptyLog] of [["A: pusta baza", true], ["B: łączności bez l
   await p.click("#call"); await p.keyboard.press("Enter"); await sleep(150);
   await p.click("#uidlg-ok"); await sleep(150);
   const set = await p.evaluate(() => ({ open: !$("setbg").hidden, sec: setSec, txt: $("setmenu").innerText }));
-  ok(set.open && set.sec === "profiles" && /Brak profili/.test(set.txt), `przycisk otwiera Ustawienia → Profile (${set.sec}) z opisem`);
+  ok(set.open && set.sec === "profiles" && /Brak znaków/.test(set.txt), `przycisk otwiera Ustawienia → Profile (${set.sec}) z opisem`);
   await p.keyboard.press("Escape"); await sleep(100);
 
   // skróty i przełączanie, które dotykają profilu
@@ -67,10 +67,10 @@ for (const [name, emptyLog] of [["A: pusta baza", true], ["B: łączności bez l
 console.log("po angielsku:");
 {
   const { p, errors } = await open(true, "en");
-  ok(await p.evaluate(() => $("profile").value) === "no profile", "pasek: „no profile”");
+  ok(await p.evaluate(() => $("profile").value) === "no callsign", "pasek: „no callsign”");
   await p.click("#call"); await p.type("#call", "TE5TPU"); await p.keyboard.press("Enter"); await sleep(150);
   const dlg = await p.evaluate(() => document.getElementById("uidlg")?.innerText || "");
-  ok(/No profile/.test(dlg) && !/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(dlg), "okno po angielsku, bez polskich liter");
+  ok(/No station callsign/.test(dlg) && !/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(dlg), "okno po angielsku, bez polskich liter");
   ok(errors.length === 0, "bez błędów JS" + (errors.length ? ": " + errors.join(" | ") : ""));
   await p.close();
 }
