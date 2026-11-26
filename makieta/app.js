@@ -613,6 +613,7 @@ function matchLocation(call) {   // dobór lokalizacji dla dodatkowego znaku
   return (list.find(l => l.grid === main.grid && key(l) === key(main)) || list.find(l => l.grid === main.grid) || list.find(l => l.active)).id;
 }
 function showProfiles() {
+  closeSelPop();   // lista okna pokazywałaby stare pozycje
   $("opbox").hidden = OPERATORS.length < 2;   // jeden operator — nie ma czego wybierać
   $("operator").innerHTML = OPERATORS.map(o => `<option${o === operator ? " selected" : ""}>${esc(o)}</option>`).join("");
   for (const id of ["profile", "location", "extrabtn"]) $(id).disabled = !profile;
@@ -627,7 +628,8 @@ function showProfiles() {
   }
   const wl = p => operator && callCell(p, operator) === "token" ? " ⇅" : "";
   $("profile").innerHTML = opProfiles().map(p => `<option value="${esc(p)}"${p === profile ? " selected" : ""}>${esc(p + wl(p))}</option>`).join("");
-  $("profile").title = profile ? t(operator ? "profile.title.op" : "profile.title", { op: operator || "" }) : $("profile").title;
+  // dymek na napisie „Znak”, nie na polu — w WebKitGTK zasłaniał otwartą listę
+  $("proflabel").title = t(operator ? "profile.title.op" : "profile.title", { op: operator || "" });
   $("location").innerHTML = LOCATIONS[profile].map(l => `<option value="${l.id}"${l.id === locationId ? " selected" : ""}>${esc(locLabel(l))}${l.active ? " ★" : ""}</option>`).join("") +
     `<option value="new">${esc(t("loc.new"))}</option><option value="edit">${esc(t("loc.edit"))}</option>`;
   $("extramenu").innerHTML = `<div class="meta" style="margin-bottom:4px">${esc(t("extra.head"))}</div>` +
@@ -840,6 +842,60 @@ async function locationsAfterPush() {
 const locWlState = l => l.station_id ? t("loc.wl.st", { id: l.station_id }) + (l.note ? " ⚠" : "") : l.pending ? t("loc.wl.pending")
   : l.account_id == null ? t("loc.wl.local") : t("loc.wl.nostation");
 function toggleExtra(p) { extras.has(p) ? extras.delete(p) : extras.set(p, matchLocation(p)); showProfiles(); }
+// ---- listy rozwijane na pasku (26.11, Marek: „wysokość menu, żeby nie było przewijania”) ----
+// WebKitGTK rozwija <select> listą GTK: wysokość poza CSS (przewijanie przy kilku pozycjach), kolory systemowe. Rozwija więc okno:
+// <select> zostaje (wartość, zdarzenie „change”, klawiatura bez rozwijania), kliknięcie otwiera własną listę na całą potrzebną
+// wysokość (do brzegu okna, wyżej — gdy pod spodem za mało miejsca).
+function closeSelPop() { $("selpop")?.remove(); }
+function openSelPop(sel) {
+  closeSelPop();
+  const opts = [...sel.options];
+  if (!opts.length) return;
+  const m = document.createElement("div"); m.id = "selpop"; m.dataset.for = sel.id;
+  m.innerHTML = opts.map((o, i) => `<div class="opt${o.selected ? " on hl" : ""}${o.disabled ? " dis" : ""}" data-i="${i}">${esc(o.textContent)}</div>`).join("");
+  document.body.appendChild(m);
+  const r = sel.getBoundingClientRect(), h = m.scrollHeight, below = innerHeight - r.bottom - 8, above = r.top - 8;
+  const up = h > below && above > below;
+  m.style.minWidth = r.width + "px";
+  m.style.maxHeight = (up ? above : below) + "px";
+  m.style.left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 4)) + "px";
+  m.style.top = (up ? Math.max(8, r.top - 2 - Math.min(h, above)) : r.bottom + 2) + "px";
+  m.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  const pick = i => { closeSelPop(); if (opts[i].disabled) return; if (sel.selectedIndex !== i) { sel.selectedIndex = i; sel.dispatchEvent(new Event("change", { bubbles: true })); } else sel.focus(); };
+  m.addEventListener("mousedown", e => e.preventDefault());   // fokus zostaje na liście
+  m.addEventListener("click", e => { const o = e.target.closest(".opt"); if (o) pick(Number(o.dataset.i)); });
+  m.addEventListener("mousemove", e => { const o = e.target.closest(".opt"); if (o) { m.querySelector(".hl")?.classList.remove("hl"); o.classList.add("hl"); } });
+  m.keys = e => {   // strzałki, Enter, Esc — gdy lista otwarta
+    const cur = m.querySelector(".hl"), all = [...m.querySelectorAll(".opt:not(.dis)")], k = all.indexOf(cur);
+    if (e.key === "Escape") { closeSelPop(); sel.focus(); }
+    else if (e.key === "Enter") { if (cur) pick(Number(cur.dataset.i)); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const n = all[Math.max(0, Math.min(all.length - 1, k + (e.key === "ArrowDown" ? 1 : -1)))];
+      cur?.classList.remove("hl"); n.classList.add("hl"); n.scrollIntoView({ block: "nearest" });
+    } else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  };
+}
+document.addEventListener("keydown", e => { const m = $("selpop"); if (m) m.keys(e); }, true);
+document.addEventListener("mousedown", e => {   // klik obok zamyka; klik w to samo pole — zamyka je jego własna obsługa niżej
+  const m = $("selpop"); if (m && !e.target.closest("#selpop") && e.target.id !== m.dataset.for) closeSelPop();
+}, true);
+window.addEventListener("resize", closeSelPop);
+document.addEventListener("scroll", e => { if (!e.target.closest?.("#selpop")) closeSelPop(); }, true);
+for (const id of ["operator", "profile", "location"]) {
+  $(id).addEventListener("mousedown", e => {
+    if (e.button !== 0 || e.currentTarget.disabled) return;
+    e.preventDefault(); e.stopPropagation();
+    const open = $("selpop")?.dataset.for === id;
+    closeSelPop();
+    if (!open) { e.currentTarget.focus(); openSelPop(e.currentTarget); $("selpop") && ($("selpop").dataset.for = id); }
+  });
+  // z klawiatury: spacja, Alt+↓, F4 — ta sama lista zamiast natywnej
+  $(id).addEventListener("keydown", e => {
+    if ($("selpop") || !(e.key === " " || e.key === "F4" || (e.altKey && e.key === "ArrowDown"))) return;
+    e.preventDefault(); openSelPop(e.currentTarget); $("selpop") && ($("selpop").dataset.for = id);
+  });
+}
 $("profile").addEventListener("change", e => {
   profile = e.target.value; extras.delete(profile); locationId = LOCATIONS[profile].find(l => l.active).id;
   for (const p of extras.keys()) extras.set(p, matchLocation(p)); showProfiles(); $("call").focus();

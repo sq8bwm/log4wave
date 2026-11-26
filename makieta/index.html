@@ -191,6 +191,14 @@
   .menu { position: absolute; top: 110%; z-index: 6; background: var(--panel2); border: 1px solid var(--line);
           border-radius: 4px; padding: 6px 10px; display: none; min-width: 170px; }
   .menu.open { display: block; }
+  /* lista rozwijana okna zamiast natywnej (26.11: WebKitGTK — lista GTK z przewijaniem od 7 pozycji, biała w ciemnym motywie) */
+  .meta.tip { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+  #selpop { position: fixed; z-index: 50; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 0;
+            overflow-y: auto; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+  #selpop .opt { padding: 3px 12px; white-space: nowrap; cursor: default; }
+  #selpop .opt.on { color: var(--accent); font-weight: 600; }
+  #selpop .opt.hl { background: var(--hover); }
+  #selpop .opt.dis { color: var(--dim); }
   #extramenu { right: 0; min-width: 330px; }
   #extramenu .row { display: grid; grid-template-columns: auto 80px 1fr auto; gap: 8px; align-items: center; padding: 3px 0; }
   #extramenu select { padding: 1px 4px; font-size: 12px; }
@@ -437,9 +445,9 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <span id="catwarn" class="catwarn" hidden data-i18n="radio.catwarn" data-i18n-title="radio.catwarn.title" title="Brak połączenia z radiem — częstotliwość, pasmo i emisja wpisywane ręcznie (sprawdź, czy są aktualne)">⚠ brak CAT — ręcznie</span>
   </div>
   <div id="profiles">
-    <span class="opsel" id="opbox" hidden><span class="meta" data-i18n="op.label">Operator</span> <select id="operator" data-i18n-title="op.title" title="Kto robi łączność — jego token Waveloga wyśle łączność (stacja klubowa z kilkoma tokenami)"></select></span>
-    <span class="meta" data-i18n="profile.label">Znak</span> <select id="profile"></select>
-    <span class="meta" data-i18n="loc.label">Lokalizacja</span> <select id="location" title="Lokalizacja stacji z Waveloga (przykładowe)" data-i18n-title="loc.title"></select>
+    <span class="opsel" id="opbox" hidden><span class="meta tip" data-i18n="op.label" data-i18n-title="op.title" title="Kto robi łączność — jego token Waveloga wyśle łączność (stacja klubowa z kilkoma tokenami)">Operator</span> <select id="operator"></select></span>
+    <span class="meta tip" id="proflabel" data-i18n="profile.label">Znak</span> <select id="profile"></select>
+    <span class="meta tip" data-i18n="loc.label" title="Lokalizacja stacji z Waveloga (przykładowe)" data-i18n-title="loc.title">Lokalizacja</span> <select id="location"></select>
     <span class="popsel" id="extrasel"><button id="extrabtn">+</button><div class="menu" id="extramenu"></div></span>
     <button id="helpbtn" title="Pomoc i skróty klawiszowe (F1)" data-i18n-title="app.help.title">?</button>
     <button id="setbtn" title="Ustawienia" data-i18n-title="settings.title">⚙</button>

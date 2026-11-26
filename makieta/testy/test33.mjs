@@ -64,7 +64,7 @@ console.log("dwóch operatorów:");
   const texts = await p.evaluate(() => [...$("profile").options].map(o => o.textContent));
   ok(JSON.stringify(texts) === '["SQ8BWM ⇅","SN0LPU ⇅","SN8N"]', `⇅ przy znakach z jego tokenem: ${JSON.stringify(texts)}`);
   ok(JSON.stringify(s.extras) === '["SN0LPU","SN8N"]', `dodatkowe znaki tylko jego: ${JSON.stringify(s.extras)}`);
-  ok(await p.evaluate(() => /SQ8BWM/.test($("profile").title) && /⇅/.test($("profile").title)), "dymek przy „Znak” wyjaśnia listę i ⇅");
+  ok(await p.evaluate(() => /SQ8BWM/.test($("proflabel").title) && /⇅/.test($("proflabel").title) && !$("profile").title), "dymek na napisie „Znak” (nie na polu) wyjaśnia listę i ⇅");
   const labels = await p.evaluate(() => [...document.querySelectorAll("#profiles > .meta, #opbox .meta")].map(e => e.textContent));
   ok(labels.includes("Operator") && labels.includes("Znak") && labels.includes("Lokalizacja"), `napisy: ${labels.join(" → ")}`);
   await p.select("#operator", "SQ8BWA"); await sleep(100);
@@ -100,6 +100,26 @@ console.log("dwóch operatorów:");
   await p.click("#allcalls"); await sleep(80);
   const saved = await p.evaluate(() => JSON.parse(localStorage.getItem("makieta-znaki-operatorow")));
   ok(JSON.stringify(saved) === '{"SQ8BWM":["SP0PYL"],"SQ8BWA":["SP0PYL"]}', `przypisania zapamiętane: ${JSON.stringify(saved)}`);
+  // lista rozwijana okna (26.11: natywna lista GTK przewijała się od 7 pozycji)
+  await p.click("#allcalls"); await sleep(80);   // wszystkie znaki — dłuższa lista
+  await p.evaluate(() => closeSettings ? closeSettings() : null).catch(() => {});
+  await p.keyboard.press("Escape"); await sleep(100);
+  await p.click("#profile"); await sleep(100);
+  let pop = await p.evaluate(() => { const m = document.getElementById("selpop"); return m && { n: m.querySelectorAll(".opt").length, scroll: m.scrollHeight > m.clientHeight + 1,
+    on: m.querySelector(".on")?.textContent, opts: $("profile").options.length }; });
+  ok(pop && pop.n === pop.opts && !pop.scroll, `klik w „Znak” — lista okna: ${pop && pop.n} pozycji, przewijanie: ${pop && pop.scroll}, wybrany ${pop && pop.on}`);
+  await p.evaluate(() => [...document.querySelectorAll("#selpop .opt")].find(o => o.textContent.startsWith("SN8N")).click()); await sleep(100);
+  s = await bar(p);
+  ok(s.prof === "SN8N" && !(await p.$("#selpop")), `wybór z listy — znak ${s.prof}, lista zamknięta`);
+  await p.click("#profile"); await sleep(80); await p.click("#profile"); await sleep(80);
+  ok(!(await p.$("#selpop")), "drugi klik w pole zamyka listę");
+  await p.click("#location"); await sleep(80); await p.keyboard.press("Escape"); await sleep(80);
+  ok(!(await p.$("#selpop")) && (await bar(p)).prof === "SN8N", "Esc zamyka listę bez zmiany");
+  await p.focus("#profile"); await p.keyboard.press("Space"); await sleep(80);
+  await p.keyboard.press("ArrowUp"); await p.keyboard.press("Enter"); await sleep(100);
+  s = await bar(p);
+  ok(!(await p.$("#selpop")) && s.prof !== "SN8N", `klawiatura: spacja, ↑, Enter — znak ${s.prof}`);
+  await p.click("#allcalls").catch(() => {});
   ok(errors.length === 0, `błędy strony: ${errors.join(" | ") || "brak"}`);
   await p.close();
 }
