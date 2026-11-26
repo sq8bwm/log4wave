@@ -3102,12 +3102,23 @@ function renderSpots() {
     const wb = workedBands(s.call), st = !wb ? "new" : wb.has(s.band) ? "worked" : "band";
     const dx = spotDxcc(s);
     const tip = t(DXC_ST_KEY[st]) + (dx ? ` · ${dx.e[1]}: ${t(DXCC_ST_KEY[dx.st], { band: s.band })}` : "") + (s.grid ? ` · ${s.grid}` : "") + ` · ${t("dxc.by", { by: s.spotter })}`;
-    return `<tr class="sp-${st}${PROFILES.includes(s.call) ? " mine" : ""}${Math.abs(s.freq_khz - fk) <= 1 ? " near" : ""}" data-spot="${esc(s.call)}|${s.freq_khz}" title="${esc(tip)}">` +
+    return `<tr class="sp-${st}${PROFILES.includes(s.call) ? " mine" : ""}" data-spot="${esc(s.call)}|${s.freq_khz}" title="${esc(tip)}">` +
       `<td>${esc(new Date(s.at).toISOString().slice(11, 16))}</td><td style="text-align:right">${esc(s.freq_khz.toFixed(1))}</td>` +
       `<td class="c">${esc(s.call)}</td>` + (dx ? `<td class="dx dx-${dx.st}" title="${esc(dx.e[1] + " — " + t(DXCC_ST_KEY[dx.st], { band: s.band }))}">${esc(dx.e[0])}</td>` : `<td class="dx"></td>`) +
       `<td class="cm">${esc(s.comment)}</td></tr>`;
   }).join("");
   el.innerHTML = head + `<div class="list">${rows ? `<table>${rows}</table>` : `<div class="note">${esc(t(dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;
+  markNearSpots();
+}
+// stacja, na której stoi radio (26.11, Marek: znacznik „z opóźnieniem … czasem pokazuje kilka”): dotąd liczony tylko przy
+// rysowaniu listy (nowy spot, co 30 s) i ±1 kHz — kilka stacji naraz (FT8). Teraz przy każdej zmianie częstotliwości, ta sama
+// reguła co podpowiedź znaku (dxcSuggest: CW ±0,3 kHz, fonia ±1,5 kHz, bez cyfrowych) — wiersze tylko tej jednej stacji.
+function markNearSpots() {
+  const best = dxc.suggestSpot;
+  for (const tr of $("spots").querySelectorAll("tr[data-spot]")) {
+    const [call, fk] = tr.dataset.spot.split("|");
+    tr.classList.toggle("near", !!best && call === best.call && Math.abs(Number(fk) - freq * 1000) <= (best.cat === "CW" ? 0.3 : 1.5));
+  }
 }
 $("spots").addEventListener("click", e => {
   const tr = e.target.closest("tr[data-spot]"); if (!tr) return;
@@ -3125,8 +3136,8 @@ function useSpot(s) {   // lista spotów i mapa: radio na częstotliwość i emi
 // podpowiedź: radio na częstotliwości spotu (CW ±0,3 kHz, fonia ±1,5 kHz; cyfrowe — nie, tam pracuje wiele stacji naraz)
 function dxcSuggest() {
   const inp = $("call");
-  let best = null;
-  if (dxcOn() && !inp.value) {
+  let best = null;   // najbliższa stacja — znacznik na liście zawsze, podpowiedź w polu tylko przy pustym
+  if (dxcOn()) {
     const fk = freq * 1000, now = Date.now();
     for (const s of dxc.spots) {
       if (now - s.at > 15 * 60000 || s.cat === "DIGI") continue;
@@ -3134,7 +3145,9 @@ function dxcSuggest() {
       if (d <= (s.cat === "CW" ? 0.3 : 1.5) && (!best || d < best.d)) best = { d, s };
     }
   }
-  dxc.suggest = best ? best.s.call : "";
+  dxc.suggestSpot = best ? best.s : null;
+  dxc.suggest = best && !inp.value ? best.s.call : "";
+  markNearSpots();
   inp.placeholder = dxc.suggest;
   inp.title = dxc.suggest ? t("dxc.suggest.title", { call: dxc.suggest }) : "";
 }

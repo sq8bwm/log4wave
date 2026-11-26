@@ -596,11 +596,19 @@ console.log("DX Cluster:");
   await p.evaluate(() => { $("call").value = ""; $("call").dispatchEvent(new Event("input", { bubbles: true })); setFreqHz(7012100); });
   await sleep(50);
   ok(await p.$eval("#call", e => e.placeholder === "TE5TAA"), "radio na 7012,1 kHz (spot CW 7012,0) — podpowiedź TE5TAA w polu znaku");
+  // znacznik stacji pod radiem (26.11): od razu przy strojeniu (bez czekania na przerysowanie listy), tylko ta jedna stacja
+  const nearRows = () => p.evaluate(() => [...document.querySelectorAll("#spots tr.near")].map(r => r.dataset.spot));
+  let nr = await nearRows();
+  ok(nr.length >= 1 && nr.every(x => x.startsWith("TE5TAA|")), `znacznik od razu przy strojeniu, tylko TE5TAA: ${JSON.stringify(nr)}`);
   await p.focus("#call"); await p.keyboard.press("Tab"); await sleep(100);
   ok(await p.$eval("#call", e => e.value === "TE5TAA"), "Tab wpisuje podpowiedziany znak");
+  nr = await nearRows();
+  ok(nr.length >= 1 && nr.every(x => x.startsWith("TE5TAA|")), `znak wpisany — znacznik zostaje: ${JSON.stringify(nr)}`);
   await p.evaluate(() => { $("call").value = ""; $("call").dispatchEvent(new Event("input", { bubbles: true })); setFreqHz(14074200); });
   await sleep(50);
   ok(await p.$eval("#call", e => e.placeholder === ""), "na częstotliwości FT8 — bez podpowiedzi (wiele stacji naraz)");
+  nr = await nearRows();
+  ok(nr.length === 0, `przestrojenie na FT8 — stary znacznik znika od razu, nowego brak: ${JSON.stringify(nr)}`);
   // polecenie do clustra: jedno pole z gotowym spotem ostatniej łączności, licznik znaków i komentarza
   await p.click("#spotlast"); await sleep(100);
   const sd = await p.evaluate(() => ({ cmd: $("spcmd").value, cnt: $("spcount").textContent, note: $("spotdlg").innerText }));
