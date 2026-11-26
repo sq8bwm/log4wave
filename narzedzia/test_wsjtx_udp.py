@@ -9,6 +9,9 @@ import json, os, socket, sqlite3, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
+# katalog danych programu tymczasowy — test nigdy nie sięga do prawdziwego ~/.local/share (26.11: test bez --db przeniósł
+# prawdziwy katalog danych przy zmianie nazwy na Log4Wave)
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-dane.")
 MCAST, MPORT, UPORT = "224.0.0.222", 22390, 22380
 T = tempfile.mkdtemp(prefix="logger-test-wsjtx.")
 DB = os.path.join(T, "log.sqlite")

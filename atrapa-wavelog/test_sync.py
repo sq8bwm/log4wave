@@ -12,6 +12,9 @@ import json, os, secrets, socket, sqlite3, subprocess, sys, tempfile, time, urll
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")   # LOGGER=…/release/logger — pomiar czasu
+# katalog danych programu tymczasowy — test nigdy nie sięga do prawdziwego ~/.local/share (26.11: test bez --db przeniósł
+# prawdziwy katalog danych przy zmianie nazwy na Log4Wave)
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-dane.")
 SRC = sys.argv[1]
 T = tempfile.mkdtemp(prefix="logger-test-sync.")
 DB = os.path.join(T, "log.sqlite")

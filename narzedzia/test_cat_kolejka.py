@@ -6,10 +6,13 @@ wykonuje po kolei, co CI_V_MS (jak wolne CI-V). Logger naśladuje kręcenie gał
 Sprawdza: ile poleceń „F” czekało naraz w kolejce atrapy (najwyżej), czy radio skończyło na OSTATNIEJ żądanej
 częstotliwości i czy po zakończeniu loggera nic już nie zostało do wykonania. Port testowy 24532 — nigdy prawdziwe radio.
 """
-import json, os, socket, subprocess, sys, threading, time
+import json, os, socket, subprocess, sys, threading, time, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/target/debug/log4wave")
+# katalog danych programu tymczasowy — test nigdy nie sięga do prawdziwego ~/.local/share (26.11: test bez --db przeniósł
+# prawdziwy katalog danych przy zmianie nazwy na Log4Wave)
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-dane.")
 PORT, CI_V_MS = 24532, 250
 st = {"freq": 7000000, "asked": 7000000, "echo": False, "queue": [], "maxq": 0, "sets": 0, "lock": threading.Lock(), "stop": False}
 
