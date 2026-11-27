@@ -3176,7 +3176,8 @@ function renderSpots() {
   const all = visibleSpots(), fk = freq * 1000, sq = spotQuery(), vis = sq.pos.length || sq.neg.length ? all.filter(s => spotMatch(s, sq)) : all;
   const head = `<div class="head"><span class="${dxc.connected ? "ok" : dxc.error ? "bad" : ""}">●</span><span>${esc(dxc.connected ? dxc.server
     : dxc.error ? t("dxc.lost", { err: dxc.error }) : t("dxc.connecting", { server: `${dxcCfg.host}:${dxcCfg.port}` }))}</span>
-    <span style="margin-left:auto">${esc(t("dxc.count", { n: vis.length }))}${vis.length !== all.length ? esc(" / " + all.length) : ""}</span>${dxc.connected && log.length ? `<button id="spotlast" title="${esc(t("dxc.spot.last.title", { call: log[0].callsign }))}">${esc(t("dxc.spot.last"))}</button>` : ""}</div>`;
+    <span style="margin-left:auto">${esc(t("dxc.count", { n: vis.length }))}${vis.length !== all.length ? esc(" / " + all.length) : ""}</span>
+    <button id="spotfind" class="${spotFindOpen ? "on" : ""}" title="${esc(t("dxc.search.btn"))}">🔍</button>${dxc.connected && log.length ? `<button id="spotlast" title="${esc(t("dxc.spot.last.title", { call: log[0].callsign }))}">${esc(t("dxc.spot.last"))}</button>` : ""}</div>`;
   const rows = vis.slice(0, 200).map(s => {
     const wb = workedBands(s.call), st = !wb ? "new" : wb.has(s.band) ? "worked" : "band";
     const dx = spotDxcc(s);
@@ -3188,7 +3189,7 @@ function renderSpots() {
   }).join("");
   // pole wyszukiwania przenoszone między przerysowaniami (lista co nowy spot) — z fokusem i kursorem, żeby pisanie nie przerywało
   const inp = spotSearchInput(), had = document.activeElement === inp, [a, b] = [inp.selectionStart, inp.selectionEnd];
-  el.innerHTML = head + `<div class="sq"></div><div class="list">${rows ? `<table>${rows}</table>`
+  el.innerHTML = head + `<div class="sq"${spotFindOpen ? "" : " hidden"}></div><div class="list">${rows ? `<table>${rows}</table>`
     : `<div class="note">${esc(t(sq.pos.length || sq.neg.length ? "dxc.search.none" : dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;
   el.querySelector(".sq").appendChild(inp);
   if (had) { inp.focus(); try { inp.setSelectionRange(a, b); } catch (e) { /* bez zaznaczenia */ } }
@@ -3196,13 +3197,27 @@ function renderSpots() {
 }
 // wyszukiwanie w spotach (27.11, Marek): jedno pole — znak, komentarz, kraj (nazwa i prefiks), spotujący, częstotliwość;
 // kilka słów = wszystkie muszą pasować, „-słowo” wyklucza; filtry z ustawień (pasma, emisje, potrzebne kraje) działają dalej
+// pole pokazywane lupką w nagłówku (27.11, Marek); zamknięcie czyści wyszukiwanie — ukryty filtr byłby mylący
+let spotFindOpen = false;
+function toggleSpotFind(open = !spotFindOpen) {
+  spotFindOpen = open;
+  const inp = spotSearchInput();
+  if (!open) inp.value = "";
+  renderSpots();
+  if (open) inp.focus();
+}
 function spotSearchInput() {
   let inp = spotSearchInput.el;
   if (!inp) {
     inp = spotSearchInput.el = document.createElement("input");
     inp.id = "spotq"; inp.spellcheck = false; inp.autocomplete = "off";
     inp.addEventListener("input", () => renderSpots());
-    inp.addEventListener("keydown", e => { if (e.key === "Escape" && inp.value) { e.preventDefault(); e.stopPropagation(); inp.value = ""; renderSpots(); } });
+    // Esc: najpierw czyści, przy pustym — zamyka pole
+    inp.addEventListener("keydown", e => {
+      if (e.key !== "Escape") return;
+      e.preventDefault(); e.stopPropagation();
+      if (inp.value) { inp.value = ""; renderSpots(); } else { toggleSpotFind(false); $("call").focus(); }
+    });
   }
   inp.placeholder = t("dxc.search"); inp.title = t("dxc.search.title");
   return inp;
@@ -3229,6 +3244,7 @@ function markNearSpots() {
   }
 }
 $("spots").addEventListener("click", e => {
+  if (e.target.id === "spotfind") { toggleSpotFind(); return; }
   const tr = e.target.closest("tr[data-spot]"); if (!tr) return;
   const [call, fk] = tr.dataset.spot.split("|"), s = dxc.spots.find(x => x.call === call && String(x.freq_khz) === fk); if (!s) return;
   useSpot(s);

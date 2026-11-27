@@ -656,6 +656,7 @@
   "dxc.cat.DIGI": "cyfrowe (FT8, FT4, RTTY…)",
   "dxc.lost": "Brak połączenia: {err} — ponowna próba za 20 s",
   "dxc.connecting": "Łączenie z {server}…",
+  "dxc.search.btn": "Szukaj w spotach (znak, komentarz, kraj…) — klik pokazuje i chowa pole",
   "dxc.search": "Szukaj w spotach…",
   "dxc.search.title": "Znak, komentarz, kraj, spotujący, częstotliwość. Kilka słów — wszystkie muszą pasować (np. „POTA SP”); „-słowo” wyklucza (np. „-FT8”). Esc czyści.",
   "dxc.search.none": "Żaden spot nie pasuje do wyszukiwania.",

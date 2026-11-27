@@ -635,7 +635,11 @@ console.log("DX Cluster:");
   // wyszukiwanie w spotach (27.11): znak, komentarz, kraj, częstotliwość; kilka słów = i; „-słowo” wyklucza; Esc czyści
   const spotCalls = () => p.evaluate(() => [...document.querySelectorAll("#spots tr[data-spot]")].map(r => r.dataset.spot.split("|")[0]));
   const allSpots = await spotCalls();
-  await p.click("#spotq"); await p.type("#spotq", "pota"); await sleep(100);
+  ok(await p.evaluate(() => document.querySelector("#spots .sq").hidden && !!$("spotfind")), "pole wyszukiwania schowane, lupka w nagłówku");
+  await p.click("#spotfind"); await sleep(100);
+  ok(await p.evaluate(() => !document.querySelector("#spots .sq").hidden && document.activeElement.id === "spotq" && $("spotfind").classList.contains("on")),
+     "klik w lupkę — pole widoczne, kursor w nim");
+  await p.type("#spotq", "pota"); await sleep(100);
   let sc = await spotCalls();
   ok(sc.length === 1 && sc[0] === "TE5TPOTA" && await p.evaluate(() => /\/ \d+/.test($("spots").querySelector(".head").textContent) && !!document.querySelector("#spots .cm mark")),
      `„pota” → ${JSON.stringify(sc)}, licznik „n / wszystkie”, trafienie podświetlone`);
@@ -653,6 +657,11 @@ console.log("DX Cluster:");
   ok(/Żaden spot nie pasuje/.test(await p.$eval("#spots", e => e.innerText)), "nic nie pasuje — opis zamiast pustej listy");
   await p.focus("#spotq"); await p.keyboard.press("Escape"); await sleep(100);
   ok(await p.$eval("#spotq", e => e.value === "") && (await spotCalls()).length === allSpots.length + 1, "Esc czyści — wszystkie spoty z powrotem");
+  await p.focus("#spotq"); await p.keyboard.press("Escape"); await sleep(100);
+  ok(await p.evaluate(() => document.querySelector("#spots .sq").hidden && document.activeElement.id === "call"), "drugi Esc (puste pole) — pole schowane, kursor w znaku");
+  await p.click("#spotfind"); await sleep(80); await p.type("#spotq", "pota"); await p.click("#spotfind"); await sleep(100);
+  ok(await p.evaluate(() => document.querySelector("#spots .sq").hidden && $("spotq").value === "") && (await spotCalls()).length === allSpots.length + 1,
+     "lupka zamyka pole i czyści wyszukiwanie");
   await p.click('#spots tr[data-spot="TE5TFT|14074"]'); await sleep(100);
   ok((await calls(p, "cat_set_mode")).at(-1).mode === "PKTUSB" && await p.evaluate(() => mode === "FT8"), "spot FT8 → radio PKTUSB, emisja FT8");
   await p.evaluate(() => { $("call").value = ""; $("call").dispatchEvent(new Event("input", { bubbles: true })); setFreqHz(7012100); });

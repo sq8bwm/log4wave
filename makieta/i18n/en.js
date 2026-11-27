@@ -644,6 +644,7 @@
   "dxc.cat.DIGI": "digital (FT8, FT4, RTTY…)",
   "dxc.lost": "No connection: {err} — retrying in 20 s",
   "dxc.connecting": "Connecting to {server}…",
+  "dxc.search.btn": "Search spots (callsign, comment, country…) — click shows and hides the field",
   "dxc.search": "Search spots…",
   "dxc.search.title": "Callsign, comment, country, spotter, frequency. Several words — all must match (e.g. “POTA SP”); “-word” excludes (e.g. “-FT8”). Esc clears.",
   "dxc.search.none": "No spot matches the search.",
