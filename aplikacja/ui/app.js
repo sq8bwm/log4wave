@@ -915,8 +915,9 @@ document.addEventListener("mousedown", e => {   // klik obok zamyka; klik w to s
 }, true);
 window.addEventListener("resize", closeSelPop);
 document.addEventListener("scroll", e => { if (!e.target.closest?.("#selpop")) closeSelPop(); }, true);
-// także pasmo i emisja w trybie ręcznym paska radia (27.11, Marek: „miło będzie mieć wszystkie takie same”)
-for (const id of ["operator", "profile", "location", "mband", "mmode"]) {
+// także pasmo i emisja w trybie ręcznym paska radia (27.11, Marek: „miło będzie mieć wszystkie takie same”), krok pokrętła,
+// okno edycji łączności i zmiana masowa (lista okna ma warstwę 50 — nad oknami dialogowymi; Esc zamyka najpierw samą listę)
+for (const id of ["operator", "profile", "location", "mband", "mmode", "kstep", "e_band", "e_mode", "e_submode", "e_st", "b_field"]) {
   $(id).addEventListener("mousedown", e => {
     if (e.button !== 0 || e.currentTarget.disabled) return;
     e.preventDefault(); e.stopPropagation();

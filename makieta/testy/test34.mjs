@@ -67,6 +67,23 @@ ok(await p.evaluate(() => mode === "CW" && !document.getElementById("selpop")) &
 await p.click("#mband"); await sleep(100);
 await p.evaluate(() => [...document.querySelectorAll("#selpop .opt")].find(o => o.textContent === "40m").click()); await sleep(100);
 ok(await p.evaluate(() => bandOf(freq) === "40m"), `pasmo z listy okna: ${await p.evaluate(() => bandOf(freq))}`);
+console.log("pozostałe listy — krok pokrętła, okno edycji:");
+await p.evaluate(() => { manual = false; showRadio(); });
+await p.click("#kstep"); await sleep(100);
+ok(await p.evaluate(() => document.getElementById("selpop")?.querySelectorAll(".opt").length === $("kstep").options.length), "krok pokrętła — lista okna");
+await p.evaluate(() => [...document.querySelectorAll("#selpop .opt")].find(o => o.textContent === "1 kHz").click()); await sleep(80);
+ok(await p.evaluate(() => $("kstep").value === "1000" && !document.getElementById("selpop")), `wybór 1 kHz: ${await p.evaluate(() => $("kstep").value)}`);
+await p.evaluate(() => [...document.querySelectorAll("#rows tr")][0].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))); await sleep(200);
+const editOpen = await p.evaluate(() => !$("editbg").hidden);
+await p.click("#e_mode"); await sleep(100);
+const ep = await p.evaluate(() => { const m = document.getElementById("selpop"); const r = m && m.getBoundingClientRect();
+  return m && { n: m.querySelectorAll(".opt").length, all: $("e_mode").options.length, z: getComputedStyle(m).zIndex,
+    top: document.elementFromPoint(r.left + 5, r.top + 5)?.closest("#selpop") === m }; });
+ok(editOpen && ep && ep.n === ep.all && ep.top, `okno edycji — emisja: lista okna nad oknem (${JSON.stringify(ep)})`);
+await p.keyboard.press("Escape"); await sleep(100);
+ok(await p.evaluate(() => !document.getElementById("selpop") && !$("editbg").hidden), "Esc zamyka samą listę, okno edycji zostaje");
+await p.keyboard.press("Escape"); await sleep(100);
+
 console.log("wyszukiwanie — nowe pola (Mój znak, data, czas, pasmo, emisja):");
 const srch = await p.evaluate(() => {
   const q0 = log[0], n = (fs, s) => { fields = new Set(fs); $("search").value = s; render(); return filtered.length; };
