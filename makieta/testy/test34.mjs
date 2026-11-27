@@ -28,8 +28,8 @@ await set("SSTV", 14230000); ok(await rst() === "595/595", `SSTV: ${await rst()}
 await set("DIGITALVOICE", 145500000); ok(await rst() === "5/5", `DIGITALVOICE na 2 m (przemiennik): ${await rst()}`);
 await set("DIGITALVOICE", 14236000); ok(await rst() === "59/59", `DIGITALVOICE na KF: ${await rst()}`);
 await set("FM", 145500000); ok(await rst() === "59/59", `FM na 2 m: ${await rst()}`);
-await set("OLIVIA", 14072000); ok(await rst() === "/", `emisja bez raportu domyślnego (OLIVIA): „${await rst()}”`);
-await set("LSB", 3700000); ok(await rst() === "59/59", `z pustego z powrotem na LSB: ${await rst()}`);
+await set("OLIVIA", 14072000); ok(await rst() === "59/59", `pozostałe emisje (OLIVIA) — 59: ${await rst()}`);
+await set("LSB", 3700000); ok(await rst() === "59/59", `LSB: ${await rst()}`);
 
 console.log("raport wpisany ręcznie:");
 await p.click("#rs", { clickCount: 3 }); await p.type("#rs", "57");
@@ -49,7 +49,7 @@ console.log("ustawienia → Emisje:");
 await set("FM", 145500000);
 await p.evaluate(() => { setSec = "modes"; openSettings(); }); await sleep(150);
 const rows = await p.evaluate(() => [...document.querySelectorAll("#setmenu table.rst tr")].slice(1).map(tr => [tr.cells[0].textContent, ...[...tr.querySelectorAll("input")].map(i => i.value)].join(" ")));
-ok(rows.includes("FM 59 59") && rows.includes("DIGITALVOICE 59 5") && rows.includes("CW 599 599") && rows.includes("SSTV 595 595") && rows.some(r => r.startsWith("MFSK")),
+ok(rows.includes("FM 59 59") && rows.includes("DIGITALVOICE 59 5") && rows.includes("CW 599 599") && rows.includes("SSTV 595 595") && rows.some(r => r.startsWith("MFSK")) && rows.at(-1) === "pozostałe emisje 59 59",
    `tabela raportów: ${JSON.stringify(rows)}`);
 await p.$eval('input[data-rst="fm|1"]', e => { e.value = "5"; e.dispatchEvent(new Event("change", { bubbles: true })); }); await sleep(80);
 ok(await rst() === "5/5", `FM na UKF zmienione na 5 — formularz od razu: ${await rst()}`);

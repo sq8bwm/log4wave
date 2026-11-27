@@ -312,6 +312,7 @@
   "settings.rst.mode": "Emisja",
   "settings.rst.hf": "KF",
   "settings.rst.vhf": "UKF (od 6 m)",
+  "settings.rst.other": "pozostałe emisje",
   "settings.rst.reset": "Przywróć domyślne",
   "settings.modes.note": "Emisje i podrodzaje według ADIF {v}. Zaznaczone pokazują się w pasku radia i w zmianie masowej (zapis jako para MODE/SUBMODE, np. LSB → SSB/LSB, FT4 → MFSK/FT4). Emisja zapisanej łączności zawsze zostaje na liście.",
   "settings.opas.head": "Kto loguje na znak",

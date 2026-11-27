@@ -199,12 +199,13 @@ const modeOptions = cur => optList(MODES, usedModes, cur);
 // początek jak w tabeli emisji QLoga (cyfrowe WSJT: -1, MFSK: +00, MSK144: 0); do zmiany w ⚙ → Emisje.
 const RST_GROUPS = [["phone", ["SSB", "AM"], "59", "59"], ["fm", ["FM"], "59", "59"], ["dv", ["DIGITALVOICE"], "59", "5"],
   ["cw", ["CW"], "599", "599"], ["rtty", ["RTTY", "PSK"], "599", "599"], ["sstv", ["SSTV"], "595", "595"],
-  ["wsjt", ["FT8", "JT65", "JT9"], "-1", "-1"], ["mfsk", ["MFSK"], "+00", "+00"], ["msk", ["MSK144"], "0", "0"]];
+  ["wsjt", ["FT8", "JT65", "JT9"], "-1", "-1"], ["mfsk", ["MFSK"], "+00", "+00"], ["msk", ["MSK144"], "0", "0"],
+  ["other", [], "59", "59"]];   // pozostałe emisje (Marek 27.11: „pozostałe ustaw domyślnie 59”)
 let rstCfg = JSON.parse(localStorage.getItem("makieta-raporty") || "{}");   // { grupa: [KF, UKF] } — tylko zmienione
 const rstOf = g => rstCfg[g[0]] || [g[2], g[3]];
 function rstDefault(m = mode, f = freq) {
-  const M = adifMode(m)[0], g = RST_GROUPS.find(x => x[1].includes(M));
-  return g ? rstOf(g)[f >= 50 ? 1 : 0] : "";
+  const M = adifMode(m)[0], g = RST_GROUPS.find(x => x[1].includes(M)) || RST_GROUPS.find(x => x[0] === "other");
+  return rstOf(g)[f >= 50 ? 1 : 0];
 }
 // raport w formularzu idzie za emisją i pasmem, dopóki ma poprzednią wartość domyślną albo jest pusty (wpisanego nie ruszamy)
 let rstLast = $("rs").value;
@@ -2121,7 +2122,7 @@ function showSettings() {
     modes: () => `<h4>${esc(t("settings.sec.modes"))}</h4>
       <fieldset><legend>${esc(t("settings.rst.legend"))}</legend><div class="note">${esc(t("settings.rst.note"))}</div>
       <table class="st rst"><tr><th>${esc(t("settings.rst.mode"))}</th><th>${esc(t("settings.rst.hf"))}</th><th>${esc(t("settings.rst.vhf"))}</th></tr>` +
-      RST_GROUPS.map(g => `<tr><td>${esc(g[0] === "mfsk" ? "MFSK (FT4, Q65, JS8…)" : g[1].join(", "))}</td>` +
+      RST_GROUPS.map(g => `<tr><td>${esc(g[0] === "mfsk" ? "MFSK (FT4, Q65, JS8…)" : g[0] === "other" ? t("settings.rst.other") : g[1].join(", "))}</td>` +
         [0, 1].map(i => `<td><input class="rst" data-rst="${g[0]}|${i}" value="${esc(rstOf(g)[i])}" spellcheck="false"></td>`).join("") + `</tr>`).join("") +
       `</table><div style="margin-top:6px"><button id="rstreset">${esc(t("settings.rst.reset"))}</button></div></fieldset>
       <div class="note">${esc(t("settings.modes.note", { v: window.ADIF_MODES.version }))}</div>

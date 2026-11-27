@@ -300,6 +300,7 @@
   "settings.rst.mode": "Mode",
   "settings.rst.hf": "HF",
   "settings.rst.vhf": "VHF/UHF (6 m and up)",
+  "settings.rst.other": "other modes",
   "settings.rst.reset": "Restore defaults",
   "settings.modes.note": "Modes and submodes as in ADIF {v}. Checked ones appear in the radio bar and in bulk change (saved as a MODE/SUBMODE pair, e.g. LSB → SSB/LSB, FT4 → MFSK/FT4). The mode of a saved QSO always stays in the list.",
   "settings.opas.head": "Who logs on which callsign",
