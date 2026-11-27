@@ -194,6 +194,26 @@ const adifValid = (m, sm) => ADIF_MAIN.has(m) && (!sm || ADIF_MAIN.get(m).includ
 const DEF_MODES = ["USB", "LSB", "CW", "FM", "AM", "FT8", "FT4", "RTTY"];
 let usedModes = new Set(JSON.parse(localStorage.getItem("makieta-emisje") || "null") || DEF_MODES);
 const modeOptions = cur => optList(MODES, usedModes, cur);
+// ---------- domyślne raporty według emisji (27.11, Marek: „5 59 599 595 mogłyby się dostosowywać do emisji”) ----------
+// Grupy po MODE z ADIF (FT4, Q65, JS8 — podrodzaje MFSK) → raport na KF i na UKF (od 6 m: przemienniki — „5”). Wartości na
+// początek jak w tabeli emisji QLoga (cyfrowe WSJT: -1, MFSK: +00, MSK144: 0); do zmiany w ⚙ → Emisje.
+const RST_GROUPS = [["phone", ["SSB", "AM"], "59", "59"], ["fm", ["FM"], "59", "59"], ["dv", ["DIGITALVOICE"], "59", "5"],
+  ["cw", ["CW"], "599", "599"], ["rtty", ["RTTY", "PSK"], "599", "599"], ["sstv", ["SSTV"], "595", "595"],
+  ["wsjt", ["FT8", "JT65", "JT9"], "-1", "-1"], ["mfsk", ["MFSK"], "+00", "+00"], ["msk", ["MSK144"], "0", "0"]];
+let rstCfg = JSON.parse(localStorage.getItem("makieta-raporty") || "{}");   // { grupa: [KF, UKF] } — tylko zmienione
+const rstOf = g => rstCfg[g[0]] || [g[2], g[3]];
+function rstDefault(m = mode, f = freq) {
+  const M = adifMode(m)[0], g = RST_GROUPS.find(x => x[1].includes(M));
+  return g ? rstOf(g)[f >= 50 ? 1 : 0] : "";
+}
+// raport w formularzu idzie za emisją i pasmem, dopóki ma poprzednią wartość domyślną albo jest pusty (wpisanego nie ruszamy)
+let rstLast = $("rs").value;
+function applyRstDefault() {
+  const d = rstDefault();
+  if (d === rstLast) return;
+  for (const id of ["rs", "rr"]) if ($(id).value === rstLast || $(id).value === "") $(id).value = d;
+  rstLast = d;
+}
 let power = 100, catConnected = true, manual = false, manualForced = false;
 // CAT w aplikacji (cat.rs, rigctld): ustawienia w ⚙ → Radio; do pierwszego odczytu — ręcznie z ostrzeżeniem
 // tune_ms: częstotliwość do radia po takiej przerwie w kręceniu (tylko ostatnia; przy ciągłym kręceniu najpóźniej co 1,5 s) —
@@ -230,6 +250,7 @@ function showRadio() {
   $("catwarn").hidden = catConnected || catOff;
   if (APP) $("rrig").textContent = catOff ? t("radio.rig.manual") : catRig || `rigctld ${catCfg.host}:${catCfg.port}`;
   if (typeof dxcSuggest === "function" && typeof dxc !== "undefined") dxcSuggest();
+  applyRstDefault();
 }
 // zdarzenia z wątku CAT (cat.rs)
 function onCat(p) {
@@ -1674,7 +1695,7 @@ $("call").addEventListener("input", () => {
 function clearForm() {
   for (const id of ["call", "name", "qth", "grid", "ref", "comment"]) $(id).value = "";
   for (const k of Object.keys(autoFilled)) autoFilled[k] = "";
-  $("reftags").innerHTML = ""; $("rs").value = $("rr").value = "59";
+  $("reftags").innerHTML = ""; $("rs").value = $("rr").value = rstLast = rstDefault();
   qsoStart = null; callAtBlur = ""; tickTime();
   render(); showInfo(); $("call").focus();
 }
@@ -2097,7 +2118,13 @@ function showSettings() {
     <div class="pv">${esc(t("settings.dt.now", { now: strftime(now, P.date) + (P.time ? " " + strftime(now, P.time) : "") }))}</div>` + backupsHtml(),
     bands: () => `<h4>${esc(t("settings.sec.bands"))}</h4><div class="note">${esc(t("settings.bands.note"))}</div>
       <div class="chk">${BANDS.map(b => `<label><input type="checkbox" data-band="${b[2]}"${usedBands.has(b[2]) ? " checked" : ""}> ${b[2]}</label>`).join("")}</div>`,
-    modes: () => `<h4>${esc(t("settings.sec.modes"))}</h4><div class="note">${esc(t("settings.modes.note", { v: window.ADIF_MODES.version }))}</div>
+    modes: () => `<h4>${esc(t("settings.sec.modes"))}</h4>
+      <fieldset><legend>${esc(t("settings.rst.legend"))}</legend><div class="note">${esc(t("settings.rst.note"))}</div>
+      <table class="st rst"><tr><th>${esc(t("settings.rst.mode"))}</th><th>${esc(t("settings.rst.hf"))}</th><th>${esc(t("settings.rst.vhf"))}</th></tr>` +
+      RST_GROUPS.map(g => `<tr><td>${esc(g[0] === "mfsk" ? "MFSK (FT4, Q65, JS8…)" : g[1].join(", "))}</td>` +
+        [0, 1].map(i => `<td><input class="rst" data-rst="${g[0]}|${i}" value="${esc(rstOf(g)[i])}" spellcheck="false"></td>`).join("") + `</tr>`).join("") +
+      `</table><div style="margin-top:6px"><button id="rstreset">${esc(t("settings.rst.reset"))}</button></div></fieldset>
+      <div class="note">${esc(t("settings.modes.note", { v: window.ADIF_MODES.version }))}</div>
       <input id="modefilter" placeholder="${esc(t("settings.modes.filter"))}" spellcheck="false" value="${esc(modeFilter)}">` +
       window.ADIF_MODES.modes.map(([m, subs]) => { const box = x => `<label><input type="checkbox" data-mode="${esc(x)}"${usedModes.has(x) ? " checked" : ""}> ${esc(x)}</label>`;
         const hit = !modeFilter || [m, ...subs].some(x => x.includes(modeFilter.toUpperCase()));
@@ -2289,7 +2316,19 @@ $("setmenu").addEventListener("input", e => {
   mapLayers.dim = Number(e.target.value); $("mapdimv").textContent = mapLayers.dim + "%";
   localStorage.setItem("makieta-mapa-warstwy", JSON.stringify(mapLayers)); if ($("map").classList.contains("osm")) osmMap();
 });
+// domyślne raporty: zapis i od razu w formularzu (jeśli tam nadal wartość domyślna)
+function saveRst(cfg) {
+  rstCfg = cfg; localStorage.setItem("makieta-raporty", JSON.stringify(rstCfg));
+  applyRstDefault();
+}
 $("setmenu").addEventListener("change", e => {
+  if (e.target.dataset.rst) {
+    const [k, i] = e.target.dataset.rst.split("|"), g = RST_GROUPS.find(x => x[0] === k), v = [...rstOf(g)];
+    v[Number(i)] = e.target.value.trim().toUpperCase(); e.target.value = v[Number(i)];
+    const cfg = { ...rstCfg, [k]: v };
+    if (v[0] === g[2] && v[1] === g[3]) delete cfg[k];   // jak domyślnie — bez wpisu
+    saveRst(cfg);
+  }
   if (e.target.dataset.assign) {
     const [p, op] = e.target.dataset.assign.split("|"); setAssign(p, op, e.target.checked);
     fitProfile(); showProfiles();
@@ -2300,6 +2339,7 @@ $("setmenu").addEventListener("change", e => {
   }
 });
 $("setmenu").addEventListener("click", e => {
+  if (e.target.id === "rstreset") { saveRst({}); showSettings(); }
   if (e.target.id === "locnew2") newLocationDialog();
   if (e.target.dataset.locedit) editLocation(e.target.dataset.call, Number(e.target.dataset.locedit));
 });

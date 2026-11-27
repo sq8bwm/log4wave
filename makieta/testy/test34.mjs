@@ -1,0 +1,63 @@
+// Domyślne raporty według emisji i pasma (27.11, Marek: „5 59 599 595 mogłyby się dostosowywać do emisji”; „5” — przemienniki,
+// DIGITALVOICE na UKF). Raport w formularzu idzie za emisją i pasmem, dopóki ma wartość domyślną albo jest pusty; wpisany ręcznie
+// zostaje; po zapisie łączności — domyślny dla bieżącej emisji; tabela w ⚙ → Emisje zmienia wartości od razu.
+import { createRequire } from "module";
+const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
+const puppeteer = require("puppeteer-core");
+const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
+let fails = 0;
+const ok = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fails++; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
+await p.evaluateOnNewDocument(() => { localStorage.setItem("makieta-jezyk", "pl"); localStorage.removeItem("makieta-raporty"); });
+const errors = []; p.on("pageerror", e => errors.push(String(e)));
+await p.goto(`file://${ROOT}/makieta/index.html`); await sleep(400);
+const rst = () => p.evaluate(() => [$("rs").value, $("rr").value].join("/"));
+const set = (m, hz) => p.evaluate((m, hz) => { mode = m; if (hz) setFreqHz(hz); showRadio(); }, m, hz);
+
+console.log("emisje i pasma:");
+ok(await rst() === "59/59", `start (USB, 14.074): ${await rst()}`);
+await set("CW", 14025000); ok(await rst() === "599/599", `CW: ${await rst()}`);
+await set("RTTY"); ok(await rst() === "599/599", `RTTY: ${await rst()}`);
+await set("FT8", 14074000); ok(await rst() === "-1/-1", `FT8: ${await rst()}`);
+await set("FT4"); ok(await rst() === "+00/+00", `FT4 (MFSK): ${await rst()}`);
+await set("MSK144", 50260000); ok(await rst() === "0/0", `MSK144: ${await rst()}`);
+await set("SSTV", 14230000); ok(await rst() === "595/595", `SSTV: ${await rst()}`);
+await set("DIGITALVOICE", 145500000); ok(await rst() === "5/5", `DIGITALVOICE na 2 m (przemiennik): ${await rst()}`);
+await set("DIGITALVOICE", 14236000); ok(await rst() === "59/59", `DIGITALVOICE na KF: ${await rst()}`);
+await set("FM", 145500000); ok(await rst() === "59/59", `FM na 2 m: ${await rst()}`);
+await set("OLIVIA", 14072000); ok(await rst() === "/", `emisja bez raportu domyślnego (OLIVIA): „${await rst()}”`);
+await set("LSB", 3700000); ok(await rst() === "59/59", `z pustego z powrotem na LSB: ${await rst()}`);
+
+console.log("raport wpisany ręcznie:");
+await p.click("#rs", { clickCount: 3 }); await p.type("#rs", "57");
+await set("CW", 3530000);
+ok(await rst() === "57/599", `wpisany 57 zostaje, odebrany za emisją: ${await rst()}`);
+await set("USB", 14200000);
+ok(await rst() === "57/59", `dalej 57, odebrany 59: ${await rst()}`);
+
+console.log("po zapisie łączności:");
+await set("CW", 7020000);
+await p.click("#call"); await p.type("#call", "TE5RST"); await p.keyboard.press("Enter"); await sleep(150);
+const saved = await p.evaluate(() => [log[0].callsign, log[0].rs, log[0].rr].join(" "));
+ok(saved === "TE5RST 57 599", `zapisana: ${saved}`);
+ok(await rst() === "599/599", `formularz po zapisie — domyślny dla CW: ${await rst()}`);
+
+console.log("ustawienia → Emisje:");
+await set("FM", 145500000);
+await p.evaluate(() => { setSec = "modes"; openSettings(); }); await sleep(150);
+const rows = await p.evaluate(() => [...document.querySelectorAll("#setmenu table.rst tr")].slice(1).map(tr => [tr.cells[0].textContent, ...[...tr.querySelectorAll("input")].map(i => i.value)].join(" ")));
+ok(rows.includes("FM 59 59") && rows.includes("DIGITALVOICE 59 5") && rows.includes("CW 599 599") && rows.includes("SSTV 595 595") && rows.some(r => r.startsWith("MFSK")),
+   `tabela raportów: ${JSON.stringify(rows)}`);
+await p.$eval('input[data-rst="fm|1"]', e => { e.value = "5"; e.dispatchEvent(new Event("change", { bubbles: true })); }); await sleep(80);
+ok(await rst() === "5/5", `FM na UKF zmienione na 5 — formularz od razu: ${await rst()}`);
+ok(await p.evaluate(() => localStorage.getItem("makieta-raporty")) === '{"fm":["59","5"]}', "zapamiętane tylko zmienione");
+await p.click("#rstreset"); await sleep(100);
+ok(await rst() === "59/59" && await p.evaluate(() => localStorage.getItem("makieta-raporty")) === "{}", `„Przywróć domyślne”: ${await rst()}`);
+ok(errors.length === 0, `błędy strony: ${errors.join(" | ") || "brak"}`);
+
+await b.close();
+console.log(fails ? `NIEUDANE: ${fails}` : "wszystko OK");
+process.exit(fails ? 1 : 0);
