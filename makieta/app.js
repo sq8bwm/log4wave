@@ -2103,6 +2103,28 @@ if (APP) api("js_log", { msg: `czcionki: tekst ${getComputedStyle(document.body)
 if (APP) api("list_fonts").then(f => { fontFamilies.all = f.all; fontFamilies.mono = f.mono; if (!$("setbg").hidden && setSec === "general") showSettings(); }).catch(() => {});
 const plan = (key, step) => `<div class="plan"><b>${esc(step ? t("settings.plan.step", { n: step }) : t("settings.plan.later"))}</b> ${esc(t(key))}</div>`;
 const fld = (label, html) => `<label>${esc(t(label))} ${html}</label>`;
+// Ustawienia → Wavelog: konta jako karty pogrupowane według operatora (27.11, Marek: tabela się nie mieściła — „okno musi być
+// szersze albo inaczej zorganizowane elementy”). Operator jak na pasku: token klubowy — pole „Operator”, osobisty — właściciel.
+function wlCardsHtml() {
+  const groups = new Map();
+  for (const a of accounts) { const op = accOp(a) || "—"; if (!groups.has(op)) groups.set(op, []); groups.get(op).push(a); }
+  const order = [...groups.keys()].sort((x, y) => (OPERATORS.indexOf(x) + 1 || 1e6) - (OPERATORS.indexOf(y) + 1 || 1e6) || x.localeCompare(y));
+  const mini = 'style="padding:0 5px;font-size:11px"';
+  const card = a => {
+    const r = a.last_result ? JSON.parse(a.last_result) : null;
+    const kind = a.operator ? t("settings.wl.kind.club", { owner: a.owner }) : t("settings.wl.kind.personal", { owner: a.owner });
+    return `<div class="wlcard" data-acc="${a.id}">
+      <div class="wlhead"><b>${esc(a.name)}</b> <button data-wl-name="${a.id}" ${mini} title="${esc(t("settings.wl.name.title"))}">✎</button>
+        <span class="meta">${esc(kind)}${a.operator ? ` · ${esc(t("settings.wl.op", { op: a.operator }))}` : ""} <button data-wl-op="${a.id}" ${mini} title="${esc(t("settings.wl.op.title"))}">✎</button></span></div>
+      <div class="meta">${esc(a.base_url)}</div>
+      <div class="meta">${esc(stationsLabel(a))} <button data-wl-st="${a.id}" ${mini}>${esc(t("settings.wl.st.btn"))}…</button></div>
+      <div class="wlfoot"><span class="meta">${esc(t("settings.wl.last"))}: ${esc(a.last_sync ? whenUtc(a.last_sync) : t("settings.wl.never"))}${r ? " · " + esc(t("settings.wl.summary", { n: r.remote_total, err: r.errors })) : ""}</span>
+        <span class="wlbtns"><button data-wl-sync="${a.id}"${sync.running ? " disabled" : ""}>${esc(t(a.last_sync ? "settings.wl.sync" : "settings.wl.first"))}</button>` +
+        (a.last_sync ? ` <button data-wl-dry="${a.id}"${sync.running ? " disabled" : ""}>${esc(t("settings.wl.dry"))}</button>` : "") +
+        ` <button data-wl-del="${a.id}" style="border-color:var(--bad);color:var(--bad)" title="${esc(t("settings.wl.del.ok"))}">✕</button></span></div></div>`;
+  };
+  return order.map(op => `<div class="wlgroup"><div class="wlop">${esc(t("settings.wl.group", { op }))}</div>${groups.get(op).map(card).join("")}</div>`).join("");
+}
 function showSettings() {
   $("setnav").innerHTML = SET_SECTIONS.map(([k, label]) => `<button data-sec="${k}" class="${k === setSec ? "on" : ""}">${esc(t(label))}</button>`).join("");
   const P = patterns(), now = new Date();
@@ -2173,19 +2195,12 @@ function showSettings() {
       `<div class="note">${esc(t("settings.udp.in.note"))}</div></fieldset>` +
       udpOutHtml(),
     wavelog: () => `<h4>${esc(t("settings.sec.wavelog"))}</h4>` + (accounts && accounts.length
-      ? `<table class="st"><tr><th>${esc(t("settings.wl.name"))}</th><th>${esc(t("settings.wl.url"))}</th><th>${esc(t("settings.wl.last"))}</th><th>${esc(t("settings.wl.result"))}</th><th></th></tr>` +
-        accounts.map(a => { const r = a.last_result ? JSON.parse(a.last_result) : null;
-          return `<tr><td><b>${esc(a.name)}</b><div class="meta">${esc(a.owner)}${a.operator ? " · " + esc(t("settings.wl.op", { op: a.operator })) : ""}
-            <button data-wl-op="${a.id}" title="${esc(t("settings.wl.op.title"))}" style="padding:0 5px;font-size:11px">✎</button>
-            <div>${esc(stationsLabel(a))} <button data-wl-st="${a.id}" style="padding:0 5px;font-size:11px">${esc(t("settings.wl.st.btn"))}…</button></div></div></td><td>${esc(a.base_url)}</td>` +
-            `<td>${esc(a.last_sync ? whenUtc(a.last_sync) : t("settings.wl.never"))}</td>` +
-            `<td>${r ? esc(t("settings.wl.summary", { n: r.remote_total, err: r.errors })) : "—"}</td>` +
-            `<td style="white-space:nowrap"><button data-wl-sync="${a.id}"${sync.running ? " disabled" : ""}>${esc(t(a.last_sync ? "settings.wl.sync" : "settings.wl.first"))}</button> ` +
-            (a.last_sync ? `<button data-wl-dry="${a.id}"${sync.running ? " disabled" : ""}>${esc(t("settings.wl.dry"))}</button> ` : "") + `<button data-wl-del="${a.id}" style="border-color:var(--bad);color:var(--bad)">✕</button></td></tr>`; }).join("") + `</table>` +
+      ? wlCardsHtml() +
         (sync.pending.length ? `<div style="margin-top:6px"><button id="wlpending">${esc(t("sync.btn.pending", { n: sync.pending.length }))}…</button></div>` : "")
       : `<div class="note">${esc(t(APP ? "settings.wl.none" : "settings.wl.mock"))}</div>`) +
-      (APP ? `<fieldset><legend>${esc(t("settings.wl.add"))}</legend><div class="wlform">
-        ${fld("settings.wl.url", `<input id="wlurl" placeholder="https://…" spellcheck="false">`)}${fld("settings.wl.name.opt", `<input id="wlname">`)}${fld("settings.wl.op.field", `<input id="wlop" placeholder="${esc(t("settings.wl.op.ph"))}" spellcheck="false" style="text-transform:uppercase">`)}
+      (APP ? `<fieldset><legend>${esc(t("settings.wl.add"))}</legend>
+        <div class="wlform">${fld("settings.wl.url", `<input id="wlurl" placeholder="https://…" spellcheck="false">`)}${fld("settings.wl.name.opt", `<input id="wlname">`)}</div>
+        <div class="wlform">${fld("settings.wl.op.field", `<input id="wlop" placeholder="${esc(t("settings.wl.op.ph"))}" spellcheck="false" style="text-transform:uppercase">`)}
         ${fld("settings.wl.token", `<input id="wltoken" placeholder="wl2_…" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono)">`)}<button id="wladd">${esc(t("settings.wl.add.ok"))}</button></div>
         <div class="note" id="wltokencheck" style="color:var(--warn)" hidden></div>
         <div class="note">${esc(t("settings.wl.token.note"))}</div><div class="note">${esc(t("settings.wl.op.note"))}</div></fieldset>` : "") +
@@ -3422,6 +3437,13 @@ $("setmenu").addEventListener("click", async e => {
   if (b.dataset.wlSync) startSync([Number(b.dataset.wlSync)]);
   if (b.dataset.wlDry) startSync([Number(b.dataset.wlDry)], true);
   if (b.dataset.wlSt) stationsDialog((accounts || []).find(x => x.id === Number(b.dataset.wlSt)));
+  if (b.dataset.wlName) {   // nazwa konta (27.11) — tylko w loggerze
+    const a = (accounts || []).find(x => x.id === Number(b.dataset.wlName)); if (!a) return;
+    const v = await uiDialog({ title: t("settings.wl.name.dlg"), message: a.base_url, input: a.name, ok: t("dialog.ok") });
+    if (v === null || !v.trim() || v.trim() === a.name) return;
+    try { await api("rename_account", { id: a.id, name: v.trim() }); accounts = null; refreshOperators(); openSettings(); }
+    catch (err) { uiDialog({ title: t("settings.wl.name.dlg"), message: t("settings.wl.name.err", { err: String(err) }), cancel: null }); }
+  }
   if (b.dataset.wlOp) {
     const a = (accounts || []).find(x => x.id === Number(b.dataset.wlOp)); if (!a) return;
     const v = await uiDialog({ title: t("settings.wl.op.dlg", { name: a.name }), message: t("settings.wl.op.note"), input: a.operator || "", ok: t("dialog.ok") });

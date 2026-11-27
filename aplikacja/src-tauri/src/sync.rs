@@ -234,6 +234,21 @@ pub fn set_operator(conn: &Connection, id: i64, operator: Option<&str>) -> Resul
     Ok(())
 }
 
+/// Nazwa konta na liście (27.11 — dotąd tylko przy dodawaniu; konto Agnieszki „SN0LPU” → „SN0LPU op SQ8BWA”). Tylko w loggerze.
+pub fn rename_account(conn: &Connection, id: i64, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("nazwa konta nie może być pusta".into());
+    }
+    let n = conn
+        .execute("UPDATE account SET name = ?2, updated_at = ?3 WHERE id = ?1 AND removed_at IS NULL", params![id, name, db::now_iso()])
+        .map_err(e)?;
+    if n != 1 {
+        return Err(format!("nie ma konta {id}"));
+    }
+    Ok(())
+}
+
 /// Wybór stacji Waveloga konta; None — z powrotem reguła domyślna.
 pub fn set_stations(conn: &Connection, id: i64, stations: Option<&[i64]>) -> Result<(), String> {
     let v = stations.map(|s| serde_json::to_string(s).unwrap_or_default());

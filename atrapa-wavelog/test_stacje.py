@@ -23,6 +23,17 @@ def ok(c, m):
     print(("  ✓ " if c else "  ✗ ") + m, flush=True)
     fails += 0 if c else 1
 
+def clear_test_tokens(url):
+    """Wszystkie wpisy sejfu z testowym adresem (127.0.0.1) — także klucze z operatorem (schemat 12: „wavelog:20/SQ8BWM@…”),
+    których dawne sprzątanie po user_id nie łapało (27.11: 8 takich wpisów zostało w sejfie Marka)."""
+    if not url.startswith("http://127.0.0.1:"):
+        return
+    r = subprocess.run(["secret-tool", "search", "--all", "service", "pl.sq8bwm.log4wave"], capture_output=True, text=True)
+    for line in (r.stdout + r.stderr).splitlines():
+        if line.startswith("attribute.username = ") and line.endswith("@" + url):
+            subprocess.run(["secret-tool", "clear", "service", "pl.sq8bwm.log4wave", "username", line.split(" = ", 1)[1]], capture_output=True)
+
+
 
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
 URL = f"http://127.0.0.1:{port}"
@@ -126,6 +137,7 @@ finally:
     srv.terminate()
     for uid in (20, 30):
         subprocess.run(["secret-tool", "clear", "service", "pl.sq8bwm.log4wave", "username", f"wavelog:{uid}@{URL}"], capture_output=True)
+    clear_test_tokens(URL)
 print(f"katalog {T}")
 print(f"NIEUDANE: {fails}" if fails else "wszystko OK")
 sys.exit(1 if fails else 0)

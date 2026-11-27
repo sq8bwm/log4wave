@@ -115,6 +115,7 @@ function fakeBackend(lang) {
     udp_out_config: () => null, dxc_config: () => null, dxc_send: () => null, udp_resend: a => ({ sent: a.uuids.length, errors: [] }),
     lookup_photo: a => F.photo || Promise.reject("brak"),
     set_account_operator: a => { F.accounts.find(x => x.id === a.id).operator = a.operator; return null; },
+    rename_account: a => { F.accounts.find(x => x.id === a.id).name = a.name; return null; },
     account_stations: () => [{ id: 6, name: "SN0LPU — Dom", callsign: "SN0LPU", grid: "KO11BB", active: false, selected: true, default: true, location: "Dom" },
       { id: 1, name: "SN0LPU — Puławy (klub)", callsign: "SN0LPU", grid: "KO01XJ", active: true, selected: false, default: false, location: null }],
     set_account_stations: a => { F.accounts.find(x => x.id === a.id).stations = a.stations ? JSON.stringify(a.stations) : null; return null; },
@@ -235,6 +236,18 @@ await p.click("#uidlg-ok"); await sleep(100);
 ok(await p.$eval("#wltoken", e => e.value === "") && /SQ8ABC/.test(await p.evaluate(() => $("setmenu").innerText)), "pole tokenu wyczyszczone, nowe konto na liście");
 ok(!(await p.$('button[data-wl-dry="2"]')) && /Pierwsza \(próba\)/.test(await p.$eval('button[data-wl-sync="2"]', e => e.textContent)),
   "nowe konto: jeden przycisk „Pierwsza (próba)”");
+// konta jako karty pogrupowane według operatora (27.11): SQ8BWM osobiste i token SQ8ABC z operatorem SQ8BWM — jedna grupa
+const cards = await p.evaluate(() => [...document.querySelectorAll("#setmenu .wlgroup")].map(g => [g.querySelector(".wlop").textContent,
+  [...g.querySelectorAll(".wlcard")].map(c => c.querySelector("b").textContent + " — " + c.querySelector(".wlhead .meta").textContent.replace("✎", "").trim())]));
+ok(JSON.stringify(cards) === JSON.stringify([["Operator SQ8BWM", ["SQ8BWM — konto osobiste SQ8BWM", "SQ8ABC — token klubowy SQ8ABC · operator SQ8BWM"]]]),
+   `karty w grupie operatora: ${JSON.stringify(cards)}`);
+ok(await p.evaluate(() => { const m = $("setmenu"); return m.scrollWidth <= m.clientWidth + 1; }), "okno bez przewijania w bok");
+await p.click('button[data-wl-name="2"]'); await sleep(100);
+ok(await p.$eval("#uidlg-input", e => e.value === "SQ8ABC"), "✎ przy nazwie: pole z obecną nazwą");
+await p.$eval("#uidlg-input", e => { e.value = "  SN0LPU op SQ8BWM "; }); await p.click("#uidlg-ok"); await sleep(200);
+const ren = await calls(p, "rename_account");
+ok(ren.length === 1 && ren[0].id === 2 && ren[0].name === "SN0LPU op SQ8BWM" && /SN0LPU op SQ8BWM/.test(await p.evaluate(() => $("setmenu").innerText)),
+   `zmiana nazwy → rename_account ${JSON.stringify(ren[0])}, nowa nazwa na karcie`);
 ok(/stacje odpowiadające lokalizacjom/.test(await p.evaluate(() => $("setmenu").innerText)), "konto z operatorem (klubowe): „stacje odpowiadające lokalizacjom”");
 await p.click('button[data-wl-del="2"]'); await sleep(100);
 ok(await p.evaluate(() => document.activeElement.id === "uidlg-cancel"), "usuwanie: domyślnie „Anuluj”");

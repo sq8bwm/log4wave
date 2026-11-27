@@ -112,7 +112,16 @@
   .decsec .rows { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
   .decsec .rows label { display: flex; flex-direction: row; gap: 8px; align-items: center; color: var(--text); margin: 0; padding: 1px 6px; font-family: var(--font-mono); font-size: 12px; cursor: pointer; }
   .decsec .rows label input { width: auto; }
-  .wlform { display: grid; grid-template-columns: 2fr 1fr 1fr 2fr auto; gap: 6px; align-items: end; margin-top: 8px; }
+  .wlform { display: grid; grid-template-columns: 2fr 1fr; gap: 6px; align-items: end; margin-top: 8px; }
+  .wlform + .wlform { grid-template-columns: 1fr 2fr auto; margin-top: 4px; }
+  /* konta Waveloga jako karty, pogrupowane według operatora (27.11) */
+  .wlgroup { margin: 4px 0 10px; }
+  .wlop { font-weight: 600; color: var(--accent); margin: 6px 0 4px; }
+  .wlcard { border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; margin: 4px 0; background: var(--panel); }
+  .wlcard .meta { margin: 2px 0; }
+  .wlhead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .wlfoot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-top: 4px; }
+  .wlbtns { white-space: nowrap; }
   /* okno ustawień: działy po lewej, treść po prawej; zmiany działają od razu (bez „Zapisz”) */
   #setbg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; }
   #setbg[hidden] { display: none; }

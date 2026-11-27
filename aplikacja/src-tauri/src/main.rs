@@ -5,7 +5,7 @@
 //!   logger --stats [--db <log.sqlite>]
 //!   logger --add-account <adres Waveloga> [--name <nazwa>] [--operator <znak>] [--db …]   (token wl2_… ze standardowego
 //!     wejścia; --operator dla tokenu klubowego — znak osoby, która loguje)
-//!   logger --accounts | --remove-account <id>
+//!   logger --accounts | --remove-account <id> | --rename-account <id> --name <nazwa>
 //!   logger --sync [--account <id>] [--dry-run] [--json] [--diffs <plik.jsonl>] [--db …]
 //!   logger --dxc <host:port> --call <znak> [--cmd "sh/dx 10;set/nobeep"] [--seconds N]   (DX Cluster bez okna, JSON)
 //!   logger --lookup <znak> [--raw] [--cache-days N] [--db …]   (dane o korespondencie przez Wavelog; --raw — cała odpowiedź serwera)
@@ -458,6 +458,13 @@ async fn set_account_stations(state: tauri::State<'_, AppState>, id: i64, statio
     sync::set_stations(&conn, id, stations.as_deref())
 }
 
+/// Nazwa konta — zmiana z okna ustawień.
+#[tauri::command]
+async fn rename_account(state: tauri::State<'_, AppState>, id: i64, name: String) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    sync::rename_account(&conn, id, &name)
+}
+
 /// Operator konta (token klubowy) — zmiana z okna ustawień.
 #[tauri::command]
 async fn set_account_operator(state: tauri::State<'_, AppState>, id: i64, operator: Option<String>) -> Result<(), String> {
@@ -765,6 +772,19 @@ fn main() {
             .and_then(|l| db::open(&db_path).and_then(|c| db::add_location(&c, &l)));
         match r {
             Ok(id) => println!("{id}"),
+            Err(e) => {
+                eprintln!("błąd: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if let Some(id) = arg_value(&args, "--rename-account") {
+        let name = arg_value(&args, "--name").unwrap_or_default();
+        let r = id.parse::<i64>().map_err(|_| format!("zły numer konta: {id}"))
+            .and_then(|id| db::open(&db_path).and_then(|c| sync::rename_account(&c, id, &name)));
+        match r {
+            Ok(()) => println!("konto {id}: nazwa „{}”", name.trim()),
             Err(e) => {
                 eprintln!("błąd: {e}");
                 std::process::exit(1);
@@ -1120,6 +1140,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             add_location,
             startup_status,
+            rename_account,
             map_tile,
             cached_grids,
             knob_config,
