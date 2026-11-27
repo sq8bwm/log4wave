@@ -27,7 +27,7 @@ console.log("po synchronizacji:", await p.$$eval("#rows tr", r => r.slice(0, 2).
 await p.keyboard.down("Control"); await p.keyboard.press("f"); await p.keyboard.up("Control");
 await p.keyboard.type("krak");
 console.log('szukaj "krak" (All):', await txt("#filterinfo"));
-await p.click("#fieldbtn"); await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="qth"]');
+await p.click("#fieldbtn"); /* domyślnie nie wszystkie (27.11): pierwsze kliknięcie — wszystkie, drugie — żadne */ await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="qth"]');
 console.log("tylko QTH:", await txt("#fieldbtn"), "|", await txt("#filterinfo"));
 await p.screenshot({ path: out + "/szukanie.png" });
 console.log("błędy strony:", errors.length ? errors : "brak");

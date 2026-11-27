@@ -32,7 +32,7 @@ const w0 = await p.$eval('th[data-k="name"]', e => e.offsetWidth);
 await p.mouse.move(bb.x + 2, bb.y + 5); await p.mouse.down(); await p.mouse.move(bb.x + 102, bb.y + 5, { steps: 5 }); await p.mouse.up();
 console.log("kolumna Imię:", w0, "→", await p.$eval('th[data-k="name"]', e => e.offsetWidth), "| zapamiętane:", await p.evaluate(() => JSON.parse(localStorage.getItem("makieta-kolumny")).name));
 // wyszukiwanie po referencjach
-await p.click("#fieldbtn"); await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="refs"]'); await p.click("#search");
+await p.click("#fieldbtn"); /* domyślnie nie wszystkie (27.11): pierwsze kliknięcie — wszystkie, drugie — żadne */ await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="refs"]'); await p.click("#search");
 await p.keyboard.type("SPFF"); console.log('szukaj "SPFF" w Referencjach:', await txt("#filterinfo"));
 console.log("błędy strony:", errors.length ? errors : "brak");
 await b.close();

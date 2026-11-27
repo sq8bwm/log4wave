@@ -63,7 +63,11 @@ let LOCATIONS = {
 // W aplikacji: lokalizacje z bazy (window.LOCS), profile = znaki ułożone według liczby łączności
 if (window.LOCS) [LOCATIONS, PROFILES] = buildLocations(window.LOCS);   // buildLocations — przy synchronizacji (niżej)
 // etykiety jako klucze tłumaczeń (i18n/*.js) — tekst przez t() przy rysowaniu, więc zmiana języka działa od razu
-const FIELDS = { call: "field.call", name: "field.name", qth: "field.qth", grid: "field.grid", refs: "field.refs", comment: "field.comment", loc: "field.loc" };
+// pola wyszukiwania; Mój znak, data, czas, pasmo, emisja — 27.11 (Marek: „nie ma wszystkich pól”), domyślnie wyłączone:
+// „SQ8” pasowałoby wtedy do prawie całego logu (mój znak); wybór zapamiętany
+const FIELDS = { call: "field.call", st: "field.st", date: "field.date", time: "field.time", band: "field.band", emis: "field.mode",
+  name: "field.name", qth: "field.qth", grid: "field.grid", refs: "field.refs", comment: "field.comment", loc: "field.loc" };
+const FIELDS_DEFAULT = ["call", "name", "qth", "grid", "refs", "comment", "loc"];
 // pasma ADIF (granice jak w specyfikacji ADIF); w listach tylko „używane” z ustawień
 const BANDS = [[0.1357,0.1378,"2190m"],[0.472,0.479,"630m"],[1.8,2,"160m"],[3.5,4,"80m"],[5.06,5.45,"60m"],[7,7.3,"40m"],
   [10.1,10.15,"30m"],[14,14.35,"20m"],[18.068,18.168,"17m"],[21,21.45,"15m"],[24.89,24.99,"12m"],[28,29.7,"10m"],[50,54,"6m"],
@@ -172,7 +176,7 @@ const opProfiles = () => PROFILES.filter(p => profileAllowed(p));
 let profile = opProfiles()[0] ?? PROFILES[0] ?? null;
 let locationId = profile ? LOCATIONS[profile].find(l => l.active).id : null;
 const extras = new Map();   // znak -> id lokalizacji
-let fields = new Set(Object.keys(FIELDS));
+let fields = new Set((JSON.parse(localStorage.getItem("makieta-pola-szukania") || "null") || FIELDS_DEFAULT).filter(f => FIELDS[f]));
 
 // ---------- radio: CAT albo ręcznie ----------
 const bandOf = f => (BANDS.find(b => f >= b[0] && f <= b[1]) || [0, 0, "?"])[2];
@@ -982,7 +986,8 @@ function showFieldMenu() {
   const all = fields.size === Object.keys(FIELDS).length;
   $("fieldmenu").innerHTML = `<label><input type="checkbox" data-f="__all"${all ? " checked" : ""}> <b>${esc(t("search.all"))}</b></label>` +
     Object.entries(FIELDS).map(([k, v]) => `<label><input type="checkbox" data-f="${k}"${fields.has(k) ? " checked" : ""}> ${esc(t(v))}</label>`).join("");
-  $("fieldbtn").textContent = all ? t("search.fields") : t("search.fields.n", { n: fields.size });
+  const def = fields.size === FIELDS_DEFAULT.length && FIELDS_DEFAULT.every(f => fields.has(f));
+  $("fieldbtn").textContent = all || def ? t("search.fields") : t("search.fields.n", { n: fields.size });
   $("fieldbtn").title = t("search.fields.title", { list: all ? t("search.all") : [...fields].map(f => t(FIELDS[f])).join(", ") || "—" });
 }
 $("fieldbtn").addEventListener("click", () => $("fieldmenu").classList.toggle("open"));
@@ -990,6 +995,7 @@ $("fieldmenu").addEventListener("change", e => {
   const f = e.target.dataset.f;
   if (f === "__all") fields = e.target.checked ? new Set(Object.keys(FIELDS)) : new Set();
   else e.target.checked ? fields.add(f) : fields.delete(f);
+  localStorage.setItem("makieta-pola-szukania", JSON.stringify([...fields]));
   showFieldMenu(); render();
 });
 // composedPath: ścieżka z chwili kliknięcia — działa też, gdy menu przebudowało się i kliknięty element zniknął
@@ -1148,12 +1154,12 @@ function rowHtml(q) {
     : q.sync === "hold" ? `<span style="color:var(--warn)" title="${esc(t("log.sync.hold") + why)}">?</span>` : q.sync === "wait" ? `<span class="sync-wait" title="${esc(t("log.sync.wait"))}">⏳</span>` : q.sync === "off" ? `<span title="${esc(t("log.sync.off"))}">—</span>` : q.sync === "noacc" ? `<span title="${esc(t("log.sync.noacc", { st: q.st }))}">—</span>` : `<span class="sync-ok" title="${esc(t("log.sync.ok"))}">✓</span>`;
   const refs = refsOf(q), refHit = hs("refs") && refsText(q).toUpperCase().includes(s);
   const C = {
-    date: () => `<td>${esc(fullMode() ? fmtTime(new Date(q.start_time)) : fmtDate(new Date(q.start_time)))}</td>`,
-    time: () => `<td title="${esc(timeTip(q))}">${esc(fullMode() ? "" : fmtTime(new Date(q.start_time)))}</td>`,
+    date: () => `<td>${hl(dispDate(q), hs("date"))}</td>`,
+    time: () => `<td title="${esc(timeTip(q))}">${hl(dispTime(q), hs("time"))}</td>`,
     call: () => `<td class="call">${hl(q.callsign, frag || hs("call"))}</td>`,
-    band: () => `<td>${esc(q.band)}</td>`, mode: () => `<td>${esc(m)}</td>`,
+    band: () => `<td>${hl(q.band, hs("band"))}</td>`, mode: () => `<td>${hl(m, hs("emis"))}</td>`,
     mhz: () => `<td>${q.freq ? Number(q.freq).toFixed(3) : ""}</td>`, rst: () => `<td>${esc(q.rs)}/${esc(q.rr)}</td>`,
-    st: () => `<td>${esc(q.st)}</td>`, name: () => `<td>${hl(q.name, hs("name"))}</td>`, qth: () => `<td>${hl(q.qth, hs("qth"))}</td>`,
+    st: () => `<td>${hl(q.st, hs("st"))}</td>`, name: () => `<td>${hl(q.name, hs("name"))}</td>`, qth: () => `<td>${hl(q.qth, hs("qth"))}</td>`,
     grid: () => `<td>${hl(q.grid, hs("grid"))}</td>`,
     refs: () => `<td title="${esc(refsText(q))}"${refHit ? ' style="outline:1px solid var(--hit)"' : ""}>${refs.map(tag).join(" ")}</td>`,
     comment: () => `<td>${hl(q.comment, hs("comment"))}</td>`, wl: () => `<td>${sync}</td>`,
@@ -1177,11 +1183,20 @@ $("tablewrap").addEventListener("scroll", () => {
   if (scrollPending) return; scrollPending = true;
   requestAnimationFrame(() => { scrollPending = false; renderWindow(); });
 });
+// data i czas jak w kolumnach logu (format z ustawień) — zapamiętane w łączności do zmiany formatu (wyszukiwanie w 50 tys.)
+let dtKey = "";   // format daty/czasu — liczony raz na render (patterns() przy 50 tys. łączności byłoby wolne)
+function dispDT(q) {
+  const k = dtKey || (dtKey = patterns().date + "|" + patterns().time + "|" + fullMode());
+  if (q._dk !== k) { const d = new Date(q.start_time); q._dk = k; q._dd = fullMode() ? fmtTime(d) : fmtDate(d); q._dt = fullMode() ? "" : fmtTime(d); }
+}
+const dispDate = q => (dispDT(q), q._dd), dispTime = q => (dispDT(q), q._dt);
 function render() {
+  dtKey = patterns().date + "|" + patterns().time + "|" + fullMode();
   const frag = $("call").value.trim().toUpperCase();
   const s = $("search").value.trim().toUpperCase();
-  const fk = [...fields].join();
-  const val = (q, f) => f === "call" ? q.callsign : f === "refs" ? refsText(q) : f === "loc" ? qsoLocText(q) : q[f];
+  const fk = [...fields].join() + (fields.has("date") || fields.has("time") ? "|" + dtKey : "");
+  const val = (q, f) => f === "call" ? q.callsign : f === "refs" ? refsText(q) : f === "loc" ? qsoLocText(q) : f === "emis" ? (q.submode ? `${q.mode}/${q.submode}` : q.mode)
+    : f === "date" ? dispDate(q) : f === "time" ? dispTime(q) : q[f];
   const fragOk = q => (q._cu ??= q.callsign.toUpperCase()).includes(frag);
   const searchOk = q => [...fields].some(f => String(val(q, f) ?? "").toUpperCase().includes(s));
   // Filtr przyrostowy: dopisanie litery może wynik tylko zawęzić — przeszukujemy poprzedni wynik, nie cały log

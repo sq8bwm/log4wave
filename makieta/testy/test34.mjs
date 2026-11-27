@@ -67,6 +67,17 @@ ok(await p.evaluate(() => mode === "CW" && !document.getElementById("selpop")) &
 await p.click("#mband"); await sleep(100);
 await p.evaluate(() => [...document.querySelectorAll("#selpop .opt")].find(o => o.textContent === "40m").click()); await sleep(100);
 ok(await p.evaluate(() => bandOf(freq) === "40m"), `pasmo z listy okna: ${await p.evaluate(() => bandOf(freq))}`);
+console.log("wyszukiwanie — nowe pola (Mój znak, data, czas, pasmo, emisja):");
+const srch = await p.evaluate(() => {
+  const q0 = log[0], n = (fs, s) => { fields = new Set(fs); $("search").value = s; render(); return filtered.length; };
+  const o = { st: n(["st"], q0.st), band: n(["band"], q0.band), emis: n(["emis"], q0.submode || q0.mode), date: n(["date"], dispDate(q0)),
+    stDef: n(FIELDS_DEFAULT, q0.st), marks: (n(["band"], q0.band), document.querySelectorAll("#rows mark").length) };
+  fields = new Set(FIELDS_DEFAULT); $("search").value = ""; render(); showFieldMenu();
+  return { ...o, label: $("fieldbtn").textContent, menu: [...$("fieldmenu").querySelectorAll("input[data-f]")].map(i => i.dataset.f).join() };
+});
+ok(srch.st > 0 && srch.band > 0 && srch.emis > 0 && srch.date > 0 && srch.marks > 0, `trafienia: ${JSON.stringify(srch)}`);
+ok(srch.stDef === 0, "domyślne pola — bez „Mój znak” (inaczej np. „SQ8” pasowałoby do prawie całego logu)");
+ok(srch.label === "Pola ▾" && /st,date,time,band,emis/.test(srch.menu), `menu: ${srch.menu}, przycisk przy domyślnych: ${srch.label}`);
 ok(errors.length === 0, `błędy strony: ${errors.join(" | ") || "brak"}`);
 
 await b.close();

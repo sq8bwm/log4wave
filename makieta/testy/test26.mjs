@@ -123,7 +123,7 @@ await p.click("#call"); await p.keyboard.down("Control"); await p.keyboard.press
 ok(/^Also logging to: /.test(await p.$eval("#extrabtn", e => e.title)), "podpowiedź przycisku dodatkowych znaków");
 await scan("dodatkowy znak włączony");
 await p.keyboard.down("Control"); await p.keyboard.press("1"); await p.keyboard.up("Control");
-await p.click("#fieldbtn"); await p.click('#fieldmenu input[data-f="__all"]'); await scan("menu pól wyszukiwania (żadne)");
+await p.click("#fieldbtn"); /* domyślnie nie wszystkie (27.11): pierwsze kliknięcie — wszystkie, drugie — żadne */ await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="__all"]'); await scan("menu pól wyszukiwania (żadne)");
 await p.click('#fieldmenu input[data-f="__all"]'); await p.click("#call");
 await p.click("#catdot"); await scan("CAT rozłączony (ostrzeżenie, tryb ręczny)");
 ok(await p.$eval("#catmode", e => e.textContent) === "Manual", "przycisk trybu: „Manual”");
