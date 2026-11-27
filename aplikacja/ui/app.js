@@ -3173,22 +3173,51 @@ function renderSpots() {
   if (mapLayers.spots && $("map").classList.contains("osm")) { setTimeout(osmMap, 0); clearTimeout(renderSpots.ask); renderSpots.ask = setTimeout(askSpotGrids, 500); }
   const el = $("spots"); if (!el) return;
   if (!placeSpots()) return;   // lista niepokazywana (wyłączony cluster albo „nie pokazuj”) — nic do rysowania
-  const vis = visibleSpots(), fk = freq * 1000;
+  const all = visibleSpots(), fk = freq * 1000, sq = spotQuery(), vis = sq.pos.length || sq.neg.length ? all.filter(s => spotMatch(s, sq)) : all;
   const head = `<div class="head"><span class="${dxc.connected ? "ok" : dxc.error ? "bad" : ""}">●</span><span>${esc(dxc.connected ? dxc.server
     : dxc.error ? t("dxc.lost", { err: dxc.error }) : t("dxc.connecting", { server: `${dxcCfg.host}:${dxcCfg.port}` }))}</span>
-    <span style="margin-left:auto">${esc(t("dxc.count", { n: vis.length }))}</span>${dxc.connected && log.length ? `<button id="spotlast" title="${esc(t("dxc.spot.last.title", { call: log[0].callsign }))}">${esc(t("dxc.spot.last"))}</button>` : ""}</div>`;
+    <span style="margin-left:auto">${esc(t("dxc.count", { n: vis.length }))}${vis.length !== all.length ? esc(" / " + all.length) : ""}</span>${dxc.connected && log.length ? `<button id="spotlast" title="${esc(t("dxc.spot.last.title", { call: log[0].callsign }))}">${esc(t("dxc.spot.last"))}</button>` : ""}</div>`;
   const rows = vis.slice(0, 200).map(s => {
     const wb = workedBands(s.call), st = !wb ? "new" : wb.has(s.band) ? "worked" : "band";
     const dx = spotDxcc(s);
     const tip = t(DXC_ST_KEY[st]) + (dx ? ` · ${dx.e[1]}: ${t(DXCC_ST_KEY[dx.st], { band: s.band })}` : "") + (s.grid ? ` · ${s.grid}` : "") + ` · ${t("dxc.by", { by: s.spotter })}`;
     return `<tr class="sp-${st}${PROFILES.includes(s.call) ? " mine" : ""}" data-spot="${esc(s.call)}|${s.freq_khz}" title="${esc(tip)}">` +
       `<td>${esc(new Date(s.at).toISOString().slice(11, 16))}</td><td style="text-align:right">${esc(s.freq_khz.toFixed(1))}</td>` +
-      `<td class="c">${esc(s.call)}</td>` + (dx ? `<td class="dx dx-${dx.st}" title="${esc(dx.e[1] + " — " + t(DXCC_ST_KEY[dx.st], { band: s.band }))}">${esc(dx.e[0])}</td>` : `<td class="dx"></td>`) +
-      `<td class="cm">${esc(s.comment)}</td></tr>`;
+      `<td class="c">${hlAny(s.call, sq.pos)}</td>` + (dx ? `<td class="dx dx-${dx.st}" title="${esc(dx.e[1] + " — " + t(DXCC_ST_KEY[dx.st], { band: s.band }))}">${hlAny(dx.e[0], sq.pos)}</td>` : `<td class="dx"></td>`) +
+      `<td class="cm">${hlAny(s.comment, sq.pos)}</td></tr>`;
   }).join("");
-  el.innerHTML = head + `<div class="list">${rows ? `<table>${rows}</table>` : `<div class="note">${esc(t(dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;
+  // pole wyszukiwania przenoszone między przerysowaniami (lista co nowy spot) — z fokusem i kursorem, żeby pisanie nie przerywało
+  const inp = spotSearchInput(), had = document.activeElement === inp, [a, b] = [inp.selectionStart, inp.selectionEnd];
+  el.innerHTML = head + `<div class="sq"></div><div class="list">${rows ? `<table>${rows}</table>`
+    : `<div class="note">${esc(t(sq.pos.length || sq.neg.length ? "dxc.search.none" : dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;
+  el.querySelector(".sq").appendChild(inp);
+  if (had) { inp.focus(); try { inp.setSelectionRange(a, b); } catch (e) { /* bez zaznaczenia */ } }
   markNearSpots();
 }
+// wyszukiwanie w spotach (27.11, Marek): jedno pole — znak, komentarz, kraj (nazwa i prefiks), spotujący, częstotliwość;
+// kilka słów = wszystkie muszą pasować, „-słowo” wyklucza; filtry z ustawień (pasma, emisje, potrzebne kraje) działają dalej
+function spotSearchInput() {
+  let inp = spotSearchInput.el;
+  if (!inp) {
+    inp = spotSearchInput.el = document.createElement("input");
+    inp.id = "spotq"; inp.spellcheck = false; inp.autocomplete = "off";
+    inp.addEventListener("input", () => renderSpots());
+    inp.addEventListener("keydown", e => { if (e.key === "Escape" && inp.value) { e.preventDefault(); e.stopPropagation(); inp.value = ""; renderSpots(); } });
+  }
+  inp.placeholder = t("dxc.search"); inp.title = t("dxc.search.title");
+  return inp;
+}
+function spotQuery() {
+  const words = (spotSearchInput.el?.value || "").trim().toUpperCase().split(/\s+/).filter(Boolean);
+  return { pos: words.filter(w => !(w.startsWith("-") && w.length > 1)), neg: words.filter(w => w.startsWith("-") && w.length > 1).map(w => w.slice(1)) };
+}
+function spotMatch(s, q) {
+  const dx = spotDxcc(s);
+  const hay = [s.call, s.comment, dx ? dx.e[0] + " " + dx.e[1] : "", s.spotter, s.freq_khz.toFixed(1)].join(" ").toUpperCase();
+  return q.pos.every(w => hay.includes(w)) && !q.neg.some(w => hay.includes(w));
+}
+// podświetlenie pierwszego pasującego słowa (hl — jedno słowo)
+const hlAny = (text, words) => hl(text, words.find(w => String(text ?? "").toUpperCase().includes(w)) || "");
 // stacja, na której stoi radio (26.11, Marek: znacznik „z opóźnieniem … czasem pokazuje kilka”): dotąd liczony tylko przy
 // rysowaniu listy (nowy spot, co 30 s) i ±1 kHz — kilka stacji naraz (FT8). Teraz przy każdej zmianie częstotliwości, ta sama
 // reguła co podpowiedź znaku (dxcSuggest: CW ±0,3 kHz, fonia ±1,5 kHz, bez cyfrowych) — wiersze tylko tej jednej stacji.

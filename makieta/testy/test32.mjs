@@ -632,6 +632,27 @@ console.log("DX Cluster:");
   await p.click('#spots tr[data-spot="TE5TPOTA|7158"]'); await sleep(150);
   ok(await p.$eval("#ref", e => e.value === "SP-0123"), "referencja wpisana ręcznie zostaje przy kliknięciu w spot");
   await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  // wyszukiwanie w spotach (27.11): znak, komentarz, kraj, częstotliwość; kilka słów = i; „-słowo” wyklucza; Esc czyści
+  const spotCalls = () => p.evaluate(() => [...document.querySelectorAll("#spots tr[data-spot]")].map(r => r.dataset.spot.split("|")[0]));
+  const allSpots = await spotCalls();
+  await p.click("#spotq"); await p.type("#spotq", "pota"); await sleep(100);
+  let sc = await spotCalls();
+  ok(sc.length === 1 && sc[0] === "TE5TPOTA" && await p.evaluate(() => /\/ \d+/.test($("spots").querySelector(".head").textContent) && !!document.querySelector("#spots .cm mark")),
+     `„pota” → ${JSON.stringify(sc)}, licznik „n / wszystkie”, trafienie podświetlone`);
+  await p.evaluate(() => window.FAKE.emitEv("dxc", { type: "spot", freq_khz: 14244.0, call: "TE5TNEXT", spotter: "SP9XYZ", comment: "POTA US-1234", time: new Date().toISOString().slice(11, 16).replace(":", ""), date: null, grid: null, live: true }));
+  await sleep(400);
+  await p.type("#spotq", " us"); await sleep(100);
+  sc = await spotCalls();
+  ok(await p.evaluate(() => document.activeElement.id === "spotq" && $("spotq").value === "pota us") && sc.join() === "TE5TNEXT",
+     `nowy spot w trakcie pisania — pole zostaje z fokusem, „pota us” → ${JSON.stringify(sc)}`);
+  await p.$eval("#spotq", e => { e.value = "pota -us"; e.dispatchEvent(new Event("input", { bubbles: true })); }); await sleep(100);
+  ok((await spotCalls()).join() === "TE5TPOTA", "„pota -us” — wykluczenie");
+  await p.$eval("#spotq", e => { e.value = "7158"; e.dispatchEvent(new Event("input", { bubbles: true })); }); await sleep(100);
+  ok((await spotCalls()).join() === "TE5TPOTA", "częstotliwość „7158”");
+  await p.$eval("#spotq", e => { e.value = "zzzz"; e.dispatchEvent(new Event("input", { bubbles: true })); }); await sleep(100);
+  ok(/Żaden spot nie pasuje/.test(await p.$eval("#spots", e => e.innerText)), "nic nie pasuje — opis zamiast pustej listy");
+  await p.focus("#spotq"); await p.keyboard.press("Escape"); await sleep(100);
+  ok(await p.$eval("#spotq", e => e.value === "") && (await spotCalls()).length === allSpots.length + 1, "Esc czyści — wszystkie spoty z powrotem");
   await p.click('#spots tr[data-spot="TE5TFT|14074"]'); await sleep(100);
   ok((await calls(p, "cat_set_mode")).at(-1).mode === "PKTUSB" && await p.evaluate(() => mode === "FT8"), "spot FT8 → radio PKTUSB, emisja FT8");
   await p.evaluate(() => { $("call").value = ""; $("call").dispatchEvent(new Event("input", { bubbles: true })); setFreqHz(7012100); });
