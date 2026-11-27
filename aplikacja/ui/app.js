@@ -911,7 +911,8 @@ document.addEventListener("mousedown", e => {   // klik obok zamyka; klik w to s
 }, true);
 window.addEventListener("resize", closeSelPop);
 document.addEventListener("scroll", e => { if (!e.target.closest?.("#selpop")) closeSelPop(); }, true);
-for (const id of ["operator", "profile", "location"]) {
+// także pasmo i emisja w trybie ręcznym paska radia (27.11, Marek: „miło będzie mieć wszystkie takie same”)
+for (const id of ["operator", "profile", "location", "mband", "mmode"]) {
   $(id).addEventListener("mousedown", e => {
     if (e.button !== 0 || e.currentTarget.disabled) return;
     e.preventDefault(); e.stopPropagation();

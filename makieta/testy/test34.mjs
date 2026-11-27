@@ -56,6 +56,17 @@ ok(await rst() === "5/5", `FM na UKF zmienione na 5 — formularz od razu: ${awa
 ok(await p.evaluate(() => localStorage.getItem("makieta-raporty")) === '{"fm":["59","5"]}', "zapamiętane tylko zmienione");
 await p.click("#rstreset"); await sleep(100);
 ok(await rst() === "59/59" && await p.evaluate(() => localStorage.getItem("makieta-raporty")) === "{}", `„Przywróć domyślne”: ${await rst()}`);
+console.log("tryb ręczny — listy pasma i emisji okna:");
+await p.evaluate(() => { closeSettings(); manual = true; mode = "USB"; setFreqHz(14200000); showRadio(); }); await sleep(100);
+await p.click("#mmode"); await sleep(100);
+const pop = await p.evaluate(() => { const m = document.getElementById("selpop"); return m && { n: m.querySelectorAll(".opt").length, all: $("mmode").options.length,
+  scroll: m.scrollHeight > m.clientHeight + 1, bg: getComputedStyle(m).backgroundColor }; });
+ok(pop && pop.n === pop.all && !pop.scroll, `emisja: lista okna ${pop && pop.n} pozycji, przewijanie ${pop && pop.scroll}, tło ${pop && pop.bg}`);
+await p.evaluate(() => [...document.querySelectorAll("#selpop .opt")].find(o => o.textContent === "CW").click()); await sleep(100);
+ok(await p.evaluate(() => mode === "CW" && !document.getElementById("selpop")) && await rst() === "599/599", `wybór CW z listy — emisja CW, raport ${await rst()}`);
+await p.click("#mband"); await sleep(100);
+await p.evaluate(() => [...document.querySelectorAll("#selpop .opt")].find(o => o.textContent === "40m").click()); await sleep(100);
+ok(await p.evaluate(() => bandOf(freq) === "40m"), `pasmo z listy okna: ${await p.evaluate(() => bandOf(freq))}`);
 ok(errors.length === 0, `błędy strony: ${errors.join(" | ") || "brak"}`);
 
 await b.close();
