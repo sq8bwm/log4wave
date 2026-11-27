@@ -14,6 +14,70 @@ LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "aplikacja/src-tauri/tar
 # prawdziwy katalog danych przy zmianie nazwy na Log4Wave)
 os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-dane.")
 PORT, CI_V_MS = 24532, 250
+# odpowiedź wfweb 0.9.6 (IC-7300, malinka) na \\dump_state — zapisana 27.11; bez zakończenia („done” jest dopiero w Hamlibie 4)
+DUMP_STATE = """1
+3073
+0
+30000.000000 74800000.000000 0x620617fff -1 -1 0x10000003 0x0
+0 0 0 0 0 0 0
+70000000.000000 70500000.000000 0x620617fff 2000 100000 0x16000000 0x0
+50000000.000000 54000000.000000 0x620617fff 2000 100000 0x16000000 0x0
+28000000.000000 29700000.000000 0x620617fff 2000 100000 0x16000000 0x0
+24890000.000000 24990000.000000 0x620617fff 2000 100000 0x16000000 0x0
+21000000.000000 21450000.000000 0x620617fff 2000 100000 0x16000000 0x0
+18068000.000000 18168000.000000 0x620617fff 2000 100000 0x16000000 0x0
+14000000.000000 14350000.000000 0x620617fff 2000 100000 0x16000000 0x0
+10100000.000000 10150000.000000 0x620617fff 2000 100000 0x16000000 0x0
+7000000.000000 7300000.000000 0x620617fff 2000 100000 0x16000000 0x0
+7000000.000000 7200000.000000 0x620617fff 2000 100000 0x16000000 0x0
+7000000.000000 7200000.000000 0x620617fff 2000 100000 0x16000000 0x0
+5250000.000000 5450000.000000 0x620617fff 2000 100000 0x16000000 0x0
+3500000.000000 4000000.000000 0x620617fff 2000 100000 0x16000000 0x0
+3500000.000000 3900000.000000 0x620617fff 2000 100000 0x16000000 0x0
+3500000.000000 3800000.000000 0x620617fff 2000 100000 0x16000000 0x0
+1800000.000000 2000000.000000 0x620617fff 2000 100000 0x16000000 0x0
+472000.000000 479000.000000 0x620617fff 2000 100000 0x16000000 0x0
+135000.000000 138000.000000 0x620617fff 2000 100000 0x16000000 0x0
+30000.000000 74800000.000000 0x620617fff 2000 100000 0x16000000 0x0
+0 0 0 0 0 0 0
+0x620617fff 100
+0x620617fff 1000
+0x620617fff 5000
+0x620617fff 9000
+0x620617fff 10000
+0x620617fff 12500
+0x620617fff 20000
+0x620617fff 25000
+0 0
+0x6c0c 3000
+0x6c0c 2400
+0x6c0c 1800
+0x20410201 9000
+0x20410201 6000
+0x20410201 3000
+0x82 1200
+0x82 500
+0x82 200
+0x600201060 15000
+0x600201060 10000
+0x600201060 7000
+0x110 2400
+0x110 500
+0x110 250
+0 0
+9900
+9900
+10000
+0
+ 10 20
+ 20
+0x00000001241033fe
+0x00000001241033fe
+0x0000000bfa677f7f
+0x0000000bfa677f7f
+0x0000000000000010
+0x0000000000000010
+"""
 st = {"freq": 7000000, "asked": 7000000, "echo": False, "queue": [], "maxq": 0, "sets": 0, "lock": threading.Lock(), "stop": False}
 
 
@@ -50,6 +114,8 @@ def client(c):
                 out = f"{int(cmd.split()[1]) / 100000}\n"
             elif cmd.startswith("L RFPOWER "):
                 st["pwr"] = float(cmd.split()[2]); st.setdefault("pwr_sets", []).append(cmd); out = "RPRT 0\n"
+            elif cmd == "\\dump_state":   # zakresy nadawania → lista pasm w oknie (27.11)
+                out = DUMP_STATE if st.get("dump_state", True) else "RPRT -11\n"
             elif cmd == "\\dump_caps":
                 out = "Mfg Name: Atrapa\nModel Name: Wolne CI-V\nRPRT 0\n"
             elif cmd.startswith("M "):
@@ -172,6 +238,23 @@ ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
 pw = [(e.get("on"), e.get("pending")) for e in ev if e.get("type") == "power"]
 ok(st["powerstat"] == ["\\set_powerstat 1"] and pw and pw[0] == (False, None) and (True, None) in pw,
    f"zasilanie: wyłączone widać, potem \\set_powerstat 1 → włączone ({st['powerstat']}, zdarzenia {pw})")
+# pasma z radia (27.11): \dump_state jak wfweb — 18 zakresów nadawania (40 m i 80 m po kilka wariantów regionalnych; ogólny
+# 0,03–74,8 MHz pominięty) w zdarzeniu „state”;
+# odczyty po nim się nie rozjeżdżają (częstotliwość i moc jak w atrapie); rigctld bez \dump_state — pusta lista, bez błędu
+st["freq"] = 7074000; st["asked"] = 7074000; st["pwr"] = 0.5
+r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], capture_output=True, text=True, timeout=60)
+ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
+sts = [e for e in ev if e.get("type") == "state"]
+tx = sts[-1].get("tx_ranges") if sts else None
+ok(tx and len(tx) == 18 and [70e6, 70.5e6] in tx and [135e3, 138e3] in tx and not any(b - a > 10e6 for a, b in tx),
+   f"zakresy nadawania z \\dump_state: {len(tx or [])} ({tx and tx[:3]} …)")
+ok(sts and all(e["freq_hz"] == 7074000 and e["mode"] == "CW" and round(e["power_w"]) == 50 for e in sts),
+   f"odczyty po \\dump_state bez rozjechania: {[(e['freq_hz'], e['mode'], e['power_w']) for e in sts][:3]}")
+st["dump_state"] = False
+r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], capture_output=True, text=True, timeout=60)
+ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
+sts = [e for e in ev if e.get("type") == "state"]
+ok(sts and sts[-1].get("tx_ranges") == [] and sts[-1]["freq_hz"] == 7074000, f"rigctld bez \\dump_state — pusta lista, odczyt działa ({sts and sts[-1].get('tx_ranges')})")
 st["stop"] = True
 print(f"NIEUDANE: {fails}" if fails else "wszystko OK")
 sys.exit(1 if fails else 0)

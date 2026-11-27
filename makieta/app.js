@@ -258,6 +258,7 @@ function onCat(p) {
   if (p.type === "state") {
     const back = manualForced || !catConnected;
     catConnected = true; catOff = false; catErr = ""; catRig = p.rig || "";
+    catTx = Array.isArray(p.tx_ranges) ? p.tx_ranges : [];   // zakresy nadawania radia (\dump_state) — lista pasm
     if (manualForced) { manual = false; manualForced = false; }   // połączenie wróciło — znów z radia
     if (!manual) {
       // świeżo strojone — nie cofać do starszego odczytu; po powrocie połączenia odczyt zawsze
@@ -450,9 +451,15 @@ $("rpwrw").addEventListener("click", async () => {
     if (x !== null) setPower(Math.round(Number(String(x).replace(",", ".")) * 10) / 10);
   });
 });
+// pasma z radia (27.11, Marek: „pasma też mogłoby brać z radia z CAT”): tylko te, na których radio nadaje (zakresy z rigctld),
+// spośród zaznaczonych w ⚙ → Pasma; radio bez zakresów — jak dotąd zaznaczone; nic wspólnego — wszystkie pasma radia
+let catTx = [];
+const rigHasBand = b => !catTx.length || catTx.some(([lo, hi]) => lo < b[1] * 1e6 && hi > b[0] * 1e6);
 $("rband").addEventListener("click", () => {
   if (!catLive()) return;
-  const list = BANDS.filter(b => usedBands.has(b[2]) && BAND_FREQ[b[2]]).map(b => [`${b[2]} · ${BAND_FREQ[b[2]].toFixed(3)} MHz`, b[2]]);
+  let bands = BANDS.filter(b => usedBands.has(b[2]) && BAND_FREQ[b[2]] && rigHasBand(b));
+  if (!bands.length) bands = BANDS.filter(b => BAND_FREQ[b[2]] && rigHasBand(b));
+  const list = bands.map(b => [`${b[2]} · ${BAND_FREQ[b[2]].toFixed(3)} MHz`, b[2]]);
   radioMenu($("rband"), list, bandOf(freq), b => { setFreqHz(Math.round(BAND_FREQ[b] * 1e6)); $("call").focus(); });
 });
 $("freq").addEventListener("wheel", e => {

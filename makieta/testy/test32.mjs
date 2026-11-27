@@ -437,6 +437,21 @@ console.log("CAT (rigctld):");
   await p.evaluate(() => window.FAKE.emitCat({ type: "state", connected: true, freq_hz: 7074000, mode: "USB", passband: 2400, power_w: 50, rig: "Hamlib Dummy" }));
   await sleep(100);
   ok((await calls(p, "cat_set_mode")).length === cm2, "przestrojenie w samym radiu (14 → 7 MHz) — logger wstęgi nie rusza");
+  // pasma z radia (27.11): zakresy nadawania jak IC-7300 przez wfweb (bez 2 m i 70 cm; ogólny 0,03–74,8 MHz pomija już cat.rs)
+  const bandMenu = async () => { await p.click("#rband"); await sleep(50);
+    const v = await p.evaluate(() => [...document.querySelectorAll("#radiomenu div")].map(d => d.dataset.v).filter(Boolean)); await p.keyboard.press("Escape"); await sleep(50); return v; };
+  const before = await bandMenu();
+  await p.evaluate(() => window.FAKE.emitCat({ type: "state", connected: true, freq_hz: 7074000, mode: "USB", passband: 2400, power_w: 50, rig: "Icom IC-7300",
+    tx_ranges: [[70e6, 70.5e6], [50e6, 54e6], [28e6, 29.7e6], [24.89e6, 24.99e6], [21e6, 21.45e6], [18.068e6, 18.168e6], [14e6, 14.35e6], [10.1e6, 10.15e6],
+                [7e6, 7.3e6], [5.25e6, 5.45e6], [3.5e6, 4e6], [1.8e6, 2e6], [472e3, 479e3], [135e3, 138e3]] }));
+  await sleep(50);
+  const rigBands = await bandMenu();
+  ok(before.includes("2m") && before.includes("70cm") && !rigBands.includes("2m") && !rigBands.includes("70cm") && rigBands.includes("6m") && rigBands.includes("160m")
+     && !rigBands.includes("630m"),
+     `pasma z radia: ${rigBands.join(" ")} (przed: ${before.join(" ")}; 630 m i 2200 m radio ma, ale nie są zaznaczone w ⚙ → Pasma)`);
+  await p.evaluate(() => window.FAKE.emitCat({ type: "state", connected: true, freq_hz: 7074000, mode: "USB", passband: 2400, power_w: 50, rig: "Hamlib Dummy" }));
+  await sleep(50);
+  ok(JSON.stringify(await bandMenu()) === JSON.stringify(before), "radio bez zakresów — lista jak dotąd (zaznaczone pasma)");
   await p.click("#rmode"); await sleep(50); await p.keyboard.press("Escape"); await sleep(50);
   ok(await p.evaluate(() => !$("radiomenu")), "Esc zamyka listę");
   // moc z paska radia

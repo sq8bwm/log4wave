@@ -191,6 +191,53 @@ impl Conn {
         }
         format!("{mfg} {model}").trim().to_string()
     }
+
+    /// Zakresy nadawania radia z `\dump_state` (27.11, Marek: „pasma też mogłoby brać z radia”): po wersji protokołu, modelu
+    /// i regionie — zakresy odbioru do „0 0 0 0 0 0 0”, potem zakresy nadawania do takiego samego wiersza. Zakresy szersze niż
+    /// 10 MHz pominięte (wfweb dla IC-7300 podaje obok pasm ogólny 0,03–74,8 MHz). wfweb nie kończy odpowiedzi („done” jest
+    /// dopiero w Hamlibie 4) — czytanie do krótkiej przerwy, potem reszta do kosza.
+    fn tx_ranges(&mut self) -> Vec<(f64, f64)> {
+        self.drain();
+        if self.wr.write_all(b"\\dump_state\n").is_err() {
+            return Vec::new();
+        }
+        let (mut out, mut zeros, mut n) = (Vec::new(), 0, 0);
+        let _ = self.wr.set_read_timeout(Some(Duration::from_millis(400)));
+        while let Ok(l) = self.line() {
+            n += 1;
+            if l.starts_with("RPRT") || l.trim() == "done" || n > 500 {
+                break;
+            }
+            if n <= 3 {
+                continue;
+            }
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() >= 7 && f.iter().all(|x| *x == "0") {
+                zeros += 1;
+                if zeros == 2 {
+                    break;
+                }
+                continue;
+            }
+            if zeros == 1 && f.len() >= 7 {
+                if let (Ok(a), Ok(b)) = (f[0].parse::<f64>(), f[1].parse::<f64>()) {
+                    if b > a && b - a <= 10e6 {
+                        out.push((a, b));
+                    }
+                }
+            }
+        }
+        // reszta odpowiedzi (kroki strojenia, filtry, …) — do krótkiej przerwy, żeby nie trafiła do następnego pytania
+        while let Ok(l) = self.line() {
+            n += 1;
+            if l.starts_with("RPRT") || l.trim() == "done" || n > 500 {
+                break;
+            }
+        }
+        let _ = self.wr.set_read_timeout(Some(Duration::from_secs(2)));
+        self.drain();
+        out
+    }
 }
 
 #[derive(PartialEq, Clone)]
@@ -233,6 +280,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
         let mut cfg: Option<CatCfg> = None;
         let mut conn: Option<Conn> = None;
         let mut rig = String::new();
+        let mut tx_ranges: Vec<(f64, f64)> = Vec::new();
         let mut last: Option<State> = None;
         let mut last_err = String::new();
         let mut next_try = Instant::now();
@@ -334,7 +382,8 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 match Conn::open(&c) {
                     Ok(mut k) => {
                         rig = k.rig_name();
-                        eprintln!("CAT: połączono z {}:{} ({rig})", c.host, c.port);
+                        tx_ranges = k.tx_ranges();
+                        eprintln!("CAT: połączono z {}:{} ({rig}; zakresy nadawania: {})", c.host, c.port, tx_ranges.len());
                         clock_due = c.set_clock.then(Instant::now);
                         last_err.clear();
                         conn = Some(k);
@@ -526,7 +575,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 }
                 if last.as_ref() != Some(&s) || last_emit.elapsed() > Duration::from_secs(5) {
                     emit(json!({"type": "state", "connected": true, "freq_hz": s.freq_hz, "mode": s.mode, "passband": s.passband,
-                                "power_w": s.power_w, "rig": rig}));
+                                "power_w": s.power_w, "rig": rig, "tx_ranges": tx_ranges}));
                     last = Some(s);
                     last_emit = Instant::now();
                 }
