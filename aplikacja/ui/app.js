@@ -3194,7 +3194,23 @@ function useSpot(s) {   // lista spotów i mapa: radio na częstotliwość i emi
   if (APP && catConnected && !manual) { rigModeRaw = m.rig; api("cat_set_mode", { mode: m.rig }).catch(() => {}); }
   setFreqHz(Math.round(s.freq_khz * 1000), true);   // emisja ze spotu — bez automatycznej wstęgi
   $("call").value = s.call; $("call").dispatchEvent(new Event("input", { bubbles: true }));
+  // referencje z komentarza spota (27.11, Marek): „POTA PL-0660 WWFF SPFF-2449” → pole „Referencje”; pole wpisane ręcznie
+  // zostaje, a referencje poprzedniego spota (bez zmian od wstawienia) — zastępowane, także pustymi
+  const refs = spotRefs(s.comment);
+  if ($("ref").value.trim() === "" || $("ref").value === spotRefText) {
+    $("ref").value = spotRefText = refs.join(" "); $("ref").dispatchEvent(new Event("input", { bubbles: true }));
+  }
   $("call").focus();
+}
+let spotRefText = "";
+// referencje w komentarzu spota — reguły jak w polu „Referencje” (REF_RULES: WWFF, SOTA, IOTA, POTA), bez powtórzeń
+function spotRefs(comment) {
+  const out = [];
+  for (const raw of String(comment || "").toUpperCase().split(/[\s,;()]+/)) {
+    const tok = raw.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, "");
+    if (tok && REF_RULES.some(([, rx]) => rx.test(tok)) && !out.includes(tok)) out.push(tok);
+  }
+  return out;
 }
 // podpowiedź: radio na częstotliwości spotu (CW ±0,3 kHz, fonia ±1,5 kHz; cyfrowe — nie, tam pracuje wiele stacji naraz)
 function dxcSuggest() {
