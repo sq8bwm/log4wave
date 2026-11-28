@@ -383,13 +383,28 @@ console.log("wysyłka łączności przez UDP:");
   ok(/Zły adres/.test(await p.$eval("#udpoutmsg", e => e.textContent)), "zły adres — komunikat, nic nie zapisane");
   await p.$eval('#udpout [data-udp="1"] [data-uk="addr"]', e => { e.value = "127.0.0.1:2237"; e.dispatchEvent(new Event("change", { bubbles: true })); });
   await p.select('#udpout [data-udp="1"] [data-uk="format"]', "wsjtx");
-  await p.$eval('#udpout [data-udp="1"] [data-uk="profiles"]', e => { e.value = "sq8bwm, sn0lpu"; e.dispatchEvent(new Event("change", { bubbles: true })); });
+  // znaki stacji (28.11): pola wyboru przy każdym znaku, na start wszystkie zaznaczone; żaden — komunikat, nic nie zapisane
+  ok(await p.evaluate(() => [...document.querySelectorAll('#udpout [data-udp="1"] [data-ukp]')].map(b => b.dataset.ukp + (b.checked ? "+" : "-")).join()) === "SQ8BWM+,SQ8BWA+",
+     "znaki stacji celu: pola wyboru, wszystkie zaznaczone");
+  await p.click('#udpout [data-udp="1"] [data-ukp="SQ8BWM"]'); await p.click('#udpout [data-udp="1"] [data-ukp="SQ8BWA"]');
+  await p.click("#udpoutapply"); await sleep(100);
+  ok(/zaznacz co najmniej jeden znak/.test(await p.$eval("#udpoutmsg", e => e.textContent)), "żaden znak — komunikat, nic nie zapisane");
+  await p.click('#udpout [data-udp="1"] [data-ukp="SQ8BWM"]');
   await p.click('#udpout [data-udp="1"] [data-uk="enabled"]'); await p.click('#udpout [data-udp="1"] [data-uk="ascii"]'); await p.click('#udpout [data-udp="1"] [data-uk="from_udp"]');
   await p.click("#udpoutapply"); await sleep(100);
   const c1 = (await calls(p, "udp_out_config")).at(-1).targets;
   ok(c1.length === 2 && c1[0].enabled && c1[0].port === 22060 && c1[1].name === "GridTracker" && c1[1].format === "wsjtx" && c1[1].port === 2237
-     && JSON.stringify(c1[1].profiles) === '["SQ8BWM","SN0LPU"]' && c1[1].ascii && c1[1].enabled && c1[1].from_udp && !c1[0].from_udp, `Zastosuj → udp_out_config ${JSON.stringify(c1)}`);
+     && JSON.stringify(c1[1].profiles) === '["SQ8BWM"]' && JSON.stringify(c1[0].profiles) === "[]" && c1[1].ascii && c1[1].enabled && c1[1].from_udp && !c1[0].from_udp, `Zastosuj → udp_out_config ${JSON.stringify(c1)}`);
   ok(JSON.parse(await p.evaluate(() => localStorage.getItem("makieta-udp-out"))).length === 2, "cele zapamiętane");
+  // przełącznik „UDP” w górnym pasku (28.11): widoczny przy włączonym celu, wstrzymuje wysyłkę nowych łączności
+  ok(await p.$eval("#udptog", e => !e.hidden && !e.classList.contains("off")), "przy włączonym celu — przycisk „UDP” w górnym pasku, włączony");
+  await p.keyboard.press("Escape"); await sleep(50);
+  await p.click("#udptog"); await sleep(80);
+  ok((await calls(p, "udp_out_auto")).at(-1)?.on === false && await p.$eval("#udptog", e => e.classList.contains("off"))
+     && await p.$eval("#udpstat", e => !e.hidden && /UDP wstrzymane/.test(e.textContent)), "klik → udp_out_auto(false), przycisk przekreślony, w pasku stanu „UDP wstrzymane”");
+  await p.click("#udptog"); await sleep(80);
+  ok((await calls(p, "udp_out_auto")).at(-1)?.on === true && await p.$eval("#udptog", e => !e.classList.contains("off")), "drugi klik — wysyłka wznowiona");
+  await p.click("#setbtn"); await p.click('#setnav button[data-sec="udp"]'); await sleep(100);
   await p.click('button[data-udpdel="1"]'); await sleep(100);
   ok((await calls(p, "udp_out_config")).at(-1).targets.length === 1, "✕ usuwa cel");
   await p.keyboard.press("Escape"); await sleep(50);
@@ -812,10 +827,14 @@ ok((await calls(p, "backup_now")).length === 1 && /Kopia zrobiona: log-reczna/.t
 await p.keyboard.press("Escape"); await sleep(50);
 
 console.log("zapis z odznaczonym „Wavelog”:");
-await p.click("#sync"); await p.click("#call"); await p.type("#call", "TE5TXY"); await p.keyboard.press("Enter"); await sleep(150);
+ok(await p.$eval("#wltog", e => !e.classList.contains("off") && !!e.querySelector("img")), "przycisk Wavelog z ikoną, włączony");
+await p.click("#wltog");
+ok(await p.$eval("#wltog", e => e.classList.contains("off") && /WYŁĄCZONA/.test(e.title)), "klik — wyłączony (szary), dymek „WYŁĄCZONA”");
+await p.click("#call"); await p.type("#call", "TE5TXY"); await p.keyboard.press("Enter"); await sleep(150);
 const aq = await calls(p, "add_qso");
 ok(aq.length === 1 && aq[0].q.callsign === "TE5TXY" && aq[0].q.wavelog === false, "add_qso z wavelog: false");
-await p.click("#sync");
+await p.click("#wltog");
+ok(await p.$eval("#wltog", e => !e.classList.contains("off")), "drugi klik — włączony");
 ok(errors.length === 0, "bez błędów JS" + (errors.length ? ": " + errors.join(" | ") : ""));
 await p.close();
 

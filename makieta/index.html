@@ -74,6 +74,12 @@
   select.noprof:disabled { border-color: var(--warn); color: var(--warn); opacity: 1; }   /* pusta baza: brak profilu */
   /* synchronizacja: przycisk z liczbą spraw do decyzji, raport i lista decyzji */
   #syncbtn { position: relative; padding: 2px 7px; margin-left: -4px; }
+  /* przełączniki wysyłki (28.11): włączony — kolor, wyłączony — szary i przygaszony */
+  .tog { padding: 1px 5px; line-height: 1; }
+  #wltog img { width: 18px; height: 18px; vertical-align: middle; display: block; }
+  #wltog.off img { filter: grayscale(1); opacity: .4; }
+  #udptog { font-size: 11px; font-weight: 700; padding: 3px 5px; color: var(--ok); border-color: var(--ok); }
+  #udptog.off { color: var(--dim); border-color: var(--line); text-decoration: line-through; }
   #syncbtn.run { color: var(--accent); border-color: var(--accent); }
   /* liczba spraw do decyzji — osobny przycisk (20.11: wewnątrz ⟳ łatwo było trafić w liczbę zamiast w synchronizację) */
   #syncbadge { color: var(--warn); border-color: var(--warn); font-weight: 700; padding: 2px 6px; margin-left: -4px; }
@@ -464,7 +470,10 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <button id="helpbtn" title="Pomoc i skróty klawiszowe (F1)" data-i18n-title="app.help.title">?</button>
     <button id="setbtn" title="Ustawienia" data-i18n-title="settings.title">⚙</button>
     <span class="popsel" id="skinsel"><button id="skinbtn" title="Skórka kolorystyczna" data-i18n-title="skin.title">🎨</button><div class="menu" id="skinmenu"></div></span>
-    <label id="settings" title="Synchronizacja w tle z Wavelogiem (opcja)" data-i18n-title="sync.title"><input type="checkbox" id="sync" checked> Wavelog</label>
+    <!-- wysyłka nowych łączności: Wavelog i UDP (28.11, Marek: przyciski zamiast pola wyboru, kolor = stan); #sync — stan dla reszty kodu -->
+    <input type="checkbox" id="sync" checked hidden>
+    <button id="wltog" class="tog" title="Wysyłka do Waveloga"><img src="img/wavelog.png" alt="Wavelog"></button>
+    <button id="udptog" class="tog" hidden title="Wysyłka przez UDP">UDP</button>
     <button id="syncbtn" title="Synchronizuj z Wavelogiem" data-i18n-title="sync.btn.title">⟳</button><button id="syncbadge" hidden></button>
   </div>
 </div>

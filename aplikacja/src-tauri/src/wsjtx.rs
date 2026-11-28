@@ -421,7 +421,9 @@ pub fn listen(emit_to: Emit, db_path: PathBuf, spec: String, generation: Arc<Ato
                     let grid = grid.map(|(p, l, n)| json!({"program": p, "location": l, "name": n}));
                     emit("wsjtx", json!({"type": "logged", "call": call, "st": st, "uuid": uuid, "duplicate": false, "error": null, "grid": grid, "id": id}));
                     // dalej przez UDP (RadioDyplom Bridge, HamConnect…) — jak łączność wpisana w oknie
-                    match crate::udp_out::send(&conn, &uuid, &crate::udp_out::targets(), true) {
+                    // wstrzymane przełącznikiem „UDP” w oknie — pusta lista celów, nic nie idzie
+                    let ts = if crate::udp_out::auto() { crate::udp_out::targets() } else { Vec::new() };
+                    match crate::udp_out::send(&conn, &uuid, &ts, true) {
                         Ok(sent) if !sent.is_empty() => emit("udp", json!({"uuid": uuid, "call": call, "sent": sent})),
                         Ok(_) => {}
                         Err(e) => emit("udp", json!({"uuid": uuid, "call": call, "error": e})),

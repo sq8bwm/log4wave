@@ -18,6 +18,16 @@ use serde::{Deserialize, Serialize};
 use std::net::{ToSocketAddrs, UdpSocket};
 use std::sync::Mutex;
 
+/// Wysyłka nowych łączności włączona (28.11, Marek: przełącznik „UDP” w górnym pasku okna) — wstrzymana: nowe łączności
+/// (z okna i z WSJT-X) nie idą do celów; ręczne „Wyślij przez UDP” działa zawsze. Po starcie programu — włączona.
+static AUTO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub fn set_auto(on: bool) {
+    AUTO.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+pub fn auto() -> bool {
+    AUTO.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Identyfikator nadawcy w komunikatach WSJT-X — nasłuch (wsjtx.rs) pomija własne datagramy (pętla przy celu = adres nasłuchu).
 pub const OUR_ID: &str = "Log4Wave";   // identyfikator programu w UDP (WSJT-X)
 

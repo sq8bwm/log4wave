@@ -89,7 +89,10 @@ fn js_log(msg: String) {
 async fn add_qso(app: tauri::AppHandle, state: tauri::State<'_, AppState>, q: db::QsoIn) -> Result<String, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let uuid = db::add_qso(&conn, &q)?;
-    // nowa łączność → cele UDP (RadioDyplom Bridge, HamConnect…); błąd wysyłki nie cofa zapisu
+    // nowa łączność → cele UDP (RadioDyplom Bridge, HamConnect…); błąd wysyłki nie cofa zapisu; wstrzymane przełącznikiem — nic
+    if !udp_out::auto() {
+        return Ok(uuid);
+    }
     match udp_out::send(&conn, &uuid, &udp_out::targets(), false) {
         Ok(sent) if !sent.is_empty() => {
             let _ = app.emit("udp", serde_json::json!({"uuid": uuid, "call": q.callsign, "sent": sent}));
@@ -100,6 +103,15 @@ async fn add_qso(app: tauri::AppHandle, state: tauri::State<'_, AppState>, q: db
         }
     }
     Ok(uuid)
+}
+
+/// Przełącznik „UDP” w górnym pasku — wstrzymanie i wznowienie wysyłki nowych łączności.
+#[tauri::command]
+fn udp_out_auto(on: bool) {
+    if udp_out::auto() != on {
+        eprintln!("UDP: wysyłka nowych łączności {}", if on { "wznowiona" } else { "wstrzymana" });
+    }
+    udp_out::set_auto(on);
 }
 
 /// Cele wysyłki UDP (z ustawień okna).
@@ -1141,6 +1153,7 @@ fn main() {
             add_location,
             startup_status,
             rename_account,
+            udp_out_auto,
             map_tile,
             cached_grids,
             knob_config,

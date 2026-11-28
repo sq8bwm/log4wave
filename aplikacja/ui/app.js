@@ -2896,15 +2896,33 @@ const UDP_OUT_DEFAULT = [{ name: "RadioDyplom Bridge", host: "127.0.0.1", port: 
 var udpOut = JSON.parse(localStorage.getItem("makieta-udp-out") || "null") || UDP_OUT_DEFAULT.map(x => ({ ...x }));
 const udpLast = { at: 0, text: "", bad: false };
 function applyUdpOut() {
+  setTimeout(showSendBtns, 0);
   localStorage.setItem("makieta-udp-out", JSON.stringify(udpOut));
   if (APP) api("udp_out_config", { targets: udpOut }).catch(() => {});
   showSelBar();
 }
 function udpStatus() {
   const el = $("udpstat"); if (!el) return;
+  // wstrzymana wysyłka — stale w pasku stanu (łatwo zapomnieć i zgubić łączności w akcji)
+  if (APP && !udpAuto && udpOut.some(x => x.enabled)) { el.hidden = false; el.textContent = t("udp.paused"); el.className = "bad"; el.title = t("udp.paused.title"); return; }
   el.hidden = !udpLast.text || Date.now() - udpLast.at > 120000;
   el.textContent = udpLast.text; el.className = udpLast.bad ? "bad" : ""; el.title = t("udp.status.title");
 }
+// przełączniki wysyłki w górnym pasku (28.11, Marek): Wavelog — dla nowych łączności (jak dotąd pole wyboru #sync, po starcie
+// włączony); UDP — wstrzymanie wysyłki nowych łączności do celów UDP (okno i WSJT-X), widoczny tylko przy włączonym celu
+let udpAuto = true;
+function showSendBtns() {
+  const wl = $("sync").checked;
+  $("wltog").classList.toggle("off", !wl); $("wltog").title = t(wl ? "send.wl.on" : "send.wl.off");
+  const targets = udpOut.filter(x => x.enabled);
+  $("udptog").hidden = !APP || !targets.length;
+  $("udptog").classList.toggle("off", !udpAuto);
+  $("udptog").title = t(udpAuto ? "send.udp.on" : "send.udp.off", { to: targets.map(x => x.name).join(", ") });
+  udpStatus();
+}
+$("wltog").addEventListener("click", () => { $("sync").checked = !$("sync").checked; showSendBtns(); $("call").focus(); });
+$("udptog").addEventListener("click", () => { udpAuto = !udpAuto; if (APP) api("udp_out_auto", { on: udpAuto }).catch(() => {}); showSendBtns(); $("call").focus(); });
+setTimeout(showSendBtns, 0);
 function onUdp(p) {
   const bad = p.error || (p.sent || []).filter(s => !s.ok);
   const ok = (p.sent || []).filter(s => s.ok).map(s => s.target);
@@ -2938,7 +2956,8 @@ function udpOutHtml() {
       <input type="text" data-uk="addr" value="${esc(x.host + ":" + x.port)}" spellcheck="false" style="font-family:var(--font-mono)" title="${esc(t("settings.udp.addr"))}">
       <select data-uk="format" title="${esc(t("settings.udp.format"))}"><option value="adif"${x.format === "adif" ? " selected" : ""}>ADIF</option><option value="wsjtx"${x.format === "wsjtx" ? " selected" : ""}>WSJT-X</option></select>
       <button data-udpdel="${i}" style="border-color:var(--bad);color:var(--bad)" title="${esc(t("settings.udp.del"))}">✕</button></div>
-    <div class="r2">${esc(t("settings.udp.prof"))}: <input type="text" data-uk="profiles" value="${esc((x.profiles || []).join(", "))}" placeholder="${esc(t("settings.udp.allprof"))}" spellcheck="false">
+    <div class="r2">${esc(t("settings.udp.prof"))}: ${[...new Set([...PROFILES, ...(x.profiles || [])])].map(p =>
+      `<label><input type="checkbox" data-ukp="${esc(p)}"${!(x.profiles || []).length || x.profiles.includes(p) ? " checked" : ""}> ${esc(p)}</label>`).join("")}
       <label><input type="checkbox" data-uk="ascii"${x.ascii ? " checked" : ""}> ${esc(t("settings.udp.ascii"))}</label>
       <label title="${esc(t("settings.udp.fromudp.title"))}"><input type="checkbox" data-uk="from_udp"${x.from_udp ? " checked" : ""}> ${esc(t("settings.udp.fromudp"))}</label></div></div>`;
   return `<fieldset${APP ? "" : " disabled"}><legend>${esc(t("settings.udp.out"))}</legend>
@@ -2951,17 +2970,23 @@ function udpDupMsg(list) {
   const ports = list.filter(x => x.enabled).map(x => x.host + ":" + x.port), dup = [...new Set(ports.filter((p, i) => ports.indexOf(p) !== i))];
   return dup.length ? t("settings.udp.dup", { addr: dup.join(", ") }) : "";
 }
+// znaki stacji celu (28.11 — pola wyboru zamiast pola tekstowego): wszystkie zaznaczone — [] („wszystkie”, także nowe znaki)
+function udpProfiles(tr) {
+  const boxes = [...tr.querySelectorAll("[data-ukp]")], on = boxes.filter(b => b.checked).map(b => b.dataset.ukp);
+  return on.length === boxes.length ? [] : on;
+}
 function readUdpOut() {
-  const out = [], errs = [];
+  const out = [], errs = [], noprof = [];
   for (const tr of document.querySelectorAll("#udpout [data-udp]")) {
     const g = k => tr.querySelector(`[data-uk="${k}"]`);
     const m = g("addr").value.trim().match(/^(.+):(\d{1,5})$/);
     const port = m ? Number(m[2]) : 0;
     if (!m || port < 1 || port > 65535) { errs.push(g("addr").value || "—"); continue; }
+    if (tr.querySelectorAll("[data-ukp]").length && !tr.querySelector("[data-ukp]:checked")) { noprof.push(g("name").value.trim() || m[0]); continue; }
     out.push({ name: g("name").value.trim() || m[0], host: m[1].trim(), port, format: g("format").value, enabled: g("enabled").checked,
-      profiles: g("profiles").value.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean), ascii: g("ascii").checked, from_udp: g("from_udp").checked });
+      profiles: udpProfiles(tr), ascii: g("ascii").checked, from_udp: g("from_udp").checked });
   }
-  return { out, errs };
+  return { out, errs, noprof };
 }
 
 // ---------- DX Cluster (krok 7, dxcluster.rs) ----------
@@ -3479,6 +3504,7 @@ $("setmenu").addEventListener("click", async e => {
   if (b.id === "udpoutapply") {
     const r = readUdpOut();
     if (r.errs.length) { $("udpoutmsg").textContent = t("settings.udp.bad", { addr: r.errs.join(", ") }); return; }
+    if (r.noprof.length) { $("udpoutmsg").textContent = t("settings.udp.noprof", { name: r.noprof.join(", ") }); return; }
     udpOut = r.out; applyUdpOut(); showSettings();
   }
   if (b.id === "udpapply") {
@@ -3560,6 +3586,7 @@ if (APP) {
 // ---------- język interfejsu ----------
 // po zmianie języka (⚙): teksty statyczne nakłada setLang(), tu przebudowa wszystkiego, co składa app.js — bez przeładowania
 function relabel() {
+  showSendBtns();
   showRadio(); showProfiles(); showFieldMenu(); showBulkFields(); showHead(); render(); showInfo(); showSettings(); syncStatus();
   if (!$("decbg").hidden) showDecisions();
   if (!$("syncbg").hidden) showSyncReport();
