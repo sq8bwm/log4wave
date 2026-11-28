@@ -647,6 +647,20 @@ console.log("DX Cluster:");
   await p.click('#spots tr[data-spot="TE5TPOTA|7158"]'); await sleep(150);
   ok(await p.$eval("#ref", e => e.value === "SP-0123"), "referencja wpisana ręcznie zostaje przy kliknięciu w spot");
   await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  // przewinięta lista zostaje na tym samym spocie przy odświeżeniu (28.11); na górze — zostaje na górze
+  await p.evaluate(() => { const E = x => window.FAKE.emitEv("dxc", x), t0 = new Date().toISOString().slice(11, 16).replace(":", "");
+    for (let i = 0; i < 40; i++) E({ type: "spot", freq_khz: 14100 + i, call: "TE5S" + String.fromCharCode(65 + (i % 26)) + i, spotter: "SP9XYZ", comment: "scroll", time: t0, date: null, grid: null, live: true }); });
+  await sleep(400);
+  const firstVis = () => p.evaluate(() => { const l = document.querySelector("#spots .list"), top = l.getBoundingClientRect().top;
+    const tr = [...l.querySelectorAll("tr[data-spot]")].find(r => r.getBoundingClientRect().bottom > top + 1); return { key: tr && tr.dataset.spot, st: l.scrollTop }; });
+  await p.evaluate(() => { document.querySelector("#spots .list").scrollTop = 300; }); await sleep(50);
+  const before = await firstVis();
+  await p.evaluate(() => window.FAKE.emitEv("dxc", { type: "spot", freq_khz: 21074, call: "TE5SNEW", spotter: "SP9XYZ", comment: "nowy", time: new Date().toISOString().slice(11, 16).replace(":", ""), date: null, grid: null, live: true }));
+  await sleep(400);
+  const after = await firstVis();
+  ok(before.st > 0 && after.key === before.key && after.st > 0, `przewinięta lista — po nowym spocie ten sam pierwszy widoczny spot (${before.key} → ${after.key}, scrollTop ${before.st} → ${after.st})`);
+  await p.evaluate(() => { document.querySelector("#spots .list").scrollTop = 0; renderSpots(); }); await sleep(50);
+  ok((await firstVis()).st === 0, "lista na górze — zostaje na górze");
   // wyszukiwanie w spotach (27.11): znak, komentarz, kraj, częstotliwość; kilka słów = i; „-słowo” wyklucza; Esc czyści
   const spotCalls = () => p.evaluate(() => [...document.querySelectorAll("#spots tr[data-spot]")].map(r => r.dataset.spot.split("|")[0]));
   const allSpots = await spotCalls();

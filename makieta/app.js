@@ -3215,10 +3215,25 @@ function renderSpots() {
   }).join("");
   // pole wyszukiwania przenoszone między przerysowaniami (lista co nowy spot) — z fokusem i kursorem, żeby pisanie nie przerywało
   const inp = spotSearchInput(), had = document.activeElement === inp, [a, b] = [inp.selectionStart, inp.selectionEnd];
+  // przewinięta lista zostaje na tym samym spocie (28.11, Marek: „nie przewijać do początku przy odświeżeniu”): pierwszy widoczny
+  // wiersz i jego położenie — po przerysowaniu ten sam wiersz w tym samym miejscu (nowe spoty dopisują się wyżej); lista na
+  // samej górze zostaje na górze — widać nowe spoty
+  const old = el.querySelector(".list"), oldTop = old ? old.scrollTop : 0;
+  let anchor = null;
+  if (old && oldTop > 0) {
+    const top = old.getBoundingClientRect().top;
+    const tr = [...old.querySelectorAll("tr[data-spot]")].find(r => r.getBoundingClientRect().bottom > top + 1);
+    if (tr) anchor = { key: tr.dataset.spot, off: tr.getBoundingClientRect().top - top };
+  }
   el.innerHTML = head + `<div class="sq"${spotFindOpen ? "" : " hidden"}></div><div class="list">${rows ? `<table>${rows}</table>`
     : `<div class="note">${esc(t(sq.pos.length || sq.neg.length ? "dxc.search.none" : dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;
   el.querySelector(".sq").appendChild(inp);
   if (had) { inp.focus(); try { inp.setSelectionRange(a, b); } catch (e) { /* bez zaznaczenia */ } }
+  const list = el.querySelector(".list");
+  if (list && oldTop > 0) {
+    const tr = anchor && [...list.querySelectorAll("tr[data-spot]")].find(r => r.dataset.spot === anchor.key);
+    list.scrollTop = tr ? list.scrollTop + (tr.getBoundingClientRect().top - list.getBoundingClientRect().top) - anchor.off : oldTop;
+  }
   markNearSpots();
 }
 // wyszukiwanie w spotach (27.11, Marek): jedno pole — znak, komentarz, kraj (nazwa i prefiks), spotujący, częstotliwość;
