@@ -71,6 +71,11 @@ console.log("pozostałe listy — krok pokrętła, okno edycji:");
 await p.evaluate(() => { manual = false; showRadio(); });
 await p.click("#kstep"); await sleep(100);
 ok(await p.evaluate(() => document.getElementById("selpop")?.querySelectorAll(".opt").length === $("kstep").options.length), "krok pokrętła — lista okna");
+// lista nie zamyka się sama (28.11: zamykała się po paru sekundach — przewinięcie innej listy, przebudowa paska znaków)
+await p.evaluate(() => { const l = document.createElement("div"); l.id = "scrolltest"; l.style.cssText = "position:fixed;left:0;top:0;width:50px;height:50px;overflow:auto";
+  l.innerHTML = "<div style='height:500px'></div>"; document.body.appendChild(l); l.scrollTop = 100; l.dispatchEvent(new Event("scroll")); showProfiles(); showRadio(); });
+await sleep(150);
+ok(await p.evaluate(() => !!document.getElementById("selpop")), "przewinięcie innej listy i przebudowa pasków — lista zostaje otwarta");
 await p.evaluate(() => [...document.querySelectorAll("#selpop .opt")].find(o => o.textContent === "1 kHz").click()); await sleep(80);
 ok(await p.evaluate(() => $("kstep").value === "1000" && !document.getElementById("selpop")), `wybór 1 kHz: ${await p.evaluate(() => $("kstep").value)}`);
 await p.evaluate(() => [...document.querySelectorAll("#rows tr")][0].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))); await sleep(200);

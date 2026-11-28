@@ -646,7 +646,7 @@ function matchLocation(call) {   // dobór lokalizacji dla dodatkowego znaku
   return (list.find(l => l.grid === main.grid && key(l) === key(main)) || list.find(l => l.grid === main.grid) || list.find(l => l.active)).id;
 }
 function showProfiles() {
-  closeSelPop();   // lista okna pokazywałaby stare pozycje
+  if (["operator", "profile", "location"].includes($("selpop")?.dataset.for)) closeSelPop();   // lista pokazywałaby stare pozycje
   $("opbox").hidden = OPERATORS.length < 2;   // jeden operator — nie ma czego wybierać
   $("operator").innerHTML = OPERATORS.map(o => `<option${o === operator ? " selected" : ""}>${esc(o)}</option>`).join("");
   for (const id of ["profile", "location", "extrabtn"]) $(id).disabled = !profile;
@@ -914,7 +914,13 @@ document.addEventListener("mousedown", e => {   // klik obok zamyka; klik w to s
   const m = $("selpop"); if (m && !e.target.closest("#selpop") && e.target.id !== m.dataset.for) closeSelPop();
 }, true);
 window.addEventListener("resize", closeSelPop);
-document.addEventListener("scroll", e => { if (!e.target.closest?.("#selpop")) closeSelPop(); }, true);
+// przewinięcie zamyka listę tylko wtedy, gdy przesuwa jej pole (strona albo przodek pola) — nie przy przewinięciu czegoś obok
+// (28.11, Marek: listy zamykały się po paru sekundach — odświeżenie listy spotów ustawia jej przewinięcie)
+document.addEventListener("scroll", e => {
+  const m = $("selpop"); if (!m || e.target.closest?.("#selpop")) return;
+  const sel = $(m.dataset.for || "");
+  if (!sel || e.target === document || e.target === document.documentElement || e.target.contains?.(sel)) closeSelPop();
+}, true);
 // także pasmo i emisja w trybie ręcznym paska radia (27.11, Marek: „miło będzie mieć wszystkie takie same”), krok pokrętła,
 // okno edycji łączności i zmiana masowa (lista okna ma warstwę 50 — nad oknami dialogowymi; Esc zamyka najpierw samą listę)
 for (const id of ["operator", "profile", "location", "mband", "mmode", "kstep", "e_band", "e_mode", "e_submode", "e_st", "b_field"]) {
