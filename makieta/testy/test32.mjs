@@ -1118,6 +1118,11 @@ console.log("pokrętło USB:");
   ok((await calls(p, "cat_set_ptt")).at(-1)?.on === true && await p.evaluate(() => pttOn && $("knob").classList.contains("txon")), "wciśnięcie pokrętła → nadawanie, gałka czerwona");
   await p.keyboard.press("Escape"); await sleep(100);
   ok((await calls(p, "cat_set_ptt")).at(-1)?.on === false && await p.evaluate(() => !pttOn && !$("knob").classList.contains("txon")), "Esc kończy nadawanie");
+  // pokrętło w drugim trybie (29.11): wciśnięcie wysyła 113 (KEY_MUTE) — też nadawanie
+  const pt0 = (await calls(p, "cat_set_ptt")).length;
+  await emitK({ type: "key", code: 113, t: 5500 }); await sleep(100);
+  ok((await calls(p, "cat_set_ptt")).slice(pt0).at(-1)?.on === true, "wciśnięcie w drugim trybie pokrętła (kod 113) → nadawanie");
+  await p.keyboard.press("Escape"); await sleep(100);
   // stan nadawania z radia (29.11): radio nadaje bez loggera — gałka czerwona (sam pierścień), dymek „Radio nadaje”
   await p.evaluate(() => window.FAKE.emitCat({ type: "state", connected: true, freq_hz: 7074000, mode: "USB", passband: 2400, power_w: 50, rig: "Icom IC-7300", ptt_rig: true }));
   await sleep(80);

@@ -320,11 +320,14 @@ if (APP) { window.__TAURI__.event.listen("cat", ev => onCat(ev.payload)); setTim
 const KNOB_DEFAULT = { enabled: true, path: "/dev/input/by-id/usb-413d_553a-event-if01", remapper: "HID 413d:553a", press: "none", barClick: "none" };
 let knobCfg = Object.assign({}, KNOB_DEFAULT, JSON.parse(localStorage.getItem("makieta-pokretlo") || "{}"));
 const knob = { ok: false, off: false, error: "", lastT: -1e9, lastKey: null };
+const KNOB_PRESS_CODES = [164, 113];   // KEY_PLAYPAUSE, KEY_MUTE — oba tryby pokrętła 413d:553a
 // przyspieszenie: odstęp między ząbkami (ms) → mnożnik kroku
 const knobAccel = dt => dt < 25 ? 10 : dt < 60 ? 4 : dt < 120 ? 2 : 1;
 function onKnob(p) {
   if (p.type === "turn") { const dt = p.t - knob.lastT; knob.lastT = p.t; turnKnob(p.n * knobAccel(dt)); return; }
-  if (p.type === "key") { knob.lastKey = p.code; if (p.code === 164) knobPress(); }   // 164 = KEY_PLAYPAUSE — wciśnięcie
+  // wciśnięcie: 164 = KEY_PLAYPAUSE albo 113 = KEY_MUTE — pokrętło po kilku szybkich wciśnięciach przełącza tryb i wysyła wtedy
+  // „wycisz” (29.11: obrót stroił, wciśnięcie nic nie robiło — ostatni klawisz 113)
+  if (p.type === "key") { knob.lastKey = p.code; if (KNOB_PRESS_CODES.includes(p.code)) knobPress(); }
   if (p.type === "status") { Object.assign(knob, { ok: !!p.ok, off: !!p.off, error: p.error || "" }); if (!p.ok && pttOn && knobCfg.press === "ptt") setPtt(false); }
   if ($("knobstatus")) { const [c, txt] = knobStatus(); $("knobstatus").style.color = `var(${c})`; $("knobstatus").textContent = txt; }
 }
