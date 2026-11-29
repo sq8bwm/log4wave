@@ -6,6 +6,8 @@ Szkice z 29.11.2026, kolory obecnej ikony: tło #1e1f22, pierścień gałki #4f9
 Pliki SVG to źródła, PNG 256 px do obejrzenia; arkusze porównawcze pokazują też rozmiar 32 px (pasek zadań).
 
 - `0-obecna` — robocza ikona z gałki (dziś w programie).
+- `gałka-k16`, `gałka-k20`, `gałka-k24` — obecna gałka odtworzona jako SVG (k16 = obecna, kreska 16 px na 256) i z grubszą
+  kreską 20 / 24 px (29.11, Marek: „może w ikonie kreskę minimalnie pogrubić”); arkusz `ikony-kreska.png`.
 - `1-gałka-L` — pomysł Marka: wskaźnik gałki zagięty w L (wygląda trochę jak zegar na 3:00).
 - `2-fale-L`, `2b-fale-L`, `2c-fale-L` — pomysł Marka: dwie fale i L (logger). 2b/2c: fale grubsze, w fazie dół–góra–dół–góra,
   L cieńsze, na środku; 2b z obwódką wokół L (wycina kanciaste dziury — odrzucona), 2c bez obwódki.
