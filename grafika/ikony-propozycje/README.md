@@ -1,6 +1,9 @@
 # Propozycje ikony Log4Wave
 
-**Stan 29.11.2026: Markowi najbardziej podoba się obecna ikona (gałka, `0-obecna`); decyzja odłożona.**
+**Stan 29.11.2026: w programie gałka z grubszą kreską — `gałka-k24` (Marek: „ustaw na razie 24, 20 zostaw na boku”); gałka w pasku radia
+przerobiona na wzór ikony. Komplet ikon: źródło SVG → PNG 1024 px → `npx @tauri-apps/cli icon … -o <katalog tymczasowy>` (z katalogu
+`aplikacja`), potem podmienić tylko pliki z listy `bundle.icon` + `icon.png`; po podmianie `touch src/main.rs` — inaczej cargo nie
+wbuduje nowej ikony okna (nie śledzi plików ikon).**
 
 Szkice z 29.11.2026, kolory obecnej ikony: tło #1e1f22, pierścień gałki #4f9cf0, wskaźnik i fale #f0c674.
 Pliki SVG to źródła, PNG 256 px do obejrzenia; arkusze porównawcze pokazują też rozmiar 32 px (pasek zadań).
