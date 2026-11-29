@@ -1,6 +1,7 @@
 # Propozycje ikony Log4Wave
 
-**Stan 29.11.2026: w programie gałka z grubszą kreską — `gałka-k24` (Marek: „ustaw na razie 24, 20 zostaw na boku”); gałka w pasku radia
+**Stan 29.11.2026: w programie `gałka-k20s` — kreska 20 px, krótsza od zewnątrz (5 px) i od środka (10 px) (Marek: „miałaś rację, że 20 będzie lepsze”;
+wcześniej przez chwilę k24); gałka w pasku radia
 przerobiona na wzór ikony. Komplet ikon: źródło SVG → PNG 1024 px → `npx @tauri-apps/cli icon … -o <katalog tymczasowy>` (z katalogu
 `aplikacja`), potem podmienić tylko pliki z listy `bundle.icon` + `icon.png`; po podmianie `touch src/main.rs` — inaczej cargo nie
 wbuduje nowej ikony okna (nie śledzi plików ikon).**
@@ -9,6 +10,7 @@ Szkice z 29.11.2026, kolory obecnej ikony: tło #1e1f22, pierścień gałki #4f9
 Pliki SVG to źródła, PNG 256 px do obejrzenia; arkusze porównawcze pokazują też rozmiar 32 px (pasek zadań).
 
 - `0-obecna` — robocza ikona z gałki (dziś w programie).
+- `gałka-k20s` — W PROGRAMIE od 29.11: kreska 20 px, krótsza z obu stron; arkusz `ikony-k20s.png`.
 - `gałka-k16`, `gałka-k20`, `gałka-k24` — obecna gałka odtworzona jako SVG (k16 = obecna, kreska 16 px na 256) i z grubszą
   kreską 20 / 24 px (29.11, Marek: „może w ikonie kreskę minimalnie pogrubić”); arkusz `ikony-kreska.png`.
 - `1-gałka-L` — pomysł Marka: wskaźnik gałki zagięty w L (wygląda trochę jak zegar na 3:00).
