@@ -1007,11 +1007,12 @@ function showFieldMenu() {
   $("fieldbtn").title = t("search.fields.title", { list: all ? t("search.all") : [...fields].map(f => t(FIELDS[f])).join(", ") || "—" });
 }
 $("fieldbtn").addEventListener("click", () => $("fieldmenu").classList.toggle("open"));
-// ✕ obok „Pola” — oba filtry logu naraz (fragment znaku z formularza i szukanie), kursor wraca do znaku
+// ✕ obok „Pola” — oba filtry logu naraz: szukanie czyszczone, a znak zostaje w formularzu, tylko log przestaje się po nim
+// filtrować (do zmiany znaku, zapisu albo wyczyszczenia formularza); kursor wraca do znaku
 $("clrfilter").addEventListener("click", () => {
-  $("search").value = ""; $("call").value = "";
-  $("call").dispatchEvent(new Event("input", { bubbles: true }));   // render, panel korespondenta, podpowiedź z clustra
-  $("call").focus();
+  $("search").value = "";
+  callFilterOff = $("call").value.trim().toUpperCase();
+  render(); $("call").focus();
 });
 $("fieldmenu").addEventListener("change", e => {
   const f = e.target.dataset.f;
@@ -1166,6 +1167,7 @@ function timeTip(q) {
 // o właściwej wysokości (margines tabeli nad i wypełnienie pod). Przy 50 tys. łączności w tabeli jest zawsze
 // kilkadziesiąt wierszy — WebKit (Tauri na Linuksie) przy pełnej tabeli 5000 wierszy rysował > 20 s.
 let filtered = [], hlFrag = "", hlSearch = "", rowH = 27;
+let callFilterOff = "";   // znak, przy którym ✕ wyłączył filtrowanie logu (inny znak — filtr wraca)
 const OVERSCAN = 15;
 function rowHtml(q) {
   const s = hlSearch, frag = hlFrag, hs = f => (s && fields.has(f)) ? s : "";
@@ -1214,7 +1216,10 @@ function dispDT(q) {
 const dispDate = q => (dispDT(q), q._dd), dispTime = q => (dispDT(q), q._dt);
 function render() {
   dtKey = patterns().date + "|" + patterns().time + "|" + fullMode();
-  const frag = $("call").value.trim().toUpperCase();
+  // ✕ zostawia znak w formularzu, a wyłącza tylko filtrowanie logu po nim — do zmiany znaku (29.11, Marek)
+  const callNow = $("call").value.trim().toUpperCase();
+  if (callFilterOff && callNow !== callFilterOff) callFilterOff = "";
+  const frag = callFilterOff ? "" : callNow;
   const s = $("search").value.trim().toUpperCase();
   const fk = [...fields].join() + (fields.has("date") || fields.has("time") ? "|" + dtKey : "");
   const val = (q, f) => f === "call" ? q.callsign : f === "refs" ? refsText(q) : f === "loc" ? qsoLocText(q) : f === "emis" ? (q.submode ? `${q.mode}/${q.submode}` : q.mode)

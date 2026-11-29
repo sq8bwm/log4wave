@@ -58,8 +58,13 @@ await p.click("#call"); await p.type("#call", "SP"); await p.type("#search", "a"
 const f1 = await p.evaluate(() => ({ n: filtered.length, shown: !$("clrfilter").hidden }));
 ok(f1.shown && f1.n < all0, `znak „SP” + szukanie „a” — ${f1.n} z ${all0}, przycisk ✕ widoczny`);
 await p.click("#clrfilter"); await sleep(150);
-ok(await p.evaluate(a => $("call").value === "" && $("search").value === "" && filtered.length === a && $("clrfilter").hidden && document.activeElement.id === "call", all0),
-   "✕ — oba pola puste, cały log, przycisk znika, kursor w znaku");
+ok(await p.evaluate(a => $("call").value === "SP" && $("search").value === "" && filtered.length === a && $("clrfilter").hidden && document.activeElement.id === "call", all0),
+   "✕ — znak zostaje w formularzu, szukanie puste, cały log, przycisk znika, kursor w znaku");
+await p.type("#call", "9"); await sleep(150);
+ok(await p.evaluate(a => filtered.length < a && !$("clrfilter").hidden, all0), "zmiana znaku („SP9”) — filtr po znaku wraca");
+await p.click("#clrfilter"); await p.evaluate(() => clearForm()); await p.type("#call", "SP"); await sleep(150);
+ok(await p.evaluate(a => filtered.length < a, all0), "po wyczyszczeniu formularza nowy znak znów filtruje");
+await p.evaluate(() => clearForm()); await sleep(80);
 
 console.log("ustawienia → Emisje:");
 await set("FM", 145500000);
