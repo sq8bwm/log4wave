@@ -45,6 +45,12 @@ const saved = await p.evaluate(() => [log[0].callsign, log[0].rs, log[0].rr].joi
 ok(saved === "TE5RST 57 599", `zapisana: ${saved}`);
 ok(await rst() === "599/599", `formularz po zapisie — domyślny dla CW: ${await rst()}`);
 
+console.log("przycisk „Wyczyść” obok „Live”:");
+await p.type("#call", "TE5CLR"); await p.type("#name", "Jan"); await p.click("#rs", { clickCount: 3 }); await p.type("#rs", "55");
+await p.click("#qclear"); await sleep(100);
+ok(await p.evaluate(() => $("call").value === "" && $("name").value === "" && $("rs").value === rstDefault() && document.activeElement.id === "call"),
+   `„Wyczyść” — pola puste, raport domyślny (${await rst()}), kursor w znaku`);
+
 console.log("ustawienia → Emisje:");
 await set("FM", 145500000);
 await p.evaluate(() => { setSec = "modes"; openSettings(); }); await sleep(150);

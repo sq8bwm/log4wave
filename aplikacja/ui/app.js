@@ -1723,6 +1723,8 @@ $("call").addEventListener("input", () => {
 });
 
 // ---------- zapis / czyszczenie ----------
+// przycisk „Wyczyść” obok „Live” (29.11, Marek: „teraz jest tylko klawisz Esc”) — to samo co Esc w formularzu
+$("qclear").addEventListener("click", () => clearForm());
 function clearForm() {
   for (const id of ["call", "name", "qth", "grid", "ref", "comment"]) $(id).value = "";
   for (const k of Object.keys(autoFilled)) autoFilled[k] = "";

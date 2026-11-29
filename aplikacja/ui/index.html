@@ -494,7 +494,9 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
       <label><span data-i18n="field.off">Do (UTC)</span> <input id="qtimeoff" readonly spellcheck="false" tabindex="-1" class="ro" title="Koniec: w trybie Live — chwila zapisu; ręcznie puste = jak początek" data-i18n-title="time.off.title"></label>
       <label><span data-i18n="field.dur">Trwanie</span> <span style="display:flex;gap:4px"><input id="qdur" readonly tabindex="-1" class="ro" style="font-family:var(--font-mono)" title="Czas trwania · dwuklik = licz od teraz" data-i18n-title="time.dur.title">
         <button id="qrestart" tabindex="-1" title="Licz od teraz (to samo: Tab w polu znaku bez zmiany znaku)" data-i18n-title="time.restart.title" style="padding:0 6px">⟲</button></span></label>
-      <label style="justify-content:flex-end"><span><input type="checkbox" id="live" checked style="width:auto"> <span data-i18n="time.live">Live</span></span></label>
+      <label style="justify-content:flex-end"><span style="display:flex;gap:6px;align-items:center;white-space:nowrap;justify-content:flex-end">
+        <button id="qclear" tabindex="-1" data-i18n="form.clear" data-i18n-title="form.clear.title" title="Wyczyść formularz (to samo co Esc)" style="padding:1px 6px;font-size:12px">Wyczyść</button>
+        <span><input type="checkbox" id="live" checked style="width:auto"> <span data-i18n="time.live">Live</span></span></span></label>
     </div>
     <div class="w6" id="reftags"></div>
   </div>
