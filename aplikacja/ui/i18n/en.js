@@ -160,7 +160,6 @@
   "time.off.title": "End: in Live mode — the moment the QSO is logged; when entered manually, empty = same as start",
   "time.dur.title": "Duration · double-click = count from now",
   "time.restart.title": "Count from now (same as Tab in the callsign field without changing the callsign)",
-  "form.clear": "Clear",
   "form.clear.title": "Clear the form (same as Esc)",
   "time.live": "Live",
 

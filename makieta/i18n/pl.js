@@ -167,7 +167,6 @@
   "time.off.title": "Koniec: w trybie Live — chwila zapisu; ręcznie puste = jak początek",
   "time.dur.title": "Czas trwania · dwuklik = licz od teraz",
   "time.restart.title": "Licz od teraz (to samo: Tab w polu znaku bez zmiany znaku)",
-  "form.clear": "Wyczyść",
   "form.clear.title": "Wyczyść formularz (to samo co Esc)",
   "time.live": "Live",
 
