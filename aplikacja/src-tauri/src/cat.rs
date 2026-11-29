@@ -248,6 +248,8 @@ struct State {
     power_w: Option<f64>,
     /// ustawienie mocy 0..1 z `l RFPOWER`
     power_ratio: Option<f64>,
+    /// radio nadaje (`t`) — także gdy nadawanie włączył mikrofon, WSJT-X albo wfweb, nie logger (29.11, Marek)
+    ptt: Option<bool>,
 }
 
 fn read_state(c: &mut Conn) -> Result<State, String> {
@@ -262,7 +264,9 @@ fn read_state(c: &mut Conn) -> Result<State, String> {
         .and_then(|p| c.ask(&format!("\\power2mW {p} {freq_hz} {mode}"), 1).ok())
         .and_then(|v| v[0].trim().parse::<f64>().ok())
         .map(|mw| (mw / 1000.0 * 10.0).round() / 10.0);
-    Ok(State { freq_hz, mode, passband, power_w, power_ratio })
+    // stan nadawania — nie każde radio / rigctld go podaje; brak to nie błąd połączenia
+    let ptt = c.ask("t", 1).ok().and_then(|v| v[0].trim().parse::<i32>().ok()).map(|x| x != 0);
+    Ok(State { freq_hz, mode, passband, power_w, power_ratio, ptt })
 }
 
 /// Wątek CAT; konfiguracja przychodzi z okna (`cat_config`) — do tego czasu nic nie robi.
@@ -575,7 +579,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 }
                 if last.as_ref() != Some(&s) || last_emit.elapsed() > Duration::from_secs(5) {
                     emit(json!({"type": "state", "connected": true, "freq_hz": s.freq_hz, "mode": s.mode, "passband": s.passband,
-                                "power_w": s.power_w, "rig": rig, "tx_ranges": tx_ranges}));
+                                "power_w": s.power_w, "rig": rig, "tx_ranges": tx_ranges, "ptt_rig": s.ptt}));
                     last = Some(s);
                     last_emit = Instant::now();
                 }

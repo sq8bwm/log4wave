@@ -333,6 +333,7 @@
   "settings.knob.down": "Knob unavailable: {err}. The logger retries every 3 s.",
   "settings.knob.mock": "The mock-up has no knob.",
   "settings.knob.note": "While the logger runs, the knob is exclusively its own and the input-remapper profile (“HID 413d:553a”) is stopped; it comes back when the logger closes (mouse wheel). Access: a udev rule with uaccess.",
+  "radio.ptt.rig": "The radio is transmitting (state read from the radio over CAT — microphone, WSJT-X, wfweb…)",
   "radio.ptt.title": "Knob: mouse wheel or drag around; click or USB knob press — transmit (TX)",
   "radio.ptt.on": "TRANSMITTING — click, knob press or Esc stops",
   "radio.ptt.err.title": "Transmit",

@@ -1118,6 +1118,14 @@ console.log("pokrętło USB:");
   ok((await calls(p, "cat_set_ptt")).at(-1)?.on === true && await p.evaluate(() => pttOn && $("knob").classList.contains("txon")), "wciśnięcie pokrętła → nadawanie, gałka czerwona");
   await p.keyboard.press("Escape"); await sleep(100);
   ok((await calls(p, "cat_set_ptt")).at(-1)?.on === false && await p.evaluate(() => !pttOn && !$("knob").classList.contains("txon")), "Esc kończy nadawanie");
+  // stan nadawania z radia (29.11): radio nadaje bez loggera — gałka czerwona (sam pierścień), dymek „Radio nadaje”
+  await p.evaluate(() => window.FAKE.emitCat({ type: "state", connected: true, freq_hz: 7074000, mode: "USB", passband: 2400, power_w: 50, rig: "Icom IC-7300", ptt_rig: true }));
+  await sleep(80);
+  const rk = await p.evaluate(() => { const k = $("knob"), cs = getComputedStyle(k); return { on: k.classList.contains("txon"), title: k.title, bg: cs.backgroundColor, border: cs.borderTopColor }; });
+  ok(rk.on && /Radio nadaje/.test(rk.title) && rk.bg !== rk.border, `radio nadaje (mikrofon/WSJT-X) — gałka czerwona, środek nie (${JSON.stringify(rk)})`);
+  await p.evaluate(() => window.FAKE.emitCat({ type: "state", connected: true, freq_hz: 7074000, mode: "USB", passband: 2400, power_w: 50, rig: "Icom IC-7300", ptt_rig: false }));
+  await sleep(80);
+  ok(await p.evaluate(() => !$("knob").classList.contains("txon")), "radio przestało nadawać — gałka zwykła");
   await p.click("#knob"); await sleep(100);
   ok(await p.evaluate(() => pttOn), "klik w gałkę → nadawanie");
   await p.click("#knob"); await sleep(100);

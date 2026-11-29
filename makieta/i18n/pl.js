@@ -345,6 +345,7 @@
   "settings.knob.down": "Pokrętło niedostępne: {err}. Logger próbuje co 3 s.",
   "settings.knob.mock": "W makiecie pokrętła nie ma.",
   "settings.knob.note": "Na czas pracy loggera pokrętło jest jego na wyłączność, a profil input-remappera („HID 413d:553a”) jest zatrzymany; przy zamknięciu loggera wraca (kółko myszy). Dostęp: reguła udev z uaccess.",
+  "radio.ptt.rig": "Radio nadaje (stan z radia przez CAT — mikrofon, WSJT-X, wfweb…)",
   "radio.ptt.title": "Pokrętło: kółko myszy albo przeciąganie w kółko; klik albo wciśnięcie pokrętła USB — nadawanie (TX)",
   "radio.ptt.on": "NADAWANIE — klik, wciśnięcie pokrętła albo Esc kończy",
   "radio.ptt.err.title": "Nadawanie",

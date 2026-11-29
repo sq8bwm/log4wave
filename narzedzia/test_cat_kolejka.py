@@ -125,7 +125,9 @@ def client(c):
             elif cmd.startswith("\\set_powerstat "):
                 st["pwr_on"] = cmd.split()[1] == "1"; st.setdefault("powerstat", []).append(cmd); out = "RPRT 0\n"
             elif cmd in ("T 1", "T 0"):   # nadawanie (25.11) — z czasem, do sprawdzenia limitu
-                st.setdefault("ptt", []).append((cmd, time.time())); out = "RPRT 0\n"
+                st.setdefault("ptt", []).append((cmd, time.time())); st["ptt_on"] = cmd == "T 1"; out = "RPRT 0\n"
+            elif cmd == "t":   # stan nadawania (29.11) — jak wfweb: 0/1; „radio_tx” — nadawanie włączone poza loggerem
+                out = ("1" if st.get("ptt_on") or st.get("radio_tx") else "0") + "\n"
             elif cmd.startswith("\\set_clock "):   # zegar radia (24.11) — zapamiętany do sprawdzenia
                 st.setdefault("clock", []).append(cmd.split(" ", 1)[1]); out = "RPRT 0\n"
             elif cmd == "\\get_clock":   # jak poprawiony wfweb: za pierwszym razem RPRT -5, potem HH:MM bez sekund
@@ -224,6 +226,14 @@ st["ptt"] = []
 subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--ptt-ms", "500", "--seconds", "2"], capture_output=True, text=True, timeout=60)
 p1 = st["ptt"]
 ok([x[0] for x in p1] == ["T 1", "T 0"] and 0.3 < p1[1][1] - p1[0][1] < 1.5, f"nadawanie 0,5 s: {[(x[0], round(x[1] - p1[0][1], 2)) for x in p1]}")
+# stan nadawania z radia (29.11): radio nadaje bez loggera (mikrofon, WSJT-X) → w zdarzeniu „state” ptt_rig true, potem false
+st["radio_tx"] = True
+r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], capture_output=True, text=True, timeout=60)
+on = [json.loads(l)["data"].get("ptt_rig") for l in r.stdout.splitlines() if l.startswith("{") and json.loads(l)["data"].get("type") == "state"]
+st["radio_tx"] = False
+r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], capture_output=True, text=True, timeout=60)
+off = [json.loads(l)["data"].get("ptt_rig") for l in r.stdout.splitlines() if l.startswith("{") and json.loads(l)["data"].get("type") == "state"]
+ok(on and on[-1] is True and off and off[-1] is False, f"stan nadawania z radia: nadaje {on[-1:]}, nie nadaje {off[-1:]}")
 st["ptt"] = []
 r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--ptt-ms", "0", "--ptt-max-s", "5", "--seconds", "8"], capture_output=True, text=True, timeout=60)
 p2 = st["ptt"]

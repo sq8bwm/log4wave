@@ -271,6 +271,7 @@ function onCat(p) {
   if (p.type === "state") {
     const back = manualForced || !catConnected;
     catConnected = true; catOff = false; catErr = ""; catRig = p.rig || "";
+    if ((p.ptt_rig === true) !== rigPtt) { rigPtt = p.ptt_rig === true; showTx(); }
     catTx = Array.isArray(p.tx_ranges) ? p.tx_ranges : [];   // zakresy nadawania radia (\dump_state) — lista pasm
     if (manualForced) { manual = false; manualForced = false; }   // połączenie wróciło — znów z radia
     if (!manual) {
@@ -282,6 +283,7 @@ function onCat(p) {
     }
   } else if (p.type === "lost") {
     catConnected = false; catErr = p.error || ""; pwr.on = null; pwr.pending = null;
+    if (rigPtt) { rigPtt = false; showTx(); }   // bez połączenia stanu nadawania nie znamy
     if (!manual) { manual = true; manualForced = true; }          // nie logować starej częstotliwości
   } else if (p.type === "off") { catConnected = false; catOff = true; catErr = ""; manualForced = false; manual = true; }
   else if (p.type === "ptt") { onPtt(p); return; }
@@ -369,13 +371,16 @@ setInterval(() => { if (pwr.pending !== null) showPower(); }, 5000);   // po 30 
 // 8 ms, niezależnie od trzymania), więc przełącznik: klik — nadaje, klik — odbiór. Zabezpieczenia: limit czasu w wątku CAT
 // (ptt_max_s), Esc, odłączenie pokrętła, zmiana ustawień CAT, zamknięcie loggera; stan z radia (zdarzenie „ptt”), nie z kliknięcia.
 let pttOn = false, pttWait = false;
+// radio nadaje według odczytu CAT (`t`) — także z mikrofonu, WSJT-X czy wfweb, nie tylko z loggera (29.11, Marek)
+let rigPtt = false;
 const pttAssigned = () => knobCfg.press === "ptt" || knobCfg.barClick === "ptt";
 function showTx() {
-  $("knobtx").hidden = !pttAssigned() && !pttOn;
+  const tx = pttOn || rigPtt;
+  $("knobtx").hidden = !pttAssigned() && !tx;
   $("knob").classList.toggle("hastx", !$("knobtx").hidden);
-  $("knob").classList.toggle("txon", pttOn);
+  $("knob").classList.toggle("txon", tx);
   $("knobtx").style.transform = `rotate(${-knobAngle}deg)`;
-  $("knob").title = pttOn ? t("radio.ptt.on") : pttAssigned() ? t("radio.ptt.title") : t("radio.knob.title");
+  $("knob").title = pttOn ? t("radio.ptt.on") : rigPtt ? t("radio.ptt.rig") : pttAssigned() ? t("radio.ptt.title") : t("radio.knob.title");
 }
 function setPtt(on) {
   if (on && !catLive()) { uiDialog({ title: t("radio.ptt.err.title"), message: t("radio.ptt.nocat"), cancel: null }); return; }
