@@ -258,6 +258,8 @@
   /* etykiety referencji: jeden kolor na program ze skórki; tło = ten kolor wmieszany w panel */
   .t-POTA { --c: var(--tpota); } .t-WWFF { --c: var(--twwff); } .t-SOTA { --c: var(--tsota); }
   .t-IOTA { --c: var(--tiota); } .t-SIG { --c: var(--tsig); } .t-BAD { --c: var(--bad); }
+  /* POTA z prefiksem spoza listy programów (29.11) — zapis możliwy, znacznik z ostrzeżeniem */
+  .tag.warn { outline: 1px dashed var(--warn); outline-offset: -1px; }
   /* tekst domieszany do koloru tekstu skórki: w ciemnych jaśnieje, w jasnej ciemnieje — kontrast ≥ 4.5 w każdej */
   .tag { background: color-mix(in srgb, var(--c) 18%, var(--panel)); color: color-mix(in srgb, var(--c) 65%, var(--text)); }
 
@@ -618,6 +620,8 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
 <!-- języki interfejsu: jeden plik na język (nowy = kopia i18n/en.js + wiersz tutaj), potem rdzeń i18n.js -->
 <!-- emisje ADIF (wygenerowane ze specyfikacji: narzedzia/adif-emisje.py) -->
 <script src="adif/emisje.js"></script>
+<!-- programy POTA (prefiksy referencji; wygenerowane: narzedzia/pota-programy.py) -->
+<script src="adif/pota-programy.js"></script>
 <script src="i18n/pl.js"></script>
 <script src="i18n/en.js"></script>
 <script src="i18n/i18n.js"></script>

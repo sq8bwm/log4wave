@@ -86,12 +86,18 @@ const REF_RULES = [
   ["IOTA", /^(AF|AN|AS|EU|NA|OC|SA)-\d{3}$/], ["POTA", /^[A-Z0-9]{1,4}-\d{4,5}(@[A-Z0-9-]+)?$/],
 ];
 const MAIN = ["POTA", "WWFF", "SOTA", "IOTA"];
+// programy POTA (29.11, Marek: „DME-46179” ze spota rozpoznane jako POTA): od 2025 r. prefiksy dwuliterowe (ISO kraju) —
+// lista z pota.app (adif/pota-programy.js); kształt bez znanego prefiksu to inny program (DME…) albo stara referencja (K-1234)
+const POTA_PREFIXES = new Set((window.POTA_PROGRAMS && window.POTA_PROGRAMS.prefixes) || []);
+const potaKnown = ref => !POTA_PREFIXES.size || POTA_PREFIXES.has(String(ref).split("-")[0].toUpperCase());
 function parseRefs(text) {
   let sigUsed = false;
   return String(text || "").toUpperCase().split(/[\s,;]+/).filter(Boolean).map(tok => {
     const m = tok.match(/^([A-Z0-9]+):(.+)$/);
     const r = m ? { prog: m[1], ref: m[2], ok: true, explicit: true }
       : (hit => hit ? { prog: hit[0], ref: tok, ok: true } : { prog: "?", ref: tok, ok: false, why: t("refs.badformat") })(REF_RULES.find(([, rx]) => rx.test(tok)));
+    // POTA z prefiksem spoza listy — wpisane ręcznie: zapis możliwy (stare referencje z logu), znacznik z ostrzeżeniem
+    if (r.ok && r.prog === "POTA" && !potaKnown(r.ref)) r.warn = t("refs.pota.unknown", { p: r.ref.split("-")[0] });
     if (r.ok && !MAIN.includes(r.prog)) {   // ADIF ma jedną parę SIG / SIG_INFO
       if (sigUsed) { r.ok = false; r.why = t("refs.onesig"); }
       sigUsed = true;
@@ -99,7 +105,7 @@ function parseRefs(text) {
     return r;
   });
 }
-const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}" title="${r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : esc(r.why)}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
+const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}" title="${r.warn ? esc(r.warn) : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : esc(r.why)}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
 function refsOf(q) {  // referencje zapisane w łączności -> lista {prog, ref}
   const out = [];
   for (const p of MAIN) for (const r of String(q[p.toLowerCase()] || "").split(/[\s,]+/).filter(Boolean)) out.push({ prog: p, ref: r.toUpperCase(), ok: true });
@@ -3317,8 +3323,13 @@ let spotRefText = "";
 function spotRefs(comment) {
   const out = [];
   for (const raw of String(comment || "").toUpperCase().split(/[\s,;()]+/)) {
-    const tok = raw.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, "");
-    if (tok && REF_RULES.some(([, rx]) => rx.test(tok)) && !out.includes(tok)) out.push(tok);
+    let tok = raw.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, "");
+    // nazwa programu sklejona z referencją („POTAES-0332”, „WWFFSPFF-0001”, „SOTASP/BZ-001”) — 29.11, zrzut Marka
+    const glued = tok.match(/^(POTA|WWFF|SOTA|IOTA)([A-Z0-9].*)$/);
+    if (glued && REF_RULES.some(([p, rx]) => p === glued[1] && rx.test(glued[2]))) tok = glued[2];
+    const rule = tok && REF_RULES.find(([, rx]) => rx.test(tok));
+    // POTA tylko ze znanym prefiksem programu (DME-46179 — hiszpański dyplom gmin, nie POTA)
+    if (rule && !(rule[0] === "POTA" && !potaKnown(tok)) && !out.includes(tok)) out.push(tok);
   }
   return out;
 }

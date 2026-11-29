@@ -230,6 +230,7 @@
   "info.new": "New station — no previous QSOs",
 
   // references
+  "refs.pota.unknown": "Prefix “{p}” is not on the POTA program list (pota.app) — check it; an old pre-2025 reference or another program (then e.g. “DME:46179”)",
   "refs.badformat": "unrecognized format — use PROGRAM:REF",
   "refs.onesig": "ADIF has a single SIG field — a second program outside POTA/WWFF/SOTA/IOTA won't fit",
   "refs.fix": "fix the references (in red)",

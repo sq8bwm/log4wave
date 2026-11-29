@@ -647,6 +647,19 @@ console.log("DX Cluster:");
   await p.click('#spots tr[data-spot="TE5TPOTA|7158"]'); await sleep(150);
   ok(await p.$eval("#ref", e => e.value === "SP-0123"), "referencja wpisana ręcznie zostaje przy kliknięciu w spot");
   await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  // programy POTA (29.11): DME-46179 to nie POTA; „POTAES-0332” — POTA sklejone z numerem; prefiks spoza listy wpisany ręcznie — ostrzeżenie
+  const refsOfComment = c => p.evaluate(c => spotRefs(c), c);
+  ok(JSON.stringify(await refsOfComment("DME-46179")) === "[]", "spot „DME-46179” — bez referencji (nie POTA)");
+  ok(JSON.stringify(await refsOfComment("Banyoles EAFF-0469 POTAES-0332")) === '["EAFF-0469","ES-0332"]', `„Banyoles EAFF-0469 POTAES-0332” → ${JSON.stringify(await refsOfComment("Banyoles EAFF-0469 POTAES-0332"))}`);
+  ok(JSON.stringify(await refsOfComment("POTA US-2119 - WWFF KFF-2119 -")) === '["US-2119","KFF-2119"]' && JSON.stringify(await refsOfComment("FN41 pota 1001")) === "[]",
+     "„POTA US-2119 - WWFF KFF-2119” bez zmian, „pota 1001” (bez prefiksu) pominięte");
+  await p.$eval("#ref", e => { e.value = "K-1234"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  const kt = await p.evaluate(() => { const g = document.querySelector("#reftags .tag"); return g && { cls: g.className, title: g.title }; });
+  ok(kt && /t-POTA/.test(kt.cls) && /warn/.test(kt.cls) && /spoza listy programów POTA/.test(kt.title), `ręcznie „K-1234” — POTA z ostrzeżeniem (${JSON.stringify(kt)})`);
+  ok(await p.evaluate(() => parseRefs("K-1234").every(r => r.ok)), "ostrzeżenie nie blokuje zapisu (referencja poprawna)");
+  await p.$eval("#ref", e => { e.value = "PL-0371"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  ok(await p.evaluate(() => !document.querySelector("#reftags .tag").classList.contains("warn")), "„PL-0371” — znany program, bez ostrzeżenia");
+  await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
   // przewinięta lista zostaje na tym samym spocie przy odświeżeniu (28.11); na górze — zostaje na górze
   await p.evaluate(() => { const E = x => window.FAKE.emitEv("dxc", x), t0 = new Date().toISOString().slice(11, 16).replace(":", "");
     for (let i = 0; i < 40; i++) E({ type: "spot", freq_khz: 14100 + i, call: "TE5S" + String.fromCharCode(65 + (i % 26)) + i, spotter: "SP9XYZ", comment: "scroll", time: t0, date: null, grid: null, live: true }); });

@@ -236,6 +236,7 @@
   "info.new": "Nowy korespondent — brak wcześniejszych łączności",
 
   // referencje
+  "refs.pota.unknown": "Prefiks „{p}” spoza listy programów POTA (pota.app) — sprawdź; stara referencja sprzed 2025 r. albo inny program (wtedy np. „DME:46179”)",
   "refs.badformat": "nierozpoznany format — użyj PROGRAM:REF",
   "refs.onesig": "ADIF ma jedno pole SIG — drugi program spoza POTA/WWFF/SOTA/IOTA się nie zmieści",
   "refs.fix": "popraw referencje (czerwone)",
