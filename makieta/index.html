@@ -50,9 +50,11 @@
   #freq .d { cursor: ns-resize; border-radius: 2px; }
   #freq .d:hover { background: var(--hover); color: var(--hit); }
   #freq input { font: inherit; width: 8em; padding: 0 4px; }
-  #knob { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); position: relative; cursor: grab; align-self: center;
-          background: radial-gradient(circle at 35% 30%, var(--panel2), var(--input)); flex: none; touch-action: none; }
-  #knob .mark { position: absolute; left: 50%; top: 3px; width: 3px; height: 9px; margin-left: -1.5px; background: var(--accent); border-radius: 2px; }
+  /* gałka jak ikona programu (29.11, Marek: „gałka z niebieską świecącą obwódką i kreską zamiast kropki”): gruby pierścień
+     w kolorze akcentu z poświatą, ciemny środek, kreska koloru wskaźnika od brzegu do środka — obraca się przy strojeniu */
+  #knob { width: 34px; height: 34px; border-radius: 50%; border: 5px solid var(--accent); position: relative; cursor: grab; align-self: center;
+          background: var(--bg); box-shadow: 0 0 7px color-mix(in srgb, var(--accent) 70%, transparent); flex: none; touch-action: none; box-sizing: border-box; }
+  #knob .mark { position: absolute; left: 50%; top: -2px; width: 4px; height: 14px; margin-left: -2px; background: var(--hit); border-radius: 1px; }
   #knob:active { cursor: grabbing; }
   /* zasilanie radia (25.11): kolor = stan — zielony włączone, szary wyłączone, żółty w trakcie / nieznany */
   #pwrbtn { padding: 0 6px; font-size: 15px; line-height: 22px; border-radius: 50%; width: 26px; height: 26px; color: var(--dim); }
@@ -60,8 +62,8 @@
   /* nadawanie (25.11): napis TX, gdy przypisane; w czasie nadawania gałka czerwona */
   #knobtx { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
     color: var(--dim); pointer-events: none; letter-spacing: .5px; }
-  #knob.txon { border-color: var(--bad); background: var(--bad); box-shadow: 0 0 8px var(--bad); }
-  #knob.hastx .mark { top: 1px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; }   /* kropka przy brzegu — nie zachodzi na „TX” */
+  #knob.txon { border-color: var(--bad); background: var(--bad); box-shadow: 0 0 9px var(--bad); }
+  #knob.hastx .mark { top: -5px; height: 7px; }   /* krótsza kreska na pierścieniu — nie zachodzi na „TX” */
   #knob.txon #knobtx { color: #fff; } #knob.txon .mark { background: #fff; }
   #kstep { padding: 1px 6px; font-size: 12px; align-self: center; }
   /* pasek radia: małe listy bez strzałki (w WebKicie nachodziła na wartość), rozwijają się kliknięciem jak zwykle */
