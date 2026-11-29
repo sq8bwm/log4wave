@@ -30,6 +30,10 @@
   "field.submode": "Submode",
   "field.mhz": "MHz",
   "field.rst": "RST",
+  "edit.st.linked": "This QSO is already in Wavelog — the station callsign cannot be changed here for now (the change would stay in the logger only; in Wavelog the QSO would stay in the old account's log). Moving to another callsign and account is planned",
+  "bulk.st.skipped.title": "Some QSOs keep their callsign",
+  "bulk.st.skipped": "{n} of the selected QSOs are already in Wavelog — their station callsign cannot be changed for now (the change would stay in the logger only). The others were changed.",
+  "qso.err.st_linked": "the QSO is already in Wavelog as {0} — the station callsign cannot be changed for now",
   "field.st": "My call",
   "field.wl": "Wavelog",
 

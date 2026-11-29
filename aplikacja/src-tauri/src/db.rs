@@ -805,7 +805,7 @@ const QSO_COLS: &str = "start_utc, coalesce(end_utc, start_utc), call, band, mod
                     pota_ref, wwff_ref, sota_ref, iota, sig, sig_info, comment, sync_state, tx_pwr, uuid, group_uuid, sync_error, source,
                     EXISTS (SELECT 1 FROM location l JOIN location_account la ON la.location_id = l.id JOIN account a ON a.id = la.account_id WHERE l.callsign = qso.station_callsign AND a.removed_at IS NULL),
                     CAST(nullif(dxcc, '') AS INTEGER),
-                    my_grid, my_pota_ref, my_wwff_ref, my_sota_ref, my_sig, my_sig_info, upper(coalesce(operator, ''))";
+                    my_grid, my_pota_ref, my_wwff_ref, my_sota_ref, my_sig, my_sig_info, upper(coalesce(operator, '')), wavelog_id IS NOT NULL";
 
 pub fn list_qsos(conn: &Connection, limit: i64) -> Result<Vec<serde_json::Value>, String> {
     let mut st = conn
@@ -841,6 +841,8 @@ fn qso_row(r: &rusqlite::Row) -> rusqlite::Result<serde_json::Value> {
                 "dxcc": r.get::<_, Option<i64>>(28)?,
                 // moja lokalizacja (lokator i referencje) — okno dopasowuje ją do lokalizacji znaku (kolumna „Lokalizacja”, 24.11)
                 "my_grid": s(r, 29)?, "my_pota": s(r, 30)?, "my_wwff": s(r, 31)?, "my_sota": s(r, 32)?, "my_sig": s(r, 33)?, "my_sig_info": s(r, 34)?,
+                // powiązana z łącznością w Wavelogu — znak stacji bez zmiany w oknie edycji i zmianie masowej (29.11)
+                "linked": r.get::<_, bool>(36)?,
                 // operator — przypisanie znaków do operatorów z historii (Ustawienia → Znaki i lokalizacje, 26.11)
                 "operator": s(r, 35)?,
             }))
@@ -1010,6 +1012,17 @@ pub fn add_qso_src(conn: &Connection, q: &QsoIn, source: &str) -> Result<String,
 /// Zwraca stan wysyłki dla interfejsu.
 pub fn update_qso(conn: &Connection, uuid: &str, q: &QsoIn) -> Result<&'static str, String> {
     let (start, end) = check(q)?;
+    // znak stacji łączności już w Wavelogu — bez zmiany (29.11, Marek: „zablokuj na razie”): PATCH nie przenosi łączności do logu
+    // innego konta, zmiana zostałaby tylko tutaj; docelowo przeniesienie (najpierw wysyłka na nowe konto, potem usunięcie ze starego)
+    let linked: Option<String> = conn
+        .query_row("SELECT station_callsign FROM qso WHERE uuid = ?1 AND wavelog_id IS NOT NULL AND deleted_at IS NULL", [uuid], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if let Some(old) = linked {
+        if !old.eq_ignore_ascii_case(q.st.trim()) {
+            return Err(format!("qso.err.st_linked|{old}"));
+        }
+    }
     let n = conn
         .execute(
             "UPDATE qso SET station_callsign = ?2, call = ?3, start_utc = ?4, end_utc = ?5, freq_mhz = ?6, band = ?7,
@@ -1124,6 +1137,13 @@ mod tests {
         assert_eq!(st(&a), "wait");
         assert_eq!(st(&c), "noacc", "znak bez konta Waveloga — nie ⏳");
         assert_eq!(update_qso(&conn, &c, &q("SN8N", "TE5TC", Some(2), None)).unwrap(), "noacc");
+        // znak stacji łączności już w Wavelogu — bez zmiany (29.11); niewysłanej — zmiana dozwolona
+        conn.execute("UPDATE qso SET wavelog_id = 777, wavelog_account_id = 2, sync_state = 'synced' WHERE uuid = ?1", [&d]).unwrap();
+        let e = update_qso(&conn, &d, &q("SQ8BWA", "TE5TD", Some(3), None)).unwrap_err();
+        assert!(e.starts_with("qso.err.st_linked|SQ8BWM"), "{e}");
+        assert_eq!(conn.query_row("SELECT station_callsign FROM qso WHERE uuid = ?1", [&d], |r| r.get::<_, String>(0)).unwrap(), "SQ8BWM");
+        assert!(update_qso(&conn, &d, &q("SQ8BWM", "TE5TE", Some(3), None)).is_ok(), "ten sam znak, inna zmiana — dozwolona");
+        assert!(update_qso(&conn, &c, &q("SN0LPU", "TE5TC", Some(2), None)).is_ok(), "niewysłana — zmiana znaku dozwolona");
     }
 
     /// Pusta baza (pierwsze uruchomienie): otwiera się, ma schemat, a interfejs dostaje zero lokalizacji i łączności

@@ -21,7 +21,7 @@ function fakeBackend(lang) {
   const F = window.FAKE = {
     calls: [], listeners: {}, synced: false,
     accounts: [{ id: 1, name: "SQ8BWM", base_url: "http://127.0.0.1:9", owner: "SQ8BWM", user_id: 1, scopes: "", last_sync: null, last_result: null }],
-    qsos: [q("u1", "TE5TAA", "2026-11-20T10:00:00.000Z", "ok", { my_grid: "KO11BB44" }), q("u2", "TE5TCF", "2026-11-20T09:00:00.000Z", "conflict", { sync_error: "zmieniona w obu miejscach" }),
+    qsos: [q("u1", "TE5TAA", "2026-11-20T10:00:00.000Z", "ok", { my_grid: "KO11BB44", linked: true }), q("u2", "TE5TCF", "2026-11-20T09:00:00.000Z", "conflict", { sync_error: "zmieniona w obu miejscach" }),
            q("u3", "TE5TMS", "2026-11-19T09:00:00.000Z", "hold", { my_grid: "KO01XH", my_pota: "PL-0371", my_wwff: "SPFF-0049", my_sig: "POTA", my_sig_info: "PL-0371" }),
            q("u4", "TE5TMT", "2026-11-18T09:00:00.000Z", "hold", { my_grid: "KO02AA" }), q("u5", "TE5THD", "2026-11-17T09:00:00.000Z", "hold")],
     pending: [
@@ -852,6 +852,26 @@ await p.click("#bkpnow"); await sleep(200);
 bk = await p.evaluate(() => $("setmenu").innerText);
 ok((await calls(p, "backup_now")).length === 1 && /Kopia zrobiona: log-reczna/.test(bk) && /3 kopie/.test(bk) && /ręczna/.test(bk), "„Zrób kopię teraz” → backup_now, lista odświeżona");
 await p.keyboard.press("Escape"); await sleep(50);
+
+console.log("znak stacji łączności w Wavelogu (29.11):");
+await p.evaluate(() => openEdit(log.find(q => q.uuid === "u1")._id)); await sleep(100);
+ok(await p.evaluate(() => $("e_st").disabled && /już w Wavelogu/.test($("e_st").title)), "okno edycji łączności w Wavelogu — „Mój znak” zablokowany z dymkiem");
+await p.keyboard.press("Escape"); await sleep(80);
+await p.evaluate(() => openEdit(log.find(q => q.uuid === "u5")._id)); await sleep(100);
+ok(await p.evaluate(() => !$("e_st").disabled), "łączność niewysłana — „Mój znak” do zmiany");
+await p.keyboard.press("Escape"); await sleep(80);
+const ue0 = (await calls(p, "update_qso")).length;
+await p.evaluate(() => { sel.clear(); for (const u of ["u1", "u4"]) sel.add(log.find(q => q.uuid === u)._id); paintSel(); openBulk(); }); await sleep(100);
+await p.select("#b_field", "st"); await p.evaluate(() => $("b_field").dispatchEvent(new Event("change", { bubbles: true }))); await sleep(80);
+await p.evaluate(() => { $("b_val").value = "SQ8BWA"; $("b_val").dispatchEvent(new Event("input", { bubbles: true })); $("b_val").dispatchEvent(new Event("change", { bubbles: true })); applyBulk(); }); await sleep(200);
+const ue = (await calls(p, "update_qso")).slice(ue0);
+ok(ue.length === 1 && ue[0].q.st === "SQ8BWA" && /1 zaznaczonych łączności jest już w Wavelogu/.test(await p.evaluate(() => document.getElementById("uidlg")?.innerText || "")),
+   `zmiana masowa znaku: łączność w Wavelogu pominięta z informacją, niewysłana zmieniona (${ue.map(x => x.uuid).join()})`);
+await p.click("#uidlg-ok").catch(() => {}); await sleep(80);
+await p.evaluate(() => dbError("Zmiana łączności", "qso.err.st_linked|SQ8BWM")); await sleep(50);
+ok(await p.evaluate(() => /jest już w Wavelogu jako SQ8BWM/.test(document.querySelector(".dberr")?.textContent || "")), "błąd z części systemowej po ludzku");
+await p.evaluate(() => document.querySelectorAll(".dberr").forEach(e => e.remove()));
+await p.evaluate(() => { sel.clear(); paintSel(); });
 
 console.log("zapis z odznaczonym „Wavelog”:");
 ok(await p.$eval("#wltog", e => !e.classList.contains("off") && !!e.querySelector("img")), "przycisk Wavelog z ikoną, włączony");

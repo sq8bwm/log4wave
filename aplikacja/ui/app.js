@@ -7,6 +7,9 @@ const api = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 // błąd zapisu do bazy ma być głośny — nigdy cicha utrata łączności
 function dbError(what, e) {
   console.error(what, e);
+  // błąd z części systemowej jako klucz napisu z argumentem („qso.err.st_linked|SQ8BWM”) — po ludzku, w języku okna
+  const QSO_ERR = { st_linked: "qso.err.st_linked" };   // klucze jawnie — test26 sprawdza, że każdy napis jest użyty
+  const m = String(e).match(/^qso\.err\.(\w+)\|(.*)$/); if (m && QSO_ERR[m[1]]) e = t(QSO_ERR[m[1]], { 0: m[2] });
   document.body.insertAdjacentHTML("afterbegin", `<div class="dberr" style="position:fixed;z-index:50;left:0;right:0;top:0;background:var(--bad);color:#fff;padding:8px 12px;font-weight:600">
     ${esc(t("db.error", { what, err: String(e) }))} <button onclick="this.parentElement.remove()">✕</button></div>`);
 }
@@ -1929,7 +1932,9 @@ function applyBulk() {
   if ($("b_apply").disabled) return;
   const f = $("b_field").value, v = $("b_val").value;
   const append = APPENDABLE.includes(f) && document.querySelector('input[name="b_mode"]:checked').value === "append";
-  for (const q of log.filter(x => sel.has(x._id))) {
+  // znak stacji łączności już w Wavelogu — pominięte (29.11), z informacją ile
+  const skipped = f === "st" ? log.filter(x => sel.has(x._id) && x.linked && x.st !== v).length : 0;
+  for (const q of log.filter(x => sel.has(x._id) && !(f === "st" && x.linked))) {
     if (f === "refs") {
       const rs = [...(append ? refsOf(q) : []), ...parseRefs(v)];
       for (const p of MAIN) q[p.toLowerCase()] = [...new Set(rs.filter(r => r.prog === p).map(r => r.ref))].join(",");
@@ -1942,6 +1947,7 @@ function applyBulk() {
     else { q.sync = $("sync").checked ? "wait" : "off"; if ($("sync").checked) setTimeout(() => { q.sync = "ok"; render(); }, 1200 + Math.random() * 1500); }
   }
   logChanged(); closeBulk(); render();
+  if (skipped) uiDialog({ title: t("bulk.st.skipped.title"), message: t("bulk.st.skipped", { n: skipped }), cancel: null });
 }
 $("bulkbtn").addEventListener("click", openBulk);
 $("b_cancel").addEventListener("click", closeBulk);
@@ -1983,6 +1989,8 @@ function openEdit(id) {
   set("e_call", q.callsign);
   set("e_freq", q.freq ? Number(q.freq).toFixed(4) : ""); set("e_rs", q.rs); set("e_rr", q.rr);
   $("e_st").innerHTML = [...new Set([...PROFILES, q.st])].map(p => `<option${p === q.st ? " selected" : ""}>${esc(p)}</option>`).join("");
+  // łączność już w Wavelogu — znak stacji bez zmiany (29.11, Marek: „zablokuj na razie”; zmiana zostałaby tylko tutaj)
+  $("e_st").disabled = !!q.linked; $("e_st").title = q.linked ? t("edit.st.linked") : "";
   set("e_loc", qsoLocText(q) || t("loc.col.unknown"));
   set("e_name", q.name); set("e_qth", q.qth); set("e_grid", q.grid); set("e_ref", refsToText(q)); set("e_comment", q.comment);
   showEditTags(); $("e_note").textContent = fix ? t("edit.modefixed", { old: q.mode, mode: fix.filter(Boolean).join("/") }) : "";
@@ -2527,7 +2535,7 @@ async function finishPush() {
   sync.pushing = false;
   const reps = sync.pushReports;
   const states = new Map(reps.flatMap(r => r.states));
-  for (const q of log) if (states.has(q.uuid)) { q.sync = states.get(q.uuid); q.sync_error = null; }
+  for (const q of log) if (states.has(q.uuid)) { q.sync = states.get(q.uuid); q.sync_error = null; if (q.sync === "ok") q.linked = true; }
   if (reps.some(r => r.fields_changed)) { try { await reloadFromDb(); } catch (e) { dbError(t("sync.reload.err"), e); } }
   else render();
   const sent = reps.reduce((n, r) => n + r.posted.n + r.post_dup_linked.n + r.patched.n + r.deleted_remote.n, 0);

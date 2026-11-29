@@ -29,6 +29,10 @@
   "field.submode": "Podrodzaj",
   "field.mhz": "MHz",
   "field.rst": "RST",
+  "edit.st.linked": "Łączność jest już w Wavelogu — znaku stacji na razie nie da się tu zmienić (zmiana zostałaby tylko w loggerze, w Wavelogu łączność zostałaby w logu starego konta). Przeniesienie do innego znaku i konta — w planach",
+  "bulk.st.skipped.title": "Część łączności bez zmiany znaku",
+  "bulk.st.skipped": "{n} zaznaczonych łączności jest już w Wavelogu — ich znaku stacji na razie nie da się zmienić (zmiana zostałaby tylko w loggerze). Pozostałe zmienione.",
+  "qso.err.st_linked": "łączność jest już w Wavelogu jako {0} — znaku stacji na razie nie da się zmienić",
   "field.st": "Mój znak",
   "field.wl": "Wavelog",
 
