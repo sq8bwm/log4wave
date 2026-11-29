@@ -186,6 +186,7 @@
   "sel.udp.title": "Wyślij zaznaczone łączności do włączonych celów UDP (⚙ → UDP)",
   "sel.clear.title": "Odznacz (Esc)",
   "cols.reset.title": "Przywróć domyślne szerokości kolumn",
+  "log.filter.clear.title": "Wyczyść filtry logu: znak z formularza i szukanie",
   "log.filter": "filtr: {n} z {total}",
   "log.wl.title": "Wysyłka do Waveloga: ⏳ czeka · ✓ wysłane · — wyłączona",
   "log.sync.err": "błąd zapisu do bazy",

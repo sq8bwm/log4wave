@@ -51,6 +51,16 @@ await p.click("#qclear"); await sleep(100);
 ok(await p.evaluate(() => $("call").value === "" && $("name").value === "" && $("rs").value === rstDefault() && document.activeElement.id === "call"),
    `„Wyczyść” — pola puste, raport domyślny (${await rst()}), kursor w znaku`);
 
+console.log("✕ czyszczenie filtrów logu:");
+ok(await p.$eval("#clrfilter", e => e.hidden), "bez filtra — przycisku nie ma");
+const all0 = await p.evaluate(() => filtered.length);
+await p.click("#call"); await p.type("#call", "SP"); await p.type("#search", "a"); await sleep(150);
+const f1 = await p.evaluate(() => ({ n: filtered.length, shown: !$("clrfilter").hidden }));
+ok(f1.shown && f1.n < all0, `znak „SP” + szukanie „a” — ${f1.n} z ${all0}, przycisk ✕ widoczny`);
+await p.click("#clrfilter"); await sleep(150);
+ok(await p.evaluate(a => $("call").value === "" && $("search").value === "" && filtered.length === a && $("clrfilter").hidden && document.activeElement.id === "call", all0),
+   "✕ — oba pola puste, cały log, przycisk znika, kursor w znaku");
+
 console.log("ustawienia → Emisje:");
 await set("FM", 145500000);
 await p.evaluate(() => { setSec = "modes"; openSettings(); }); await sleep(150);

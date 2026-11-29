@@ -179,6 +179,7 @@
   "sel.udp.title": "Send the selected contacts to the enabled UDP targets (⚙ → UDP)",
   "sel.clear.title": "Deselect (Esc)",
   "cols.reset.title": "Restore default column widths",
+  "log.filter.clear.title": "Clear the log filters: callsign from the form and search",
   "log.filter": "filter: {n} of {total}",
   "log.wl.title": "Upload to Wavelog: ⏳ pending · ✓ sent · — off",
   "log.sync.err": "database write error",

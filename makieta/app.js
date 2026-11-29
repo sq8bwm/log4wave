@@ -1007,6 +1007,12 @@ function showFieldMenu() {
   $("fieldbtn").title = t("search.fields.title", { list: all ? t("search.all") : [...fields].map(f => t(FIELDS[f])).join(", ") || "—" });
 }
 $("fieldbtn").addEventListener("click", () => $("fieldmenu").classList.toggle("open"));
+// ✕ obok „Pola” — oba filtry logu naraz (fragment znaku z formularza i szukanie), kursor wraca do znaku
+$("clrfilter").addEventListener("click", () => {
+  $("search").value = ""; $("call").value = "";
+  $("call").dispatchEvent(new Event("input", { bubbles: true }));   // render, panel korespondenta, podpowiedź z clustra
+  $("call").focus();
+});
 $("fieldmenu").addEventListener("change", e => {
   const f = e.target.dataset.f;
   if (f === "__all") fields = e.target.checked ? new Set(Object.keys(FIELDS)) : new Set();
@@ -1235,6 +1241,7 @@ function render() {
   renderWindow();
   for (const q of freshList) q.fresh = false; freshList = [];
   $("filterinfo").textContent = (frag || s) ? t("log.filter", { n: rows.length, total: log.length }) : "";
+  $("clrfilter").hidden = !(frag || s);
   $("count").textContent = t("status.count", { n: log.length });
   showSelBar();
 }
