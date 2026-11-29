@@ -1,6 +1,6 @@
 # Propozycje ikony Log4Wave
 
-**Stan 29.11.2026: w programie `gałka-k20s` — kreska 20 px, krótsza od zewnątrz (5 px) i od środka (10 px) (Marek: „miałaś rację, że 20 będzie lepsze”;
+**DECYZJA 29.11.2026 (Marek: „tak zostawiamy”): w programie `gałka-k20s` — kreska 20 px, krótsza od zewnątrz (5 px) i od środka (10 px) (Marek: „miałaś rację, że 20 będzie lepsze”;
 wcześniej przez chwilę k24); gałka w pasku radia
 przerobiona na wzór ikony. Komplet ikon: źródło SVG → PNG 1024 px → `npx @tauri-apps/cli icon … -o <katalog tymczasowy>` (z katalogu
 `aplikacja`), potem podmienić tylko pliki z listy `bundle.icon` + `icon.png`; po podmianie `touch src/main.rs` — inaczej cargo nie
