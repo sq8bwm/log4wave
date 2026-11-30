@@ -93,9 +93,18 @@ const MAIN = ["POTA", "WWFF", "SOTA", "IOTA"];
 // lista z pota.app (adif/pota-programy.js); kształt bez znanego prefiksu to inny program (DME…) albo stara referencja (K-1234)
 const POTA_PREFIXES = new Set((window.POTA_PROGRAMS && window.POTA_PROGRAMS.prefixes) || []);
 const potaKnown = ref => !POTA_PREFIXES.size || POTA_PREFIXES.has(String(ref).split("-")[0].toUpperCase());
+// LLOTA (30.11, Marek: spot „POTA PL-0620 - LLOTA LLPL-0451”): referencja jak POTA (kraj + numer), w logu Marka z Waveloga
+// MY_SIG=LLOTA, MY_SIG_INFO=PL-0137 — tak zapisujemy (SIG=LLOTA, SIG_INFO=PL-0451). W spotach: „LLOTA PL-0495”,
+// „LLOTA:PL-0473”, „LLPL-0451”, „LLOTAPL-0451” — bez tego numer po „LLOTA” był brany za POTA (PL-0495 to też kształt POTA).
+const LLOTA_REF = "([A-Z]{2}-\\d{4,5})";
+function normLlota(text) {
+  return String(text || "").toUpperCase()
+    .replace(new RegExp("\\bLLOTA[\\s:]*(?:LL)?" + LLOTA_REF + "\\b", "g"), "LLOTA:$1")
+    .replace(new RegExp("(^|[^A-Z0-9:])LL" + LLOTA_REF + "\\b", "g"), "$1LLOTA:$2");
+}
 function parseRefs(text) {
   let sigUsed = false;
-  return String(text || "").toUpperCase().split(/[\s,;]+/).filter(Boolean).map(tok => {
+  return normLlota(text).split(/[\s,;]+/).filter(Boolean).map(tok => {
     const m = tok.match(/^([A-Z0-9]+):(.+)$/);
     const r = m ? { prog: m[1], ref: m[2], ok: true, explicit: true }
       : (hit => hit ? { prog: hit[0], ref: tok, ok: true } : { prog: "?", ref: tok, ok: false, why: t("refs.badformat") })(REF_RULES.find(([, rx]) => rx.test(tok)));
@@ -3372,11 +3381,12 @@ function useSpot(s) {   // lista spotów i mapa: radio na częstotliwość i emi
   $("call").focus();
 }
 let spotRefText = "";
-// referencje w komentarzu spota — reguły jak w polu „Referencje” (REF_RULES: WWFF, SOTA, IOTA, POTA), bez powtórzeń
+// referencje w komentarzu spota — reguły jak w polu „Referencje” (REF_RULES: WWFF, SOTA, IOTA, POTA) + LLOTA, bez powtórzeń
 function spotRefs(comment) {
   const out = [];
-  for (const raw of String(comment || "").toUpperCase().split(/[\s,;()]+/)) {
+  for (const raw of normLlota(comment).split(/[\s,;()]+/)) {
     let tok = raw.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, "");
+    if (new RegExp("^LLOTA:" + LLOTA_REF + "$").test(tok)) { if (!out.includes(tok)) out.push(tok); continue; }
     // nazwa programu sklejona z referencją („POTAES-0332”, „WWFFSPFF-0001”, „SOTASP/BZ-001”) — 29.11, zrzut Marka
     const glued = tok.match(/^(POTA|WWFF|SOTA|IOTA)([A-Z0-9].*)$/);
     if (glued && REF_RULES.some(([p, rx]) => p === glued[1] && rx.test(glued[2]))) tok = glued[2];

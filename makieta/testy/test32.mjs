@@ -690,6 +690,14 @@ console.log("DX Cluster:");
   ok(await p.evaluate(() => parseRefs("K-1234").every(r => r.ok)), "ostrzeżenie nie blokuje zapisu (referencja poprawna)");
   await p.$eval("#ref", e => { e.value = "PL-0371"; e.dispatchEvent(new Event("input", { bubbles: true })); });
   ok(await p.evaluate(() => !document.querySelector("#reftags .tag").classList.contains("warn")), "„PL-0371” — znany program, bez ostrzeżenia");
+  // LLOTA (30.11): SIG=LLOTA, SIG_INFO bez „LL” (jak MY_SIG_INFO=PL-0137 w Wavelogu Marka); numer po „LLOTA” to nie POTA
+  for (const [c, want] of [["POTA PL-0620 - LLOTA LLPL-0451", '["PL-0620","LLOTA:PL-0451"]'], ["PL-0825 PL-0884 LLOTA PL-0495", '["PL-0825","PL-0884","LLOTA:PL-0495"]'],
+      ["LLOTA:PL-0473 POTA PL-0829", '["LLOTA:PL-0473","PL-0829"]'], ["SQ9MDF/P PL-1943 SPFF-0505 + LLOTA PL-0220", '["PL-1943","SPFF-0505","LLOTA:PL-0220"]'], ["LLOTAPL-0451", '["LLOTA:PL-0451"]']]) {
+    const got = JSON.stringify(await refsOfComment(c)); ok(got === want, `spot „${c}” → ${got}`);
+  }
+  const ll = await p.evaluate(() => parseRefs("pl-0371 llota pl-0137").map(r => [r.prog, r.ref, r.ok].join(" ")));
+  ok(JSON.stringify(ll) === '["POTA PL-0371 true","LLOTA PL-0137 true"]', `ręcznie „pl-0371 llota pl-0137” → ${JSON.stringify(ll)}`);
+  ok(await p.evaluate(() => JSON.stringify(parseRefs("LLPL-0451").map(r => [r.prog, r.ref, !!r.warn]))) === '[["LLOTA","PL-0451",false]]', "ręcznie „LLPL-0451” → LLOTA PL-0451, bez ostrzeżenia POTA");
   await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
   // przewinięta lista zostaje na tym samym spocie przy odświeżeniu (28.11); na górze — zostaje na górze
   await p.evaluate(() => { const E = x => window.FAKE.emitEv("dxc", x), t0 = new Date().toISOString().slice(11, 16).replace(":", "");
