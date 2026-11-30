@@ -793,7 +793,7 @@ console.log("DX Cluster:");
 console.log("WSJT-X przez UDP:");
 {
   const uc = (await calls(p, "udp_config"))[0];
-  ok(uc && uc.cfg.enabled && JSON.stringify(uc.cfg.listeners) === '["224.0.0.222:2239","127.0.0.1:2238"]', `start: udp_config z adresami Marka (${JSON.stringify(uc && uc.cfg)})`);
+  ok(uc && uc.cfg.enabled && JSON.stringify(uc.cfg.listeners) === '["127.0.0.1:2237"]', `start: udp_config z adresem domyślnym WSJT-X (${JSON.stringify(uc && uc.cfg)})`);
   await p.evaluate(() => {
     window.FAKE.emitEv("wsjtx", { type: "listen", listener: "224.0.0.222:2239", ok: true, error: null });
     window.FAKE.emitEv("wsjtx", { type: "listen", listener: "127.0.0.1:2238", ok: true, error: null });

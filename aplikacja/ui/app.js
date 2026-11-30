@@ -2875,9 +2875,11 @@ if (APP) {
 
 // ---------- WSJT-X przez UDP (krok 5, wsjtx.rs) ----------
 // Nasłuch na kilku adresach (u Marka: multicast 224.0.0.222:2239 — WSJT-X SQ8BWM, razem z GridTrackerem; 127.0.0.1:2238 —
-// WSJT-X SQ8BWA). Łączność z „Logged ADIF” zapisuje część systemowa i przysyła zdarzeniem „qso” — tu do logu i od razu
-// do Waveloga. Pasek stanu: instancje WSJT-X widziane w ostatnich 30 s, błąd nasłuchu, ostatnio zapisana łączność.
-const UDP_DEFAULT = { enabled: true, listeners: ["224.0.0.222:2239", "127.0.0.1:2238"] };
+// WSJT-X SQ8BWA — zapisane w ustawieniach). Łączność z „Logged ADIF” zapisuje część systemowa i przysyła zdarzeniem „qso” — tu
+// do logu i od razu do Waveloga. Pasek stanu: instancje WSJT-X widziane w ostatnich 30 s, błąd nasłuchu, ostatnio zapisana łączność.
+// Domyślnie (30.11, Marek: „tak”) sam 127.0.0.1:2237 — port WSJT-X z instalacji; tylko ten komputer, więc zapora Windows nie
+// pyta (wcześniej domyślny multicast 224.0.0.222:2239 = nasłuch na wszystkich kartach → okno zapory przy pierwszym starcie).
+const UDP_DEFAULT = { enabled: true, listeners: ["127.0.0.1:2237"] };
 let udpCfg = Object.assign({}, UDP_DEFAULT, JSON.parse(localStorage.getItem("makieta-udp-in") || "{}"));
 const wsjtx = { listeners: {}, seen: {}, last: null, grid: {} };   // grid: instancja → niezgodny lokator programu
 function wsjtxStatus() {

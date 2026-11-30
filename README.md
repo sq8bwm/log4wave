@@ -31,15 +31,18 @@ Polski i angielski interfejs.
 - Wavelog z API v2 (gałąź `dev`) — do synchronizacji; bez niego logger działa lokalnie.
 - Opcjonalnie: rigctld / wfweb (CAT), WSJT-X, internet (Wavelog, cluster, mapa).
 
-## Pierwsze uruchomienie na Windows
+## WSJT-X i zapora Windows
 
-Przy pierwszym starcie (i po aktualizacji programu) Zapora Windows Defender pyta, czy zezwolić Log4Wave na dostęp do sieci.
-Pyta, bo logger nasłuchuje łączności z WSJT-X / JTDX przez UDP — domyślnie także na adresie multicast `224.0.0.222:2239`,
-czyli na wszystkich kartach sieciowych. Wystarczy zezwolić w **sieciach prywatnych**.
+Log4Wave odbiera łączności z WSJT-X / JTDX / MSHV przez UDP. Domyślnie nasłuchuje na `127.0.0.1:2237` — to adres i port,
+które WSJT-X ma ustawione po instalacji, więc działa bez zmian po obu stronach. Adresy nasłuchu: Ustawienia → UDP.
 
-Po odmowie logger działa normalnie (Wavelog, CAT, DX Cluster i mapa to połączenia wychodzące, zapora ich nie blokuje),
-ale łączności z WSJT-X uruchomionego na innym komputerze nie dojdą. Decyzję można zmienić później w ustawieniach zapory
-(„Zezwalaj aplikacji na dostęp przez Zaporę Windows”), a adresy nasłuchu — w Log4Wave: Ustawienia → UDP.
+- **Port zajęty** (pasek stanu: „port zajęty przez inny program?”): na `2237` słucha już np. JTAlert albo GridTracker, a zwykły
+  port może mieć tylko jeden program. Wtedy w WSJT-X (Settings → Reporting → UDP Server) ustawić adres multicast, np.
+  `224.0.0.222`, port `2239`, i ten sam adres wpisać w Log4Wave oraz w pozostałych programach — multicast słyszą wszystkie naraz.
+- **Zapora Windows** pyta o dostęp do sieci, gdy nasłuch obejmuje karty sieciowe (multicast albo adres inny niż `127.0.0.1`).
+  Wystarczy zezwolić w **sieciach prywatnych**. Po odmowie logger działa normalnie (Wavelog, CAT, DX Cluster i mapa to
+  połączenia wychodzące), tylko łączności z WSJT-X na innym komputerze nie dojdą. Decyzję można zmienić w ustawieniach zapory
+  („Zezwalaj aplikacji na dostęp przez Zaporę Windows”).
 
 ## Budowanie
 
@@ -70,5 +73,6 @@ GPL-3.0 — zob. [LICENSE](LICENSE).
 **English:** Log4Wave is an amateur radio logger for the desktop — an offline companion for Wavelog: fast QSO entry,
 CAT via rigctld, two-way sync with Wavelog (API v2), WSJT-X UDP, DX Cluster, OpenStreetMap map. Polish and English UI.
 Not affiliated with Wavelog or Log4OM. Early version; daily use on Linux, Windows/macOS builds via GitHub Actions.
-On Windows, allow network access for private networks when the firewall asks (UDP listener for WSJT-X).
+WSJT-X: listens on 127.0.0.1:2237 by default (WSJT-X's own default); for several programs at once use multicast (e.g. 224.0.0.222:2239) —
+on Windows the firewall then asks for network access: allow it for private networks.
 Licensed under GPL-3.0.
