@@ -3278,7 +3278,7 @@ function renderSpots() {
     if (tr) anchor = { key: tr.dataset.spot, off: tr.getBoundingClientRect().top - top };
   }
   el.innerHTML = head + `<div class="sq"${spotFindOpen ? "" : " hidden"}></div><div class="list">${rows ? `<table>${rows}</table>`
-    : `<div class="note">${esc(t(sq.pos.length || sq.neg.length ? "dxc.search.none" : dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;
+    : dxcNoCall() ? "" : `<div class="note">${esc(t(sq.pos.length || sq.neg.length ? "dxc.search.none" : dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;   // bez znaku — co zrobić, mówi nagłówek
   el.querySelector(".sq").appendChild(inp);
   if (had) { inp.focus(); try { inp.setSelectionRange(a, b); } catch (e) { /* bez zaznaczenia */ } }
   const list = el.querySelector(".list");

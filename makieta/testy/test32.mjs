@@ -589,8 +589,8 @@ console.log("DX Cluster:");
   // („off”), a okno pisało „Łączenie…” bez końca; ma powiedzieć, czego brakuje, i połączyć się samo, gdy znaki dojdą
   const saveProf = await p.evaluate(() => { const s = [...PROFILES]; PROFILES.length = 0; dxcLoginCheck(); window.FAKE.emitEv("dxc", { type: "off" }); return s; });
   await sleep(100);
-  const nc = await p.evaluate(() => ({ cfg: window.FAKE.calls.filter(c => c[0] === "dxc_config").at(-1)?.[1]?.cfg, head: $("spots").querySelector(".head").textContent, bad: !!$("spots").querySelector(".head .bad") }));
-  ok(nc.cfg && nc.cfg.call === "" && /Brak znaku do logowania/.test(nc.head) && !/Łączenie/.test(nc.head) && nc.bad, `bez znaku — „${nc.head.slice(0, 60)}…”, czerwona kropka (${JSON.stringify(nc.cfg && nc.cfg.call)})`);
+  const nc = await p.evaluate(() => ({ cfg: window.FAKE.calls.filter(c => c[0] === "dxc_config").at(-1)?.[1]?.cfg, head: $("spots").querySelector(".head").textContent, list: $("spots").textContent, bad: !!$("spots").querySelector(".head .bad") }));
+  ok(nc.cfg && nc.cfg.call === "" && /Brak znaku do logowania/.test(nc.head) && !/Łączenie/.test(nc.head) && nc.bad && !/Czekam/.test(nc.list), `bez znaku — „${nc.head.slice(0, 60)}…”, czerwona kropka (${JSON.stringify(nc.cfg && nc.cfg.call)})`);
   await p.evaluate(s => { PROFILES.push(...s); dxcLoginCheck(); }, saveProf); await sleep(100);
   ok((await calls(p, "dxc_config")).at(-1).cfg.call === "SQ8BWM-2", "znaki doszły — połączenie od nowa ze znakiem z profilu");
   ok(await p.evaluate(() => !$("spotside").hidden && $("spots").parentElement.id === "spotside" && $("spotside").getBoundingClientRect().height > $("tablewrap").getBoundingClientRect().height * 0.8),
