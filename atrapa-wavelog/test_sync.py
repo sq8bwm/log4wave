@@ -285,8 +285,9 @@ try:
     rep, _ = sync()
     yv = q("SELECT name, name_ascii, sync_state FROM qso WHERE id = ?", Y[0])[0]
     ok(yv == ("Zmiana w WL", None, "synced"), f"zmiana w Wavelogu: tutaj nowa wartość, wersja ASCII wyczyszczona {yv}")
-    # konflikty R i S z części o wysyłce są celowo nierozstrzygnięte — nowych być nie może
-    ok(rep["patched"]["n"] == rep["posted"]["n"] == 0 and rep["conflicts"]["n"] == 2 and all(R[1] != x and "Push" in x or "usunięta" in x for x in rep["conflicts"]["ex"]),
+    # konflikty R i S z części o wysyłce są celowo nierozstrzygnięte — nowych być nie może (przykłady od 30.11 jako klucz +
+    # argumenty — sync.rs: ex; „usunięta w Wavelogu, a zmieniona tutaj” = deleted_remote_changed_here)
+    ok(rep["patched"]["n"] == rep["posted"]["n"] == 0 and rep["conflicts"]["n"] == 2 and all(R[1] != x and "Push" in x or "deleted_remote_changed_here" in x for x in rep["conflicts"]["ex"]),
        f"pełny przebieg: nic nie wysłane masowo (bez zmian {rep['unchanged']}, wysłane zmiany {rep['patched']}, nowe {rep['posted']}, konflikty {rep['conflicts']})")
 
     print("skrypt wyrównania polskich liter (narzedzia/wyrownaj-polskie-litery.py):")

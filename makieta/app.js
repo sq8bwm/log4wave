@@ -900,6 +900,12 @@ async function locationsAfterPush() {
 }
 const locWlState = l => l.station_id ? t("loc.wl.st", { id: l.station_id }) + (l.note ? " ⚠" : "") : l.pending ? t("loc.wl.pending")
   : l.account_id == null ? t("loc.wl.local") : t("loc.wl.nostation");
+// konta Waveloga powiązane z lokalizacją (location_account; 30.11 — dawniej widać było tylko konto główne): jedna stacja klubowa
+// bywa widziana kilkoma tokenami (SN0LPU — token Marka i Agnieszki). Główne pierwsze.
+const locWlAccounts = l => {
+  const ids = [...new Set([l.account_id, ...(l.accounts || [])].filter(id => id != null))];
+  return ids.map(id => (ACCS.find(a => a.id === id) || {}).name).filter(Boolean);
+};
 function toggleExtra(p) { extras.has(p) ? extras.delete(p) : extras.set(p, matchLocation(p)); showProfiles(); }
 // ---- listy rozwijane na pasku (26.11, Marek: „wysokość menu, żeby nie było przewijania”) ----
 // WebKitGTK rozwija <select> listą GTK: wysokość poza CSS (przewijanie przy kilku pozycjach), kolory systemowe. Rozwija więc okno:
@@ -2248,7 +2254,7 @@ function showSettings() {
       <table class="st"><tr><th>${esc(t("settings.prof.call"))}</th><th>${esc(t("settings.prof.loc"))}</th><th>${esc(t("field.grid"))}</th><th>${esc(t("field.refs"))}</th><th>Wavelog</th></tr>` +
       (PROFILES.length ? "" : `<tr><td colspan="5" class="note">${esc(t("settings.prof.none"))}</td></tr>`) +
       PROFILES.map(pr => (LOCATIONS[pr] || []).map((l, i) => `<tr><td>${i ? "" : `<b>${esc(pr)}</b>`}</td><td><button class="mini" data-locedit="${l.id}" data-call="${esc(pr)}" title="${esc(t("loc.edit"))}">✎</button> ${esc(locLabel(l))}${l.active ? " ★" : ""}</td><td>${esc(l.grid)}</td><td>${(l.refs || []).map(([p, r]) => tag({ prog: p, ref: r, ok: true })).join(" ")}</td>` +
-        `<td class="meta"${l.note ? ` title="${esc(l.note)}" style="color:var(--warn)"` : ""}>${esc(locWlState(l))}</td></tr>`).join("")).join("") +
+        `<td class="meta"${l.note ? ` title="${esc(l.note)}" style="color:var(--warn)"` : ""}>${esc(locWlState(l))}${(n => n.length ? `<br><small>${esc(n.join(", "))}</small>` : "")(locWlAccounts(l))}</td></tr>`).join("")).join("") +
       `</table>` + opAssignHtml() + plan("settings.prof.plan"),
     cat: () => `<h4>${esc(t("settings.sec.cat"))}</h4><fieldset${APP ? "" : " disabled"}><legend>${esc(t("settings.cat.legend"))}</legend>
       ${fld("settings.cat.source", `<select id="catsrc"><option value="rigctld"${catCfg.enabled ? " selected" : ""}>rigctld (Hamlib NET)</option><option value="manual"${catCfg.enabled ? "" : " selected"}>${esc(t("settings.cat.manual"))}</option></select>`)}
@@ -2766,14 +2772,27 @@ const R_KEYS = { remote_total: "sync.r.remote_total", unchanged: "sync.r.unchang
   posted: "sync.r.posted", post_dup_linked: "sync.r.post_dup_linked", patched: "sync.r.patched", stored_differently: "sync.r.stored_differently",
   deleted_remote: "sync.r.deleted_remote", errors: "sync.r.errors" };
 const R_ORDER = Object.keys(R_KEYS);
+// przykłady z części systemowej jako klucz z argumentami („\x1f klucz \x1f arg…”, sync.rs: ex / EX_PL) — tłumaczone tutaj (30.11)
+const EX_KEYS = { linked_shared: "sync.ex.linked_shared", linked: "sync.ex.linked", same_data: "sync.ex.same_data", new_loc: "sync.ex.new_loc",
+  station_not_created: "sync.ex.station_not_created", created: "sync.ex.created", created_existing: "sync.ex.created_existing",
+  station_updated: "sync.ex.station_updated", station_update_refused: "sync.ex.station_update_refused", deleted_here_kept: "sync.ex.deleted_here_kept",
+  remote_edit: "sync.ex.remote_edit", conflict_both: "sync.ex.conflict_both", merged: "sync.ex.merged", bad_time: "sync.ex.bad_time",
+  stored_diff: "sync.ex.stored_diff", changed_here_deleted_remote: "sync.ex.changed_here_deleted_remote",
+  deleted_remote_changed_here: "sync.ex.deleted_remote_changed_here", token_unlinked: "sync.ex.token_unlinked", station_gone: "sync.ex.station_gone",
+  link_diff: "sync.ex.link_diff", foreign: "sync.ex.foreign", push_interrupted: "sync.ex.push_interrupted" };
+function exText(s) {
+  s = String(s ?? ""); if (s[0] !== "\x1f") return s;
+  const [key, ...args] = s.slice(1).split("\x1f");
+  return EX_KEYS[key] ? t(EX_KEYS[key], Object.fromEntries(args.map((a, i) => [i, a]))) : [key, ...args].join(" ");
+}
 const SUMMARY = R_ORDER.slice(0, R_ORDER.indexOf("plan_post")), SUMMARY_SENT = R_ORDER.slice(R_ORDER.indexOf("posted"));
 const num = v => typeof v === "number" ? v : v && typeof v.n === "number" ? v.n : 0;
 function bucketHtml(r, k) {
   const v = r[k], n = num(v);
-  const ex = v && v.ex && v.ex.length ? v.ex.join("\n") + (v.n > v.ex.length ? "\n" + t("sync.r.more", { n: v.n - v.ex.length }) : "") : "";
+  const ex = v && v.ex && v.ex.length ? v.ex.map(exText).join("\n") + (v.n > v.ex.length ? "\n" + t("sync.r.more", { n: v.n - v.ex.length }) : "") : "";
   const extra = k === "linked_now" && Object.keys(r.link_diffs || {}).length ? " " + t("sync.r.diffs", { list: Object.entries(r.link_diffs).map(([f, c]) => `${fieldLabel(f)} ${c}`).join(", ") }) : "";
   const row = `<tr><td>${esc(t(R_KEYS[k]))}${esc(extra)}</td><td class="n">${n}</td></tr>`;
-  const exAll = [ex, k === "linked_now" && r.link_diff_ex.n ? r.link_diff_ex.ex.join("\n") : "", k === "no_station_total" ? r.no_station.ex.join("\n") : ""].filter(Boolean).join("\n");
+  const exAll = [ex, k === "linked_now" && r.link_diff_ex.n ? r.link_diff_ex.ex.map(exText).join("\n") : "", k === "no_station_total" ? r.no_station.ex.join("\n") : ""].filter(Boolean).join("\n");
   return exAll ? row + `<tr><td colspan="2"><details><summary class="meta">${esc(t("sync.r.examples"))}</summary><div class="ex">${esc(exAll)}</div></details></td></tr>` : row;
 }
 function showSyncReport() {

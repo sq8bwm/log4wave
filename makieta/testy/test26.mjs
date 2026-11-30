@@ -183,6 +183,11 @@ const forms_ = await p.evaluate(() => [1, 2, 5, 12, 22, 25].map(n => t("qso.dele
 const want = ["Usunąć 1 zaznaczoną łączność?", "Usunąć 2 zaznaczone łączności?", "Usunąć 5 zaznaczonych łączności?",
               "Usunąć 12 zaznaczonych łączności?", "Usunąć 22 zaznaczone łączności?", "Usunąć 25 zaznaczonych łączności?"];
 forms_.forEach((f, i) => ok(f === want[i], `pl ${[1, 2, 5, 12, 22, 25][i]}: „${f}”`));
+// przykłady raportu synchronizacji z części systemowej (klucz + argumenty, sync.rs: ex) — w języku okna (30.11)
+const exs = await p.evaluate(() => { const l = LANG, m = "\x1flinked\x1f„Dom” #5\x1f16", c = "\x1fchanged_here_deleted_remote\x1f2026-11-30 12:00 SP9X 20m SSB [SQ8BWM]";
+  setLang("pl"); const pl = [exText(m), exText(c), exText("zwykły")]; setLang("en"); const en = [exText(m), exText(c)]; setLang(l); return { pl, en }; });
+ok(exs.pl[0] === "„Dom” #5 → lokalizacja 16" && exs.en[0] === "„Dom” #5 → location 16" && /changed here, but deleted in Wavelog$/.test(exs.en[1])
+   && /zmieniona tutaj, a w Wavelogu usunięta$/.test(exs.pl[1]) && exs.pl[2] === "zwykły", `przykłady raportu w języku okna: ${JSON.stringify(exs)}`);
 const enForms = await p.evaluate(() => { const l = LANG; setLang("en"); const r = [1, 2].map(n => t("qso.delete.selected.title", { n })); setLang(l); return r; });
 ok(enForms.join(" | ") === "Delete 1 selected QSO? | Delete 2 selected QSOs?", `en 1/2: „${enForms.join(" | ")}”`);
 // przez interfejs: zaznaczenie 2 i 5 wierszy (Ctrl+klik) i Delete

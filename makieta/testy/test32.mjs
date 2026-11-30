@@ -1277,6 +1277,12 @@ console.log("nowa lokalizacja:");
   await p.evaluate(() => { setSec = "profiles"; openSettings(); }); await sleep(150);
   const tb = await p.evaluate(() => $("setmenu").innerText);
   ok(/stacja #31/.test(tb) && /bez stacji/.test(tb) && /tylko w loggerze/.test(tb), "ustawienia → Profile i lokalizacje: kolumna Wavelog (stacja #31, bez stacji, tylko w loggerze)");
+  // wszystkie konta lokalizacji, nie tylko główne (30.11): stacja klubowa widziana dwoma tokenami
+  const wlAcc = await p.evaluate(() => { const saved = ACCS, l = Object.values(LOCATIONS).flat().find(x => x.station_id === 31), keep = [l.account_id, l.accounts];
+    ACCS = [{ id: 1, name: "SQ8BWM" }, { id: 7, name: "SN0LPU op SQ8BWA" }]; l.account_id = 1; l.accounts = [1, 7];
+    openSettings(); const cell = [...document.querySelectorAll("#setmenu td.meta")].find(td => /stacja #31/.test(td.textContent)).innerText;
+    ACCS = saved; [l.account_id, l.accounts] = keep; openSettings(); return cell; });
+  ok(/stacja #31\s+SQ8BWM, SN0LPU op SQ8BWA/.test(wlAcc), `kolumna Wavelog: wszystkie konta lokalizacji, główne pierwsze („${wlAcc.replace(/\n/g, " | ")}”)`);
   await p.click("#locnew2"); await sleep(100);
   ok(await p.evaluate(() => !!$("locdlg")), "przycisk w ustawieniach otwiera okno");
   await p.keyboard.press("Escape"); await sleep(50);
