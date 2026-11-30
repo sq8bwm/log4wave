@@ -416,6 +416,29 @@ console.log("wysyłka łączności przez UDP:");
   const rs = (await calls(p, "udp_resend")).at(-1);
   ok(rs && rs.uuids.length === 2, "→ udp_resend dla zaznaczonych");
   ok(await p.$eval("#udpstat", e => !e.hidden && /wysłano 2 datagramy/.test(e.textContent)), "pasek stanu: wysłano");
+  // okno pyta tylko o cele, do których łączności naprawdę pójdą (28.11, zrzut Marka: SP0TEST na SQ8BWM, a w oknie RadioDyplom
+  // Bridge ustawiony tylko dla SQ8BWA i SP0PYL)
+  {
+    const saved = await p.evaluate(() => JSON.stringify(udpOut));
+    const st = await p.evaluate(() => { udpOut = [{ name: "Most", host: "127.0.0.1", port: 22060, format: "adif", enabled: true, profiles: ["SQ8BWA"], ascii: false, from_udp: false },
+      { name: "Wyłączony", host: "127.0.0.1", port: 22061, format: "adif", enabled: false, profiles: [], ascii: false, from_udp: false }];
+      log[2]._st = log[2].st; log[2].st = "SQ8BWA";   // dane testu mają tylko SQ8BWM — na czas próby jedna na SQ8BWA
+      const m = log.filter(q => q.st === "SQ8BWM").slice(0, 2), a = log.filter(q => q.st === "SQ8BWA").slice(0, 1);
+      sel.clear(); sel.add(m[0]._id); paintSel(); return [m.length, a.length]; });
+    ok(st[0] === 2 && st[1] === 1, `w danych przykładowych łączności SQ8BWM i SQ8BWA (${st})`);
+    ok(await p.$eval("#udpbtn", e => e.hidden), "zaznaczona tylko łączność SQ8BWM, cel tylko dla SQ8BWA — przycisku nie ma (nic by nie poszło)");
+    await p.evaluate(() => { for (const q of [...log.filter(q => q.st === "SQ8BWM").slice(0, 2), ...log.filter(q => q.st === "SQ8BWA").slice(0, 1)]) sel.add(q._id); paintSel(); });
+    ok(await p.$eval("#udpbtn", e => !e.hidden && e.textContent === "UDP (3) ➤"), "2 × SQ8BWM + 1 × SQ8BWA — przycisk jest");
+    const n0 = (await calls(p, "udp_resend")).length;
+    await p.click("#udpbtn"); await sleep(100);
+    const dlg = await p.evaluate(() => $("uidlg").innerText);
+    ok(/Wysłać 1 łączność przez UDP/.test(dlg) && /Most \(127\.0\.0\.1:22060\) — 1 łączność/.test(dlg) && !/Wyłączony|22061/.test(dlg)
+       && /Pominięte 2 łączności — znak stacji spoza znaków celów: SQ8BWM ×2/.test(dlg), `okno: tylko cel, do którego pójdzie, z liczbą; pominięte wymienione (${dlg.replace(/\n/g, " | ").slice(0, 200)})`);
+    await p.click("#uidlg-ok"); await sleep(150);
+    const r2 = await calls(p, "udp_resend");
+    ok(r2.length === n0 + 1 && r2.at(-1).uuids.length === 1, "→ udp_resend tylko dla łączności, która pójdzie");
+    await p.evaluate(s => { udpOut = JSON.parse(s); log[2].st = log[2]._st; delete log[2]._st; sel.clear(); for (const q of log.slice(0, 2)) sel.add(q._id); paintSel(); }, saved);
+  }
   await p.evaluate(() => window.FAKE.emitEv("udp", { uuid: "u1", call: "TE5TAA", sent: [{ target: "RadioDyplom Bridge", ok: false, error: "127.0.0.1:12060: Connection refused" }] }));
   await sleep(50);
   ok(await p.$eval("#udpstat", e => e.className === "bad" && /TE5TAA — błąd/.test(e.textContent)), "błąd wysyłki nowej łączności — na czerwono");

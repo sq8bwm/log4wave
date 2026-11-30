@@ -396,6 +396,7 @@
   "udp.status.title": "Sending contacts via UDP — click: ⚙ → UDP",
   "udp.resend.title": {"one": "Send {n} contact via UDP?", "other": "Send {n} contacts via UDP?"},
   "udp.resend.message": "To: {to}.\nNote: if the program on the other side is running (e.g. the bridge during an event), each one lands in its log as a contact — send only real contacts that are missing there. The RadioDyplom bridge drops duplicates itself.",
+  "udp.resend.skip": {"one": "{n} contact skipped — station callsign not among the targets' callsigns: {list}.", "other": "{n} contacts skipped — station callsign not among the targets' callsigns: {list}."},
   "udp.resend.ok": "Send",
   "udp.resend.n": {"one": "{n} contact", "other": "{n} contacts"},
   "udp.resend.done": {"one": "UDP: {n} datagram sent", "other": "UDP: {n} datagrams sent"},

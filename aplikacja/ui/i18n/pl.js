@@ -408,6 +408,7 @@
   "udp.status.title": "Wysyłka łączności przez UDP — kliknij: ⚙ → UDP",
   "udp.resend.title": {"one": "Wysłać {n} łączność przez UDP?", "few": "Wysłać {n} łączności przez UDP?", "many": "Wysłać {n} łączności przez UDP?", "other": "Wysłać {n} łączności przez UDP?"},
   "udp.resend.message": "Do: {to}.\nUwaga: jeśli program po drugiej stronie działa (np. mostek podczas akcji), każda trafi do jego logu jako łączność — wysyłaj tylko prawdziwe łączności, których tam brakuje. Mostek RadioDyplom sam odrzuca duplikaty.",
+  "udp.resend.skip": {"one": "Pominięta {n} łączność — znak stacji spoza znaków celów: {list}.", "few": "Pominięte {n} łączności — znak stacji spoza znaków celów: {list}.", "many": "Pominiętych {n} łączności — znak stacji spoza znaków celów: {list}.", "other": "Pominięte {n} łączności — znak stacji spoza znaków celów: {list}."},
   "udp.resend.ok": "Wyślij",
   "udp.resend.n": {"one": "{n} łączność", "few": "{n} łączności", "many": "{n} łączności", "other": "{n} łączności"},
   "udp.resend.done": {"one": "UDP: wysłano {n} datagram", "few": "UDP: wysłano {n} datagramy", "many": "UDP: wysłano {n} datagramów", "other": "UDP: wysłano {n} datagramu"},

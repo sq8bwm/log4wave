@@ -1806,8 +1806,9 @@ function showSelBar() {
   $("selinfo").textContent = sel.size > 1 ? t("sel.info", { n: sel.size }) : "";
   $("bulkbtn").hidden = sel.size < 2; $("selclear").hidden = sel.size === 0;
   $("bulkbtn").textContent = t("sel.bulk", { n: sel.size });
-  // tylko przy włączonym celu (23.11, Marek: przycisk, który nic nie robi, zaśmieca interfejs)
-  $("udpbtn").hidden = !APP || sel.size === 0 || !(udpOut || []).some(x => x.enabled);
+  // tylko gdy któraś z zaznaczonych łączności ma dokąd pójść (23.11, Marek: przycisk, który nic nie robi, zaśmieca interfejs;
+  // 30.11: także znaki stacji celów — łączności SQ8BWM przy celu tylko dla SQ8BWA nie pójdą nigdzie)
+  $("udpbtn").hidden = !APP || sel.size === 0 || !udpPlan(log.filter(x => sel.has(x._id))).targets.length;
   $("udpbtn").textContent = t("sel.udp", { n: sel.size }); $("udpbtn").title = t("sel.udp.title");
   // przenoszenie do innej lokalizacji: zaznaczone jednego znaku, który ma co najmniej dwie lokalizacje (24.11)
   const mc = moveCall();
@@ -2986,10 +2987,24 @@ if (APP) {
   setInterval(udpStatus, 15000);
   setTimeout(applyUdpOut, 0);
 }
+// które cele dostaną które łączności — ten sam filtr co udp_out::send przy ręcznej wysyłce: cel włączony, znak stacji łączności
+// wśród znaków celu (pusta lista = wszystkie). 28.11 (zrzut Marka): okno wymieniało każdy włączony cel, także ten, do którego
+// zaznaczona łączność nie szła (SP0TEST na SQ8BWM — RadioDyplom Bridge tylko dla SQ8BWA i SP0PYL).
+function udpPlan(qs) {
+  const st = q => String(q.st || "").trim().toUpperCase();
+  const targets = (udpOut || []).filter(x => x.enabled)
+    .map(x => ({ x, qs: qs.filter(q => !(x.profiles || []).length || x.profiles.some(p => String(p).trim().toUpperCase() === st(q))) }))
+    .filter(r => r.qs.length);
+  const covered = new Set(targets.flatMap(r => r.qs));
+  return { targets, qs: qs.filter(q => covered.has(q)), skipped: qs.filter(q => !covered.has(q)) };
+}
 $("udpbtn").addEventListener("click", async () => {
-  const qs = log.filter(x => sel.has(x._id));
-  const on = udpOut.filter(x => x.enabled).map(x => `${x.name} (${x.host}:${x.port})`);
-  if (!(await uiDialog({ title: t("udp.resend.title", { n: qs.length }), message: t("udp.resend.message", { to: on.join(", ") }), ok: t("udp.resend.ok") }))) return;
+  const plan = udpPlan(log.filter(x => sel.has(x._id))), qs = plan.qs;
+  if (!qs.length) return;   // przycisk ukryty, gdy nic nie pójdzie (showSelBar) — tu tylko zabezpieczenie
+  const to = plan.targets.map(r => `${r.x.name} (${r.x.host}:${r.x.port}) — ${t("udp.resend.n", { n: r.qs.length })}`).join(", ");
+  const skip = Object.entries(plan.skipped.reduce((m, q) => (m[q.st || "?"] = (m[q.st || "?"] || 0) + 1, m), {})).map(([c, n]) => n > 1 ? `${c} ×${n}` : c);
+  const message = t("udp.resend.message", { to }) + (skip.length ? "\n" + t("udp.resend.skip", { n: plan.skipped.length, list: skip.join(", ") }) : "");
+  if (!(await uiDialog({ title: t("udp.resend.title", { n: qs.length }), message, ok: t("udp.resend.ok") }))) return;
   try {
     const r = await api("udp_resend", { uuids: qs.map(x => x.uuid) });
     udpLast.text = r.errors.length ? t("udp.status.err", { call: t("udp.resend.n", { n: qs.length }), err: r.errors.join("; ") }) : t("udp.resend.done", { n: r.sent });
