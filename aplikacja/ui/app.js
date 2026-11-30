@@ -3596,7 +3596,15 @@ async function addAccount() {
   if (!url || !token) { ($("wlurl").value.trim() ? $("wltoken") : $("wlurl")).focus(); return; }
   $("wladd").disabled = true;
   try {
-    const r = await api("add_account", { url, name: name || null, token, operator: operator || null });
+    let r;
+    try { r = await api("add_account", { url, name: name || null, token, operator: operator || null }); }
+    catch (e) {
+      // pierwszy token właściciela z operatorem (30.11): Wavelog nie mówi, czy konto jest klubowe — pytamy, zanim zapiszemy
+      const m = String(e).match(/^acc\.err\.club_confirm\|([^|]*)\|(.*)$/); if (!m) throw e;
+      if (!(await uiDialog({ title: t("settings.wl.club.title", { owner: m[1] }), message: t("settings.wl.club", { owner: m[1], op: m[2] }),
+        ok: t("settings.wl.club.ok"), cancel: t("settings.wl.club.no") }))) { $("wlop").focus(); return; }
+      r = await api("add_account", { url, name: name || null, token, operator: operator || null, club: true });
+    }
     $("wltoken").value = "";   // token nie zostaje w oknie
     accounts = null; refreshOperators(); openSettings();
     uiDialog({ title: t(r.replaced ? "settings.wl.replaced.title" : "settings.wl.added.title"), cancel: null,

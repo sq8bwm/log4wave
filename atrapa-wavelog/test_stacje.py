@@ -83,7 +83,7 @@ try:
     now = "2026-11-23T12:00:00.000Z"
     c.execute("INSERT INTO location (callsign, name, grid, active, source, created_at, updated_at) VALUES ('SN0LPU','Dom','KO11BB',1,'manual',:n,:n)", {"n": now})
     c.commit()
-    r = run("--add-account", URL, "--name", "SN0LPU op SQ8BWM", "--operator", "SQ8BWM", stdin=KLUB + "\n")
+    r = run("--add-account", URL, "--name", "SN0LPU op SQ8BWM", "--operator", "SQ8BWM", "--club", stdin=KLUB + "\n")
     ok(r.returncode == 0, "konto klubowe dodane")
 
     print("token klubowy, domyślnie:")

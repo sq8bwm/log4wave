@@ -106,7 +106,7 @@ try:
                           "qsos": [rq(101, "TE5TM", "SQ8BWM", "2026-11-20 10:00:00"), rq(102, "TE5TA", "SQ8BWA", "2026-11-20 11:00:00")]})
 
     print("konta i sejf haseł:")
-    r = run("--add-account", URL, "--name", "SN0LPU op SQ8BWM", "--operator", "SQ8BWM", stdin=TM + "\n")
+    r = run("--add-account", URL, "--name", "SN0LPU op SQ8BWM", "--operator", "SQ8BWM", "--club", stdin=TM + "\n")
     ok(r.returncode == 0 and secret(KEY("SQ8BWM")) == TM, f"token Marka pod kluczem z operatorem ({r.stderr.strip()[-100:]})")
     # jak u Marka przed schematem 12: token klubowy pod kluczem bez operatora
     secret_clear(KEY("SQ8BWM")); secret_set(OLDKEY, TM)

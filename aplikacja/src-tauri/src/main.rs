@@ -4,7 +4,7 @@
 //!   logger --import-qlog <qlog.db> [--db <log.sqlite>]
 //!   logger --stats [--db <log.sqlite>]
 //!   logger --add-account <adres Waveloga> [--name <nazwa>] [--operator <znak>] [--db …]   (token wl2_… ze standardowego
-//!     wejścia; --operator dla tokenu klubowego — znak osoby, która loguje)
+//!     wejścia; --operator dla tokenu klubowego — znak osoby, która loguje; pierwszy token klubu wymaga też --club)
 //!   logger --accounts | --remove-account <id> | --rename-account <id> --name <nazwa>
 //!   logger --sync [--account <id>] [--dry-run] [--json] [--diffs <plik.jsonl>] [--db …]
 //!   logger --dxc <host:port> --call <znak> [--cmd "sh/dx 10;set/nobeep"] [--seconds N]   (DX Cluster bez okna, JSON)
@@ -408,10 +408,12 @@ async fn resolve(state: tauri::State<'_, AppState>, uuids: Vec<String>, action: 
 
 /// Nowe konto z okna: token sprawdzany w Wavelogu (GET /token), trafia tylko do sejfu haseł.
 #[tauri::command]
-async fn add_account(state: tauri::State<'_, AppState>, url: String, name: Option<String>, token: String, operator: Option<String>) -> Result<serde_json::Value, String> {
+async fn add_account(
+    state: tauri::State<'_, AppState>, url: String, name: Option<String>, token: String, operator: Option<String>, club: Option<bool>,
+) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let name = name.filter(|n| !n.trim().is_empty());
-    let (a, missing, replaced) = sync::add_account(&conn, &url, name.as_deref(), &token, operator.as_deref())?;
+    let (a, missing, replaced) = sync::add_account(&conn, &url, name.as_deref(), &token, operator.as_deref(), club.unwrap_or(false))?;
     Ok(serde_json::json!({"account": a, "missing": missing, "replaced": replaced}))
 }
 
@@ -681,7 +683,14 @@ fn main() {
         }
         let name = arg_value(&args, "--name");
         let operator = arg_value(&args, "--operator");
-        match db::open(&db_path).and_then(|c| sync::add_account(&c, &url, name.as_deref(), &token, operator.as_deref())) {
+        let club = args.iter().any(|a| a == "--club");   // potwierdzenie: token stacji klubowej (pierwszy token tego właściciela)
+        match db::open(&db_path).and_then(|c| sync::add_account(&c, &url, name.as_deref(), &token, operator.as_deref(), club)) {
+            Err(e) if e.starts_with("acc.err.club_confirm|") => {
+                let p: Vec<&str> = e.split('|').collect();
+                eprintln!("błąd: właścicielem tokenu jest {} — jeśli to token stacji klubowej z operatorem {}, dodaj --club; jeśli osobisty, bez --operator",
+                    p.get(1).unwrap_or(&""), p.get(2).unwrap_or(&""));
+                std::process::exit(1);
+            }
             Ok((a, missing, replaced)) => {
                 if replaced {
                     println!("konto już było na liście — wymieniony sam token (nazwa i operator bez zmian)");

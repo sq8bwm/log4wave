@@ -131,7 +131,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<Account>, String> {
 /// poszłyby z cudzym operatorem. Teraz: token konta już znanego z podanym operatorem albo właściciel równy operatorowi →
 /// błąd z wyjaśnieniem (token osobisty, nie klubowy); bez operatora — wymiana tokenu (np. stary wygasł).
 pub fn add_account(
-    conn: &Connection, base_url: &str, name: Option<&str>, token: &str, operator: Option<&str>,
+    conn: &Connection, base_url: &str, name: Option<&str>, token: &str, operator: Option<&str>, club_confirmed: bool,
 ) -> Result<(Account, Vec<String>, bool), String> {
     let token = token.trim();
     if !token.starts_with("wl2_") {
@@ -162,6 +162,13 @@ pub fn add_account(
         }
         if owner.eq_ignore_ascii_case(op) {
             return Err(format!("właścicielem tokenu jest {owner} — to token osobisty, nie klubowy (pole „Operator” zostaw wtedy puste). {club_hint}"));
+        }
+        // nowy właściciel z operatorem: Wavelog nie mówi, czy konto jest klubowe (GET /token — tylko znak właściciela), a po znaku
+        // nie da się tego rozstrzygnąć (kluby mają też SP/SQ). Token osobisty SQ8BWA z operatorem SQ8BWM przeszedłby jako klubowy —
+        // 30.11, pytanie Marka przy dodawaniu konta na Windows. Okno pyta i ponawia z potwierdzeniem; drugi token znanego klubu
+        // i odnowienie — bez pytania. Błąd jako klucz napisu z argumentami (okno tłumaczy).
+        if !club_confirmed && !same_owner.iter().any(|x| x.2.is_some()) {
+            return Err(format!("acc.err.club_confirm|{owner}|{op}"));
         }
     }
     // to samo konto: z operatorem — ten operator (odnowienie); bez operatora — jedyne konto tego właściciela (wymiana tokenu)

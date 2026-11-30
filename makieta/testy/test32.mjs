@@ -108,7 +108,8 @@ function fakeBackend(lang) {
       return null;
     },
     resolve: a => { F.pending = F.pending.filter(p => !a.uuids.includes(p.uuid)); return a.uuids.length; },
-    add_account: a => { const acc = { id: 2, name: a.name || "SQ8ABC", base_url: a.url, owner: "SQ8ABC", user_id: 2, scopes: "", last_sync: null, last_result: null, operator: a.operator || null, stations: null };
+    add_account: a => { if (a.operator && !a.club) throw "acc.err.club_confirm|SQ8ABC|" + a.operator;   // pierwszy token właściciela z operatorem
+      const acc = { id: 2, name: a.name || "SQ8ABC", base_url: a.url, owner: "SQ8ABC", user_id: 2, scopes: "", last_sync: null, last_result: null, operator: a.operator || null, stations: null };
       F.accounts.push(acc); return { account: acc, missing: ["qso:delete"] }; },
     remove_account: a => { F.accounts = F.accounts.filter(x => x.id !== a.id); return null; },
     lookup_call: a => (F.lookup || {})[a.call] ?? null,
@@ -239,9 +240,17 @@ for (const [v, re, what] of [["Zupełnie co innego", /chyba nie on/, "inny tekst
 await p.type("#wlop", " sq8bwm ");
 await p.$eval("#wltoken", e => { e.value = ""; }); await p.type("#wltoken", "wl2_" + "a".repeat(40));
 await p.focus("#wltoken"); await p.keyboard.press("Enter"); await sleep(200);
+// pierwszy token właściciela z operatorem (30.11): pytanie, czy to token klubowy; „Nie — poprawię” — nic nie zapisane, kursor w „Operator”
+const q1 = await p.evaluate(() => $("uidlg")?.innerText || "");
+ok(/Token stacji klubowej SQ8ABC\?/.test(q1) && /Właścicielem tokenu jest SQ8ABC/.test(q1) && /operatorem jest SQ8BWM/.test(q1), `pytanie o token klubowy: ${q1.replace(/\n/g, " | ").slice(0, 120)}`);
+await p.click("#uidlg-cancel"); await sleep(150);
+ok((await calls(p, "add_account")).length === 1 && await p.evaluate(() => document.activeElement.id === "wlop" && $("wltoken").value.length === 44 && !/SQ8ABC/.test($("setmenu").innerText)),
+   "„Nie — poprawię”: konto nie dodane, token zostaje w polu, kursor w „Operator”");
+await p.focus("#wltoken"); await p.keyboard.press("Enter"); await sleep(200);
+await p.click("#uidlg-ok"); await sleep(200);
 const add = await calls(p, "add_account");
-ok(add.length === 1 && add[0].token === "wl2_" + "a".repeat(40) && add[0].name === null, "Enter w polu tokenu → add_account");
-ok(add[0].operator === "SQ8BWM", `operator (token klubowy) przekazany wielkimi literami: ${add[0].operator}`);
+ok(add.length === 3 && add[2].club === true && add[0].club === undefined && add[2].token === "wl2_" + "a".repeat(40) && add[2].name === null, "Enter w polu tokenu → add_account; „Tak, token klubowy” → ponownie z club: true");
+ok(add[2].operator === "SQ8BWM", `operator (token klubowy) przekazany wielkimi literami: ${add[2].operator}`);
 ok(/qso:delete/.test(await p.evaluate(() => document.getElementById("uidlg")?.innerText || "")), "okno: konto dodane, brakujący zakres");
 await p.click("#uidlg-ok"); await sleep(100);
 ok(await p.$eval("#wltoken", e => e.value === "") && /SQ8ABC/.test(await p.evaluate(() => $("setmenu").innerText)), "pole tokenu wyczyszczone, nowe konto na liście");
