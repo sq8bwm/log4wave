@@ -5,6 +5,7 @@
 //!   logger --stats [--db <log.sqlite>]
 //!   logger --add-account <adres Waveloga> [--name <nazwa>] [--operator <znak>] [--db …]   (token wl2_… ze standardowego
 //!     wejścia; --operator dla tokenu klubowego — znak osoby, która loguje; pierwszy token klubu wymaga też --club)
+//!   logger --replace-token <id konta> [--db …]   (nowy token ze standardowego wejścia; ten sam użytkownik Waveloga)
 //!   logger --accounts | --remove-account <id> | --rename-account <id> --name <nazwa>
 //!   logger --sync [--account <id>] [--dry-run] [--json] [--diffs <plik.jsonl>] [--db …]
 //!   logger --dxc <host:port> --call <znak> [--cmd "sh/dx 10;set/nobeep"] [--seconds N]   (DX Cluster bez okna, JSON)
@@ -480,6 +481,14 @@ async fn rename_account(state: tauri::State<'_, AppState>, id: i64, name: String
     sync::rename_account(&conn, id, &name)
 }
 
+/// Wymiana tokenu konta (karta w ustawieniach) — sync::replace_token.
+#[tauri::command]
+async fn replace_token(state: tauri::State<'_, AppState>, id: i64, token: String) -> Result<serde_json::Value, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let (a, missing) = sync::replace_token(&conn, id, &token)?;
+    Ok(serde_json::json!({"account": a, "missing": missing}))
+}
+
 /// Operator konta (token klubowy) — zmiana z okna ustawień.
 #[tauri::command]
 async fn set_account_operator(state: tauri::State<'_, AppState>, id: i64, operator: Option<String>) -> Result<(), String> {
@@ -672,6 +681,25 @@ fn main() {
             .and_then(|_| secrets::get(user))
             .map(|v| println!("po usunięciu: {}", if v.is_none() { "brak wpisu" } else { "wpis nadal jest!" }));
         if let Err(e) = r { eprintln!("błąd: {e}"); std::process::exit(1); }
+        return;
+    }
+    if let Some(id) = arg_value(&args, "--replace-token") {
+        // wymiana tokenu konta <id>; token ze standardowego wejścia (jak --add-account)
+        let mut token = String::new();
+        let _ = std::io::stdin().read_line(&mut token);
+        let id: i64 = id.parse().unwrap_or(0);
+        match db::open(&db_path).and_then(|c| sync::replace_token(&c, id, &token)) {
+            Ok((a, missing)) => {
+                println!("token konta {} „{}” wymieniony (właściciel {}), zakresy: {}", a.id, a.name, a.owner, a.scopes);
+                if !missing.is_empty() {
+                    println!("UWAGA: brak zakresów {}", missing.join(", "));
+                }
+            }
+            Err(e) => {
+                eprintln!("błąd: {e}");
+                std::process::exit(1);
+            }
+        }
         return;
     }
     if let Some(url) = arg_value(&args, "--add-account") {
@@ -1174,6 +1202,7 @@ fn main() {
             add_location,
             startup_status,
             rename_account,
+            replace_token,
             udp_out_auto,
             map_tile,
             cached_grids,

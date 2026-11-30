@@ -2214,6 +2214,7 @@ function wlCardsHtml() {
       <div class="wlfoot"><span class="meta">${esc(t("settings.wl.last"))}: ${esc(a.last_sync ? whenUtc(a.last_sync) : t("settings.wl.never"))}${r ? " · " + esc(t("settings.wl.summary", { n: r.remote_total, err: r.errors })) : ""}</span>
         <span class="wlbtns"><button data-wl-sync="${a.id}"${sync.running ? " disabled" : ""}>${esc(t(a.last_sync ? "settings.wl.sync" : "settings.wl.first"))}</button>` +
         (a.last_sync ? ` <button data-wl-dry="${a.id}"${sync.running ? " disabled" : ""}>${esc(t("settings.wl.dry"))}</button>` : "") +
+        ` <button data-wl-token="${a.id}" title="${esc(t("settings.wl.token.title"))}">🔑 ${esc(t("settings.wl.token.btn"))}</button>` +
         ` <button data-wl-del="${a.id}" style="border-color:var(--bad);color:var(--bad)" title="${esc(t("settings.wl.del.ok"))}">✕</button></span></div></div>`;
   };
   return order.map(op => `<div class="wlgroup"><div class="wlop">${esc(t("settings.wl.group", { op }))}</div>${groups.get(op).map(card).join("")}</div>`).join("");
@@ -3689,6 +3690,21 @@ $("setmenu").addEventListener("click", async e => {
     if (v === null || !v.trim() || v.trim() === a.name) return;
     try { await api("rename_account", { id: a.id, name: v.trim() }); accounts = null; refreshOperators(); openSettings(); }
     catch (err) { uiDialog({ title: t("settings.wl.name.dlg"), message: t("settings.wl.name.err", { err: String(err) }), cancel: null }); }
+  }
+  if (b.dataset.wlToken) {   // wymiana tokenu (30.11, Marek: „jako edytuj”) — to samo konto Waveloga, reszta bez zmian
+    const a = (accounts || []).find(x => x.id === Number(b.dataset.wlToken)); if (!a) return;
+    const title = t("settings.wl.token.dlg", { name: a.name });
+    const v = await uiDialog({ title, message: t("settings.wl.token.msg", { owner: a.owner, url: a.base_url }), input: "", ok: t("settings.wl.token.ok") });
+    if (v === null || !v.trim()) return;
+    try {
+      const r = await api("replace_token", { id: a.id, token: v.trim() });
+      accounts = null; refreshOperators(); openSettings();
+      uiDialog({ title, cancel: null, message: t("settings.wl.token.done", { name: r.account.name, scopes: r.account.scopes || "—" }) +
+        (r.missing.length ? "\n\n" + t("settings.wl.scopes", { list: r.missing.join(", ") }) : "") });
+    } catch (err) {
+      const m = String(err).match(/^acc\.err\.token_other\|([^|]*)\|(.*)$/);
+      uiDialog({ title, cancel: null, message: m ? t("settings.wl.token.other", { owner: m[1] || "?", expected: m[2] }) : t("settings.wl.token.err", { err: String(err) }) });
+    }
   }
   if (b.dataset.wlOp) {
     const a = (accounts || []).find(x => x.id === Number(b.dataset.wlOp)); if (!a) return;

@@ -111,6 +111,8 @@ function fakeBackend(lang) {
     add_account: a => { if (a.operator && !a.club) throw "acc.err.club_confirm|SQ8ABC|" + a.operator;   // pierwszy token właściciela z operatorem
       const acc = { id: 2, name: a.name || "SQ8ABC", base_url: a.url, owner: "SQ8ABC", user_id: 2, scopes: "", last_sync: null, last_result: null, operator: a.operator || null, stations: null };
       F.accounts.push(acc); return { account: acc, missing: ["qso:delete"] }; },
+    replace_token: a => { if (a.token.includes("b")) throw "acc.err.token_other|SQ8BWA|SQ8BWM";
+      const acc = F.accounts.find(x => x.id === a.id); acc.scopes = "qso:read qso:write qso:delete station:read station:write"; return { account: acc, missing: [] }; },
     remove_account: a => { F.accounts = F.accounts.filter(x => x.id !== a.id); return null; },
     lookup_call: a => (F.lookup || {})[a.call] ?? null,
     udp_out_config: () => null, dxc_config: () => null, dxc_send: () => null, udp_resend: a => ({ sent: a.uuids.length, errors: [] }),
@@ -262,6 +264,17 @@ const cards = await p.evaluate(() => [...document.querySelectorAll("#setmenu .wl
 ok(JSON.stringify(cards) === JSON.stringify([["Operator SQ8BWM", ["SQ8BWM — konto osobiste SQ8BWM", "SQ8ABC — token klubowy SQ8ABC · operator SQ8BWM"]]]),
    `karty w grupie operatora: ${JSON.stringify(cards)}`);
 ok(await p.evaluate(() => { const m = $("setmenu"); return m.scrollWidth <= m.clientWidth + 1; }), "okno bez przewijania w bok");
+// wymiana tokenu z karty (30.11, Marek: „jako edytuj”): okno z polem, cudzy token — odmowa z wyjaśnieniem, właściwy — uprawnienia
+await p.click('button[data-wl-token="1"]'); await sleep(100);
+ok(/Nowy token — SQ8BWM/.test(await p.evaluate(() => $("uidlg").innerText)) && await p.$eval("#uidlg-input", e => e.value === ""), "🔑 Token: okno z pustym polem");
+await p.$eval("#uidlg-input", e => { e.value = " wl2_" + "b".repeat(40) + " "; }); await p.click("#uidlg-ok"); await sleep(200);
+ok(/To token użytkownika SQ8BWA, a konto należy do SQ8BWM — nic nie zmieniłam/.test(await p.evaluate(() => $("uidlg")?.innerText || "")), "cudzy token — odmowa z wyjaśnieniem");
+await p.click("#uidlg-ok"); await sleep(80);
+await p.click('button[data-wl-token="1"]'); await sleep(100);
+await p.$eval("#uidlg-input", e => { e.value = "wl2_" + "c".repeat(40); }); await p.click("#uidlg-ok"); await sleep(200);
+const rt = (await calls(p, "replace_token")).at(-1);
+ok(rt.id === 1 && rt.token === "wl2_" + "c".repeat(40) && /wymieniony.*station:write/s.test(await p.evaluate(() => $("uidlg")?.innerText || "")), `właściwy token → replace_token ${JSON.stringify({ id: rt.id })}, okno z uprawnieniami`);
+await p.click("#uidlg-ok"); await sleep(80);
 await p.click('button[data-wl-name="2"]'); await sleep(100);
 ok(await p.$eval("#uidlg-input", e => e.value === "SQ8ABC"), "✎ przy nazwie: pole z obecną nazwą");
 await p.$eval("#uidlg-input", e => { e.value = "  SN0LPU op SQ8BWM "; }); await p.click("#uidlg-ok"); await sleep(200);

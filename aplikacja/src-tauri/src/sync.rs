@@ -130,10 +130,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<Account>, String> {
 /// dawny UPSERT po cichu przemianował konto SQ8BWA na „SN0LPU op SQ8BWM” i dał mu operatora SQ8BWM — jej nowe łączności
 /// poszłyby z cudzym operatorem. Teraz: token konta już znanego z podanym operatorem albo właściciel równy operatorowi →
 /// błąd z wyjaśnieniem (token osobisty, nie klubowy); bez operatora — wymiana tokenu (np. stary wygasł).
-pub fn add_account(
-    conn: &Connection, base_url: &str, name: Option<&str>, token: &str, operator: Option<&str>, club_confirmed: bool,
-) -> Result<(Account, Vec<String>, bool), String> {
-    let token = token.trim();
+fn token_shape(token: &str) -> Result<(), String> {
     if !token.starts_with("wl2_") {
         // klucz v1 („wl…”) jest na tej samej stronie Waveloga, wyżej — łatwo skopiować nie ten (20.11, Marek)
         return Err(if token.starts_with("wl") {
@@ -142,6 +139,36 @@ pub fn add_account(
             "token API v2 Waveloga zaczyna się od „wl2_” (Wavelog → konto → API → „API Tokens (API v2)”)".into()
         });
     }
+    Ok(())
+}
+
+/// Wymiana tokenu konta z karty w ustawieniach (30.11, Marek: „mogłaby być prostsza wymiana tokenu… jako edytuj” — dotąd
+/// przez „Dodaj konto”). Token musi należeć do tego samego użytkownika Waveloga (user_id) na tym samym serwerze — inaczej
+/// odmowa (`acc.err.token_other|<właściciel tokenu>|<właściciel konta>`, okno tłumaczy). Nazwa, operator, lokalizacje,
+/// wybór stacji i powiązania łączności zostają; zmienia się token w sejfie, zakresy i znak właściciela (gdyby zmieniony w Wavelogu).
+pub fn replace_token(conn: &Connection, id: i64, token: &str) -> Result<(Account, Vec<String>), String> {
+    let token = token.trim();
+    token_shape(token)?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| format!("nie ma konta {id}"))?;
+    let (_, info) = Client::probe(&acc.base_url, token)?;
+    let owner = info["owner"].as_str().unwrap_or("").to_string();
+    if num(&info["user_id"]) != acc.user_id {
+        return Err(format!("acc.err.token_other|{owner}|{}", acc.owner));
+    }
+    let scopes: Vec<String> = info["scopes"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default();
+    conn.execute("UPDATE account SET owner = ?2, scopes = ?3, updated_at = ?4 WHERE id = ?1", params![id, owner, scopes.join(" "), db::now_iso()])
+        .map_err(|x| format!("zapis konta: {x}"))?;
+    secrets::set(&acc.token_key(), token)?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or("konto zniknęło")?;
+    let missing = NEEDED_SCOPES.iter().filter(|s| !scopes.iter().any(|x| x == *s)).map(|s| s.to_string()).collect();
+    Ok((acc, missing))
+}
+
+pub fn add_account(
+    conn: &Connection, base_url: &str, name: Option<&str>, token: &str, operator: Option<&str>, club_confirmed: bool,
+) -> Result<(Account, Vec<String>, bool), String> {
+    let token = token.trim();
+    token_shape(token)?;
     let (cl, info) = Client::probe(base_url, token)?;
     let owner = info["owner"].as_str().unwrap_or("").to_string();
     let user_id = num(&info["user_id"]);

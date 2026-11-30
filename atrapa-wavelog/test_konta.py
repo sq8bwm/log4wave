@@ -84,6 +84,17 @@ try:
     rc, out = add(BWA2)
     ok(rc == 0 and "wymieniony sam token" in out and c.execute("SELECT id, removed_at FROM account WHERE user_id = 8").fetchone() == (aid, None)
        and link() == (777, aid, 5) and loc() == (aid, 5), f"dodane ponownie: to samo konto ({aid}), powiązania nietknięte")
+    # wymiana tokenu z karty konta (30.11): ten sam użytkownik — nowy token w sejfie, reszta bez zmian; cudzy — odmowa
+    def secret(uid):
+        return subprocess.run(["secret-tool", "lookup", "service", "pl.sq8bwm.log4wave", "username", f"wavelog:{uid}@{URL}"], capture_output=True, text=True).stdout.strip()
+    before = c.execute("SELECT name, operator, removed_at FROM account WHERE id = ?", [aid]).fetchone()
+    r = subprocess.run([LOGGER, "--replace-token", str(aid), "--db", DB], input=BWA1 + "\n", capture_output=True, text=True)
+    ok(r.returncode == 0 and "wymieniony" in r.stdout and secret(8) == BWA1 and c.execute("SELECT name, operator, removed_at FROM account WHERE id = ?", [aid]).fetchone() == before
+       and link() == (777, aid, 5) and loc() == (aid, 5), f"wymiana tokenu: nowy w sejfie, nazwa i powiązania bez zmian ({r.stdout.strip()[:100]})")
+    r = subprocess.run([LOGGER, "--replace-token", str(aid), "--db", DB], input=BWM + "\n", capture_output=True, text=True)
+    ok(r.returncode != 0 and "acc.err.token_other|SQ8BWM|SQ8BWA" in r.stderr and secret(8) == BWA1, f"token innego użytkownika — odmowa, sejf bez zmian ({r.stderr.strip()[:100]})")
+    r = subprocess.run([LOGGER, "--replace-token", str(aid), "--db", DB], input="wl0123\n", capture_output=True, text=True)
+    ok(r.returncode != 0 and "starego API" in r.stderr, "klucz v1 — odmowa bez pytania Waveloga")
 finally:
     srv.terminate()
     for uid in (8, 20, 2):
