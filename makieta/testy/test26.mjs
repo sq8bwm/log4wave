@@ -25,7 +25,7 @@ const groups = new Set(plKeys.filter(k => !k.startsWith("_")).map(k => k.split("
 const tCalls = [...app.matchAll(/\bt\(\s*"([^"]+)"/g)].map(m => m[1]);
 // klucze trzymane w tabelach (COLS, FIELDS, SKIN_VARS, DT_PRESETS…) — napisy zaczynające się od znanej grupy
 const tableKeys = [...app.matchAll(/["'`]([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+)["'`]/g)].map(m => m[1]).filter(k => groups.has(k.split(".")[0]));
-const htmlKeys = [...html.matchAll(/data-i18n(?:-html|-title|-placeholder)?="([^"]+)"/g)].map(m => m[1]);
+const htmlKeys = [...html.matchAll(/data-i18n(?:-html|-title|-placeholder|-aria)?="([^"]+)"/g)].map(m => m[1]);
 // klucze w skryptach index.html (ładowacz podmienia teksty paska stanu w aplikacji) — ta sama reguła co tabele app.js
 const loaderKeys = [...html.matchAll(/["'`]([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+)["'`]/g)].map(m => m[1]).filter(k => groups.has(k.split(".")[0]) && !/\.js$/.test(k));
 const used = new Set([...tCalls, ...tableKeys, ...htmlKeys, ...loaderKeys]);

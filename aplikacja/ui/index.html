@@ -9,8 +9,8 @@
     --text: #e6e6e6; --dim: #9aa0a6; --accent: #4f9cf0; --ok: #57c26b; --warn: #e3b341; --hit: #f0c674; --bad: #e5534b;
     --input: #18191c; --row2: #26282c; --hover: #2c3a4f; --topbar: #15161a;
     --tpota: #7fdc93; --twwff: #7cc4ef; --tsota: #f0c477; --tiota: #c3a3f0; --tsig: #cfcfcf;
-    /* czcionki (ustawienia → Ogólne): tekst oraz znaki i liczby */
-    --font-ui: "Noto Sans", "DejaVu Sans", sans-serif; --font-mono: "DejaVu Sans Mono", monospace;
+    /* czcionki (ustawienia → Ogólne): tekst oraz znaki i liczby; Segoe UI / Consolas — Windows, Helvetica Neue / Menlo — macOS (bez Noto i DejaVu) */
+    --font-ui: "Noto Sans", "DejaVu Sans", "Segoe UI", "Helvetica Neue", sans-serif; --font-mono: "DejaVu Sans Mono", Consolas, Menlo, monospace;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font-style: normal; font-weight: normal; font-size: 14px; line-height: 1.35; font-family: var(--font-ui);
@@ -436,8 +436,8 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
   } catch (e) { /* uszkodzony zapis — zostaje domyślna */ }
   try {   // czcionki też przed pierwszym rysowaniem (wybrana pierwsza, domyślne jako zapas)
     const f = JSON.parse(localStorage.getItem("makieta-czcionki") || "{}"), q = n => '"' + String(n).replace(/["\\]/g, "") + '"';
-    if (f.ui) document.documentElement.style.setProperty("--font-ui", q(f.ui) + ', "Noto Sans", "DejaVu Sans", sans-serif');
-    if (f.mono) document.documentElement.style.setProperty("--font-mono", q(f.mono) + ', "DejaVu Sans Mono", monospace');
+    if (f.ui) document.documentElement.style.setProperty("--font-ui", q(f.ui) + ', "Noto Sans", "DejaVu Sans", "Segoe UI", "Helvetica Neue", sans-serif');
+    if (f.mono) document.documentElement.style.setProperty("--font-mono", q(f.mono) + ', "DejaVu Sans Mono", Consolas, Menlo, monospace');
   } catch (e) { /* uszkodzony zapis — zostają domyślne */ }
 })();
 </script>
@@ -499,9 +499,11 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
       <label><span data-i18n="field.off">Do (UTC)</span> <input id="qtimeoff" readonly spellcheck="false" tabindex="-1" class="ro" title="Koniec: w trybie Live — chwila zapisu; ręcznie puste = jak początek" data-i18n-title="time.off.title"></label>
       <label><span data-i18n="field.dur">Trwanie</span> <span style="display:flex;gap:4px"><input id="qdur" readonly tabindex="-1" class="ro" style="font-family:var(--font-mono)" title="Czas trwania · dwuklik = licz od teraz" data-i18n-title="time.dur.title">
         <button id="qrestart" tabindex="-1" title="Licz od teraz (to samo: Tab w polu znaku bez zmiany znaku)" data-i18n-title="time.restart.title" style="padding:0 6px">⟲</button></span></label>
-      <label style="justify-content:flex-end"><span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;white-space:nowrap">
-        <button id="qclear" tabindex="-1" data-i18n-title="form.clear.title" title="Wyczyść formularz (to samo co Esc)" style="padding:0 6px;font-size:14px;line-height:1.3">✕</button>
-        <span><input type="checkbox" id="live" checked style="width:auto"> <span data-i18n="time.live">Live</span></span></span></label>
+      <!-- ✕ poza <label> „Live”: przycisk w etykiecie staje się jej kontrolką — klik w napis „Live” czyścił formularz,
+           a czytnik ekranu nazywał ✕ „Live” (próba na Windows 29.11) -->
+      <div style="display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:3px;white-space:nowrap">
+        <button id="qclear" tabindex="-1" data-i18n-title="form.clear.title" data-i18n-aria="form.clear" title="Wyczyść formularz (to samo co Esc)" aria-label="Wyczyść formularz" style="padding:0 6px;font-size:14px;line-height:1.3">✕</button>
+        <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="live" checked style="width:auto"> <span data-i18n="time.live">Live</span></label></div>
     </div>
     <div class="w6" id="reftags"></div>
   </div>
@@ -518,7 +520,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <input id="search" placeholder="Szukaj w logu…" data-i18n-placeholder="search.placeholder" spellcheck="false">
     <span class="popsel" id="fieldsel"><button id="fieldbtn"></button><div class="menu" id="fieldmenu"></div></span>
     <!-- czyszczenie filtrów logu (29.11, Marek): fragment znaku z formularza i szukanie — widoczny tylko przy aktywnym filtrze -->
-    <button id="clrfilter" hidden data-i18n-title="log.filter.clear.title" title="Wyczyść filtry logu: znak z formularza i szukanie" style="padding:2px 8px">✕</button>
+    <button id="clrfilter" hidden data-i18n-title="log.filter.clear.title" data-i18n-aria="log.filter.clear.title" title="Wyczyść filtry logu: znak z formularza i szukanie" aria-label="Wyczyść filtry logu: znak z formularza i szukanie" style="padding:2px 8px">✕</button>
     <span id="selbar"><button id="selall" title="Zaznacz wszystkie widoczne (po filtrze) — Ctrl+A" data-i18n-title="sel.all.title" data-i18n="sel.all">Zaznacz wszystkie</button>
       <span id="selinfo"></span><button id="bulkbtn" hidden></button><button id="movebtn" hidden></button><button id="udpbtn" hidden></button><button id="dxspotbtn" hidden></button><button id="selclear" hidden title="Odznacz (Esc)" data-i18n-title="sel.clear.title">✕</button></span>
     <span id="filterinfo"></span>

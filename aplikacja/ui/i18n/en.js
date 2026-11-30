@@ -164,6 +164,7 @@
   "time.off.title": "End: in Live mode — the moment the QSO is logged; when entered manually, empty = same as start",
   "time.dur.title": "Duration · double-click = count from now",
   "time.restart.title": "Count from now (same as Tab in the callsign field without changing the callsign)",
+  "form.clear": "Clear the form",
   "form.clear.title": "Clear the form (same as Esc)",
   "time.live": "Live",
 
@@ -663,6 +664,7 @@
   "dxc.search.none": "No spot matches the search.",
   "dxc.count": {"one": "{n} spot", "other": "{n} spots"},
   "dxc.none": "No spots match the filter (⚙ → DX Cluster).",
+  "dxc.nocall": "No callsign to log in to the cluster — enter it in Settings → DX Cluster → “Login callsign” (e.g. SQ8BWM-3)",
   "dxc.wait": "Waiting for the cluster connection…",
   "dxc.st.new": "new — not in my log",
   "dxc.st.band": "worked, but not on this band",

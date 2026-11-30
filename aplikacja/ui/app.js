@@ -2129,7 +2129,10 @@ let setSec = "general", accounts = null, modeFilter = "";
 let uiZoom = Number(localStorage.getItem("makieta-skala")) || 100;
 let fonts = JSON.parse(localStorage.getItem("makieta-czcionki") || "{}");
 const fontFamilies = { all: [], mono: [] };   // z systemu (aplikacja); w makiecie lista pusta — wpisuje się nazwę
-const FONT_UI_DEF = '"Noto Sans", "DejaVu Sans", sans-serif', FONT_MONO_DEF = '"DejaVu Sans Mono", monospace';
+// domyślne jak w index.html (:root i odczyt przed rysowaniem) — Linux: Noto/DejaVu; Windows: Segoe UI/Consolas; macOS: Helvetica Neue/Menlo
+const FONT_UI_DEF = '"Noto Sans", "DejaVu Sans", "Segoe UI", "Helvetica Neue", sans-serif', FONT_MONO_DEF = '"DejaVu Sans Mono", Consolas, Menlo, monospace';
+// nazwa domyślnej czcionki, której okno naprawdę używa (pierwsza z listy obecna w systemie) — do podpowiedzi w ustawieniach
+const fontDefName = def => def.split(",").map(n => n.trim().replace(/"/g, "")).find(n => !/^(sans-serif|monospace)$/.test(n) && fontAvailable(n)) || def.split(",").pop().trim();
 // czy czcionka jest w systemie: szerokość tekstu w niej i w czcionce zapasowej — te same dla obu zapasowych = brak
 function fontAvailable(name) {
   if (!name) return true;
@@ -2193,8 +2196,8 @@ function showSettings() {
     <div style="margin-top:10px"><b>${esc(t("settings.look.head"))}</b></div>
     <label>${esc(t("settings.zoom"))} <select id="uizoom">${[80, 90, 100, 110, 120, 130, 140, 150].map(z => `<option value="${z}"${z === uiZoom ? " selected" : ""}>${z}%</option>`).join("")}</select></label>
     ${APP ? "" : `<div class="note">${esc(t("settings.zoom.mock"))}</div>`}
-    <label>${esc(t("settings.font.ui"))} <input id="fontui" list="fontlist" value="${esc(fonts.ui || "")}" placeholder="${esc(t("settings.font.default", { name: "Noto Sans" }))}" spellcheck="false"></label>
-    <label>${esc(t("settings.font.mono"))} <input id="fontmono" list="monolist" value="${esc(fonts.mono || "")}" placeholder="${esc(t("settings.font.default", { name: "DejaVu Sans Mono" }))}" spellcheck="false"></label>
+    <label>${esc(t("settings.font.ui"))} <input id="fontui" list="fontlist" value="${esc(fonts.ui || "")}" placeholder="${esc(t("settings.font.default", { name: fontDefName(FONT_UI_DEF) }))}" spellcheck="false"></label>
+    <label>${esc(t("settings.font.mono"))} <input id="fontmono" list="monolist" value="${esc(fonts.mono || "")}" placeholder="${esc(t("settings.font.default", { name: fontDefName(FONT_MONO_DEF) }))}" spellcheck="false"></label>
     <datalist id="fontlist">${fontFamilies.all.map(f => `<option value="${esc(f)}">`).join("")}</datalist>
     <datalist id="monolist">${fontFamilies.mono.map(f => `<option value="${esc(f)}">`).join("")}</datalist>
     <div class="note" id="fontnote">${esc(fontNote())}</div>
@@ -2664,6 +2667,7 @@ function applyLocations(locs) {
   if (profile && !LOCATIONS[profile].some(l => l.id === locationId)) locationId = LOCATIONS[profile].find(l => l.active).id;
   if (!profile) locationId = null;
   for (const [c, id] of [...extras]) if (!LOCATIONS[c] || c === profile) extras.delete(c); else if (!LOCATIONS[c].some(l => l.id === id)) extras.set(c, matchLocation(c));
+  if (typeof dxcLoginCheck === "function") dxcLoginCheck();
 }
 async function refreshLocations() {   // same lokalizacje (bez logu) — po założeniu stacji w Wavelogu
   if (APP) try { applyLocations(await api("list_locations")); } catch (e) { dbError(t("sync.reload.err"), e); return; }
@@ -3049,6 +3053,11 @@ const dxcOn = () => APP && dxcCfg.enabled && !!dxcCfg.host;
 // znak do logowania: domyślnie pierwszy profil z „-2” — węzeł wyrzuca wcześniejsze połączenie tym samym znakiem, więc logger
 // i QLog (oba SQ8BWM) rozłączały się nawzajem co kilkanaście sekund (23.11); znak z „-N” to osobne połączenie
 const dxcLogin = () => (dxcCfg.call || (PROFILES[0] ? PROFILES[0] + "-2" : "")).toUpperCase();
+// Bez znaku do logowania część systemowa w ogóle nie łączy się z clustrem (odpowiada „off”) — świeża instalacja: brak znaku
+// w ustawieniach i brak znaków w bazie. Wtedy nie „Łączenie…” bez końca (próba na Windows 29.11), tylko co zrobić.
+const dxcNoCall = () => dxcOn() && !dxcLogin();
+const dxcStateText = () => dxc.connected ? dxc.server : dxcNoCall() ? t("dxc.nocall")
+  : dxc.error ? t("dxc.lost", { err: dxc.error }) : t("dxc.connecting", { server: `${dxcCfg.host}:${dxcCfg.port}` });
 const DXC_CAT_KEY = { CW: "dxc.cat.CW", SSB: "dxc.cat.SSB", DIGI: "dxc.cat.DIGI" };
 const DXC_ST_KEY = { new: "dxc.st.new", band: "dxc.st.band", worked: "dxc.st.worked" };
 // cyfrowe okna (kHz) — FT8 / FT4 / JS8 na typowych częstotliwościach; segmenty CW wg planu IARU R1
@@ -3242,8 +3251,7 @@ function renderSpots() {
   const el = $("spots"); if (!el) return;
   if (!placeSpots()) return;   // lista niepokazywana (wyłączony cluster albo „nie pokazuj”) — nic do rysowania
   const all = visibleSpots(), fk = freq * 1000, sq = spotQuery(), vis = sq.pos.length || sq.neg.length ? all.filter(s => spotMatch(s, sq)) : all;
-  const head = `<div class="head"><span class="${dxc.connected ? "ok" : dxc.error ? "bad" : ""}">●</span><span>${esc(dxc.connected ? dxc.server
-    : dxc.error ? t("dxc.lost", { err: dxc.error }) : t("dxc.connecting", { server: `${dxcCfg.host}:${dxcCfg.port}` }))}</span>
+  const head = `<div class="head"><span class="${dxc.connected ? "ok" : dxc.error || dxcNoCall() ? "bad" : ""}">●</span><span>${esc(dxcStateText())}</span>
     <span style="margin-left:auto">${esc(t("dxc.count", { n: vis.length }))}${vis.length !== all.length ? esc(" / " + all.length) : ""}</span>
     <button id="spotfind" class="${spotFindOpen ? "on" : ""}" title="${esc(t("dxc.search.btn"))}">🔍</button>${dxc.connected && log.length ? `<button id="spotlast" title="${esc(t("dxc.spot.last.title", { call: log[0].callsign }))}">${esc(t("dxc.spot.last"))}</button>` : ""}</div>`;
   const rows = vis.slice(0, 200).map(s => {
@@ -3388,19 +3396,22 @@ $("call").addEventListener("input", () => dxcSuggest());
 function applyDxc() {
   localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg));
   if (!dxcOn()) { dxc.connected = false; if ($("infowrap").classList.contains("tab-spots")) setInfoTab("map"); }
+  applyDxc.login = dxcLogin();
   if (APP) api("dxc_config", { cfg: { enabled: dxcOn(), host: dxcCfg.host, port: Number(dxcCfg.port) || 7300,
-    call: dxcLogin(), commands: dxcCfg.commands } }).catch(() => {});
+    call: applyDxc.login, commands: dxcCfg.commands } }).catch(() => {});
   renderSpots(); dxcSuggest();
 }
 if (APP) {
   window.__TAURI__.event.listen("dxc", ev => onDxc(ev.payload));
   $("dxcstat").addEventListener("click", () => { if (dxcCfg.place === "tab") setInfoTab("spots"); });
-  setInterval(() => { renderSpots(); dxcStatus(); dxcSuggest(); }, 30000);
+  setInterval(() => { dxcLoginCheck(); renderSpots(); dxcStatus(); dxcSuggest(); }, 30000);
   setTimeout(applyDxc, 0);
 }
+// login domyślny (pierwszy znak z bazy + „-2”) zmienia się, gdy znaki dojdą (pierwsza synchronizacja) — wtedy połączyć od nowa
+function dxcLoginCheck() { if (APP && applyDxc.login !== undefined && dxcLogin() !== applyDxc.login) applyDxc(); }
 function dxcMsg() {
-  return [!APP ? "--dim" : dxc.connected ? "--ok" : dxc.error ? "--bad" : "--dim", !APP ? t("settings.dxc.mock")
-    : !dxcOn() ? t("settings.dxc.off") : dxc.connected ? t("settings.dxc.ok", { server: dxc.server }) : dxc.error ? t("dxc.lost", { err: dxc.error }) : t("dxc.connecting", { server: `${dxcCfg.host}:${dxcCfg.port}` })];
+  return [!APP ? "--dim" : dxc.connected ? "--ok" : dxc.error || dxcNoCall() ? "--bad" : "--dim", !APP ? t("settings.dxc.mock")
+    : !dxcOn() ? t("settings.dxc.off") : dxc.connected ? t("settings.dxc.ok", { server: dxc.server }) : dxcStateText()];
 }
 function dxcSettingsHtml() {
   const cb = (k, on, label) => `<label><input type="checkbox" ${k}${on ? " checked" : ""}> ${esc(label)}</label>`;

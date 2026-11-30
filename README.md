@@ -31,6 +31,16 @@ Polski i angielski interfejs.
 - Wavelog z API v2 (gałąź `dev`) — do synchronizacji; bez niego logger działa lokalnie.
 - Opcjonalnie: rigctld / wfweb (CAT), WSJT-X, internet (Wavelog, cluster, mapa).
 
+## Pierwsze uruchomienie na Windows
+
+Przy pierwszym starcie (i po aktualizacji programu) Zapora Windows Defender pyta, czy zezwolić Log4Wave na dostęp do sieci.
+Pyta, bo logger nasłuchuje łączności z WSJT-X / JTDX przez UDP — domyślnie także na adresie multicast `224.0.0.222:2239`,
+czyli na wszystkich kartach sieciowych. Wystarczy zezwolić w **sieciach prywatnych**.
+
+Po odmowie logger działa normalnie (Wavelog, CAT, DX Cluster i mapa to połączenia wychodzące, zapora ich nie blokuje),
+ale łączności z WSJT-X uruchomionego na innym komputerze nie dojdą. Decyzję można zmienić później w ustawieniach zapory
+(„Zezwalaj aplikacji na dostęp przez Zaporę Windows”), a adresy nasłuchu — w Log4Wave: Ustawienia → UDP.
+
 ## Budowanie
 
 ```sh
@@ -60,4 +70,5 @@ GPL-3.0 — zob. [LICENSE](LICENSE).
 **English:** Log4Wave is an amateur radio logger for the desktop — an offline companion for Wavelog: fast QSO entry,
 CAT via rigctld, two-way sync with Wavelog (API v2), WSJT-X UDP, DX Cluster, OpenStreetMap map. Polish and English UI.
 Not affiliated with Wavelog or Log4OM. Early version; daily use on Linux, Windows/macOS builds via GitHub Actions.
+On Windows, allow network access for private networks when the firewall asks (UDP listener for WSJT-X).
 Licensed under GPL-3.0.

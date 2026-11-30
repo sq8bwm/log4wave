@@ -25,13 +25,15 @@ function t(key, params) {
   if (typeof v === "object") v = v[(i18nRules[lang] ||= new Intl.PluralRules(lang)).select(params ? params.n : NaN)] ?? v.other;
   return params ? v.replace(/\{(\w+)\}/g, (m, k) => k in params ? params[k] : m) : v;
 }
-// teksty statyczne z index.html: data-i18n (tekst), data-i18n-html (z <kbd> itp.), data-i18n-title, data-i18n-placeholder
+// teksty statyczne z index.html: data-i18n (tekst), data-i18n-html (z <kbd> itp.), data-i18n-title, data-i18n-placeholder,
+// data-i18n-aria (aria-label — nazwa dla czytników ekranu przycisków z samą ikoną, np. ✕)
 function applyI18n(root = document) {
   if (root === document) document.documentElement.lang = LANG;
   for (const e of root.querySelectorAll("[data-i18n]")) e.textContent = t(e.dataset.i18n);
   for (const e of root.querySelectorAll("[data-i18n-html]")) e.innerHTML = t(e.dataset.i18nHtml);
   for (const e of root.querySelectorAll("[data-i18n-title]")) e.title = t(e.dataset.i18nTitle);
   for (const e of root.querySelectorAll("[data-i18n-placeholder]")) e.placeholder = t(e.dataset.i18nPlaceholder);
+  for (const e of root.querySelectorAll("[data-i18n-aria]")) e.setAttribute("aria-label", t(e.dataset.i18nAria));
 }
 // dostępne języki: [[kod, nazwa własna z pliku]] w kolejności wczytania plików
 const i18nLangs = () => Object.keys(window.I18N).map(l => [l, window.I18N[l]._name || l]);

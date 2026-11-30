@@ -171,6 +171,7 @@
   "time.off.title": "Koniec: w trybie Live — chwila zapisu; ręcznie puste = jak początek",
   "time.dur.title": "Czas trwania · dwuklik = licz od teraz",
   "time.restart.title": "Licz od teraz (to samo: Tab w polu znaku bez zmiany znaku)",
+  "form.clear": "Wyczyść formularz",
   "form.clear.title": "Wyczyść formularz (to samo co Esc)",
   "time.live": "Live",
 
@@ -675,6 +676,7 @@
   "dxc.search.none": "Żaden spot nie pasuje do wyszukiwania.",
   "dxc.count": {"one": "{n} spot", "few": "{n} spoty", "many": "{n} spotów", "other": "{n} spotu"},
   "dxc.none": "Brak spotów spełniających filtr (⚙ → DX Cluster).",
+  "dxc.nocall": "Brak znaku do logowania w clustrze — wpisz go w Ustawienia → DX Cluster → „Znak do logowania” (np. SQ8BWM-3)",
   "dxc.wait": "Czekam na połączenie z clustrem…",
   "dxc.st.new": "nowy — brak w moim logu",
   "dxc.st.band": "robiony, ale nie na tym paśmie",

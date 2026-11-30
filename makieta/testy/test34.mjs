@@ -51,6 +51,17 @@ await p.click("#qclear"); await sleep(100);
 ok(await p.evaluate(() => $("call").value === "" && $("name").value === "" && $("rs").value === rstDefault() && document.activeElement.id === "call"),
    `„Wyczyść” — pola puste, raport domyślny (${await rst()}), kursor w znaku`);
 
+// próba na Windows 29.11: ✕ był wewnątrz <label> „Live” → czytnik ekranu nazywał go „Live”, a klik w napis „Live” czyścił formularz
+await p.type("#call", "TE5LIV"); const live0 = await p.$eval("#live", e => e.checked);
+await p.evaluate(() => [...document.querySelectorAll('[data-i18n="time.live"]')].find(e => e.closest("#timebox")).click()); await sleep(100);
+ok(await p.evaluate(l => $("live").checked === !l && $("call").value === "TE5LIV", live0), "klik w napis „Live” przełącza tryb, formularza nie czyści");
+await p.evaluate(() => [...document.querySelectorAll('[data-i18n="time.live"]')].find(e => e.closest("#timebox")).click()); await sleep(100);
+ok(await p.evaluate(l => $("live").checked === l, live0), "drugi klik — tryb z powrotem");
+ok(await p.evaluate(() => !$("qclear").closest("label") && $("qclear").getAttribute("aria-label") === "Wyczyść formularz" && $("live").labels[0].textContent.trim() === "Live"),
+   "✕ poza etykietą „Live”, nazwa dla czytników: „Wyczyść formularz”");
+ok(await p.evaluate(() => $("clrfilter").getAttribute("aria-label") === t("log.filter.clear.title")), "✕ filtrów — nazwa dla czytników");
+await p.evaluate(() => clearForm()); await sleep(80);
+
 console.log("✕ czyszczenie filtrów logu:");
 ok(await p.$eval("#clrfilter", e => e.hidden), "bez filtra — przycisku nie ma");
 const all0 = await p.evaluate(() => filtered.length);
