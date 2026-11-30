@@ -35,8 +35,11 @@
   .meta { color: var(--dim); }
 
   /* górny pasek: radio, profil, lokalizacja, dodatkowe znaki */
-  #top { display: flex; flex-wrap: wrap; row-gap: 6px; align-items: center; gap: 18px; padding: 8px 12px; background: var(--topbar); border-bottom: 1px solid var(--line); }
-  #radio { display: flex; align-items: center; gap: 12px; }
+  /* jeden wiersz (30.11, Marek: „żeby w domyślnej wielkości okna pasek się nie łamał”): przy braku miejsca najpierw węższa
+     lista lokalizacji (250 → 120 px); gdy i to za mało (wąskie okno, duże czcionki) — fitTop() w app.js włącza łamanie (.wrap) */
+  #top { display: flex; flex-wrap: nowrap; min-width: 0; row-gap: 6px; align-items: center; gap: 18px; padding: 8px 12px; background: var(--topbar); border-bottom: 1px solid var(--line); }
+  #top.wrap { flex-wrap: wrap; }
+  #radio { display: flex; align-items: center; gap: 10px; flex: none; }   /* odstępy 12 → 10, 8 → 6 (30.11): jeden wiersz przy 1500 px także bez radia (listy + ostrzeżenie) */
   #radio .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); display: inline-block; align-self: center; }
   #freq { font-style: normal; font-weight: 600; font-size: 22px; line-height: 1; font-family: var(--font-mono); letter-spacing: 1px; cursor: text; }
   #freq input { font: inherit; width: 9.5em; padding: 0 4px; }
@@ -201,9 +204,9 @@
   #editbox .btns .del { margin-right: auto; border-color: var(--bad); color: var(--bad); }
   #e_ref { text-transform: uppercase; font-family: var(--font-mono); }
   table.log tr.sel td { background: var(--hover) !important; box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
-  #profiles { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  #profiles { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
   #opbox:not([hidden]) { display: inline-flex; align-items: center; gap: 8px; }
-  #location { max-width: 250px; }   /* 300 → 250: miejsce na ⟳ i liczbę spraw przy 1200 px i szerokich czcionkach (test30) */
+  #location { flex: 0 1 250px; min-width: 120px; max-width: 250px; }   /* 300 → 250: miejsce na ⟳ i liczbę spraw (test30); węższa — zamiast łamania paska */
   .popsel { position: relative; }
   #extrabtn { min-width: 30px; padding: 2px 8px; font-weight: 700; color: var(--dim); }
   #extrabtn.on { color: var(--bg); background: var(--hit); border-color: var(--hit); }

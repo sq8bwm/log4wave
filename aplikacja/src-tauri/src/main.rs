@@ -29,6 +29,7 @@ mod import_qlog;
 mod knob;
 mod kopie;
 mod lookup;
+mod okno;
 mod tiles;
 mod secrets;
 mod sync;
@@ -1095,6 +1096,8 @@ fn main() {
     let bk_path = db_path.clone();
     let start = Arc::new(Mutex::new(serde_json::json!({ "stage": "connect" })));
     let start_bg = start.clone();
+    let win_file = okno::path(&db_path);
+    let win_file_save = win_file.clone();
     tauri::Builder::default()
         .manage(AppState {
             db: Mutex::new(conn),
@@ -1105,6 +1108,10 @@ fn main() {
         })
         .setup(move |app| {
             use tauri::Manager;
+            // wielkość i położenie okna z poprzedniego uruchomienia (okno.rs) — zanim cokolwiek innego
+            if let Some(w) = app.get_webview_window("main") {
+                okno::restore(&w.as_ref().window(), &win_file);
+            }
             // start bazy w tle: wątek bierze blokadę połączenia okna, ZANIM setup odda sterowanie (kanał) — polecenia okna
             // czekają na nią i dostają bazę już sprawdzoną i w nowym schemacie; etap do `startup_status`
             let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
@@ -1148,6 +1155,11 @@ fn main() {
             app.manage(DxcState(Mutex::new(dxcluster::start(Arc::new(move |v| { let _ = h.emit("dxc", v); })))));
             app.manage(UdpState(Mutex::new(wsjtx::start(app.handle().clone(), bk_path.clone()))));
             Ok(())
+        })
+        .on_window_event(move |w, ev| {
+            if let tauri::WindowEvent::CloseRequested { .. } = ev {
+                okno::save(w, &win_file_save);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             add_location,

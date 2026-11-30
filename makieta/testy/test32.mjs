@@ -152,6 +152,17 @@ for (const font of ["", "DejaVu Sans"]) {   // najmniejsze okno, liczba spraw na
   await sleep(100);
   const w = await p.evaluate(() => ({ doc: document.documentElement.scrollWidth, right: $("syncbtn").getBoundingClientRect().right }));
   ok(w.doc <= 1200 && w.right <= 1200, `1200 px${font ? " (" + font + ")" : ""}, lokalizacja z referencjami, ⟳4: strona ${w.doc}, ⟳ do ${Math.round(w.right)} px`);
+  // domyślne okno 1500 × 900 (30.11, Marek: „żeby w domyślnej wielkości okna pasek się nie łamał”): jeden wiersz, nawet
+  // z operatorem, UDP i liczbą spraw — węższa lista lokalizacji; przy 1200 px — łamanie (.wrap), nic nie wystaje (wyżej)
+  await p.setViewport({ width: 1500, height: 900 });
+  const hid = await p.evaluate(() => { const h = [$("opbox").hidden, $("udptog").hidden]; $("opbox").hidden = false; $("udptog").hidden = false; return h; }); await sleep(150);
+  const one = await p.evaluate(() => ({ wrap: $("top").classList.contains("wrap"), h: Math.round($("top").getBoundingClientRect().height),
+    loc: Math.round($("location").getBoundingClientRect().width), right: Math.round($("syncbadge").getBoundingClientRect().right), doc: document.documentElement.scrollWidth }));
+  // domyślna czcionka: jeden wiersz także w najszerszym stanie (bez radia: listy pasma i emisji + „brak CAT”); szersza czcionka
+  // (DejaVu Sans) w tym stanie — łamanie zamiast wystawania, jak przy 1200 px
+  if (!font) ok(!one.wrap && one.h < 60 && one.right <= 1500 && one.doc <= 1500, `1500 px, bez radia, z operatorem, UDP i ⟳4 — pasek w jednym wierszu (${JSON.stringify(one)})`);
+  else ok(one.right <= 1500 && one.doc <= 1500, `1500 px (${font}) — nic nie wystaje (${one.wrap ? "łamanie" : "jeden wiersz"})`);
+  await p.evaluate(h => { [$("opbox").hidden, $("udptog").hidden] = h; }, hid); await p.setViewport({ width: 1200, height: 600 }); await sleep(100);   // dalej jak dotąd
 }
 await p.evaluate(() => { document.documentElement.style.removeProperty("--font-ui"); const s = $("location"); s.value = "5"; s.dispatchEvent(new Event("change")); });
 await p.setViewport({ width: 1500, height: 900 });

@@ -1807,6 +1807,19 @@ function storeEdit(q) {
   dbw("update_qso", { uuid: q.uuid, q: toDb(q) }).then(st => { q.sync = st; render(); })
     .catch(e => { q.sync = "err"; render(); dbError(t("db.update", { call: q.callsign }), e); });
 }
+// ---------- górny pasek w jednym wierszu ----------
+// Bez łamania; gdy po zwężeniu listy lokalizacji (CSS) coś nadal wystaje — łamanie (.wrap) jak dawniej. Sprawdzane przy zmianie
+// wielkości okna i gdy zmienia się szerokość części paska (radio: CAT / ręcznie, nazwa radia; pojawia się operator, UDP, liczba spraw…).
+function fitTop() {
+  const t = $("top"); t.classList.remove("wrap");
+  if (t.scrollWidth > t.clientWidth + 1) t.classList.add("wrap");
+}
+addEventListener("resize", fitTop);
+if (window.ResizeObserver) {
+  const ro = new ResizeObserver(() => fitTop());
+  for (const e of [$("radio"), ...$("profiles").children]) ro.observe(e);
+}
+setTimeout(fitTop, 0);
 // ---------- zaznaczanie i edycja wpisów ----------
 // zaznaczenie bez przebudowy tabeli (przebudowa między kliknięciami psułaby dwuklik)
 function paintSel() { $("rows").querySelectorAll("tr").forEach(r => r.classList.toggle("sel", sel.has(Number(r.dataset.id)))); showSelBar(); }
