@@ -92,6 +92,15 @@ const MAIN = ["POTA", "WWFF", "SOTA", "IOTA"];
 // programy POTA (29.11, Marek: „DME-46179” ze spota rozpoznane jako POTA): od 2025 r. prefiksy dwuliterowe (ISO kraju) —
 // lista z pota.app (adif/pota-programy.js); kształt bez znanego prefiksu to inny program (DME…) albo stara referencja (K-1234)
 const POTA_PREFIXES = new Set((window.POTA_PROGRAMS && window.POTA_PROGRAMS.prefixes) || []);
+// katalogi pobrane przez program (katalogi.rs): nowsza lista gmin PGA i prefiksy POTA zastępują wbudowane; stan do ustawień
+let refCatalogs = null;
+function applyCatalogs(info) {
+  refCatalogs = info;
+  if (info.PGA && info.PGA.g) { PGA_GMINY.clear(); for (const [k, v] of Object.entries(info.PGA.g)) { const [pw, wj] = String(v[2]).split(", "); PGA_GMINY.set(k, [v[0], pw || "", wj || "", v[1]]); } }
+  if (info.POTA && info.POTA.prefixes && info.POTA.prefixes.length > 100) { POTA_PREFIXES.clear(); for (const p of info.POTA.prefixes) POTA_PREFIXES.add(p); }
+  for (const [k, v] of [...refNames]) if (v === NOCAT) refNames.delete(k);   // katalog doszedł — zapytać jeszcze raz
+  if (!$("setbg").hidden && $("refcatmsg")) $("refcatmsg").textContent = refCatalogsMsg();
+}
 // gminy PGA (adif/pga-gminy.js ze spga.pl, narzedzia/pga-gminy.py; 1.12, Marek): kod → [gmina, powiat, województwo, aktywna]
 const PGA_GMINY = new Map(Object.entries((window.PGA_GMINY && window.PGA_GMINY.g) || {}));
 const potaKnown = ref => !POTA_PREFIXES.size || POTA_PREFIXES.has(String(ref).split("-")[0].toUpperCase());
@@ -144,6 +153,9 @@ function parseRefs(text) {
       : (hit => hit ? { prog: hit[0], ref: tok, ok: true } : { prog: "?", ref: tok, ok: false, why: t("refs.badformat") })(REF_RULES.find(([, rx]) => rx.test(tok)));
     // POTA z prefiksem spoza listy — wpisane ręcznie: zapis możliwy (stare referencje z logu), znacznik z ostrzeżeniem
     if (r.ok && r.prog === "POTA" && !potaKnown(r.ref)) r.warn = t("refs.pota.unknown", { p: r.ref.split("-")[0] });
+    // POTA / WWFF z katalogu (gdy pobrany): spoza katalogu albo usunięta z programu — ostrzeżenie, zapis możliwy
+    if (r.ok && ["POTA", "WWFF"].includes(r.prog)) { const n = refNames.get(`${r.prog} ${String(r.ref).toUpperCase()}`);
+      if (n === null) r.warn = [r.warn, t("refs.cat.unknown", { p: r.prog, r: r.ref })].filter(Boolean).join(" · "); else if (Array.isArray(n) && !n[1]) r.warn = t("refs.cat.deleted", { p: r.prog, r: r.ref, name: n[0] }); }
     // PGA spoza listy gmin (literówka) albo gmina zawieszona — ostrzeżenie, zapis możliwy
     if (r.ok && r.prog === "PGA" && PGA_GMINY.size) { const g = PGA_GMINY.get(r.ref); if (!g) r.warn = t("refs.pga.unknown", { c: r.ref }); else if (!g[3]) r.warn = t("refs.pga.inactive", { c: r.ref, name: g[0] }); }
     return r;
@@ -153,7 +165,21 @@ function parseRefs(text) {
   for (const r of rs) if (r.ok && !MAIN.includes(r.prog) && r !== first) r.warn = [r.warn, t("refs.tocomment", { p: r.prog, first: first.prog })].filter(Boolean).join(" · ");
   return rs;
 }
-const refName = r => { if (r.prog !== "PGA") return ""; const g = PGA_GMINY.get(String(r.ref).toUpperCase()); return g ? t("refs.pga.name", { gmina: g[0], powiat: g[1], woj: g[2] }) : ""; };
+// nazwy POTA / WWFF z katalogów pobieranych przez program (katalogi.rs, 1.12): „PROG REF” → [nazwa, aktywna, dodatek] | null
+// (nie ma w katalogu); brak klucza — jeszcze nie pytano; NOCAT — katalog nie pobrany (bez ostrzeżeń „nieznana”)
+const refNames = new Map(), NOCAT = "nocat";
+const refName = r => {
+  if (r.prog === "PGA") { const g = PGA_GMINY.get(String(r.ref).toUpperCase()); return g ? t("refs.pga.name", { gmina: g[0], powiat: g[1], woj: g[2] }) : ""; }
+  const n = refNames.get(`${r.prog} ${String(r.ref).toUpperCase()}`); return Array.isArray(n) ? n[0] + (n[2] && r.prog === "POTA" ? ` (${n[2]})` : "") : "";
+};
+// nazwy dla znaczników (formularz, okno edycji): brakujące z części systemowej, potem znaczniki od nowa (`again`)
+function fetchRefNames(rs, again) {
+  if (!APP) return;
+  const want = rs.filter(r => r.ok && ["POTA", "WWFF"].includes(r.prog)).map(r => [r.prog, String(r.ref).toUpperCase()]).filter(([p, x]) => !refNames.has(`${p} ${x}`));
+  if (!want.length) return;
+  for (const [p, x] of want) refNames.set(`${p} ${x}`, NOCAT);   // nie pytać drugi raz w trakcie
+  api("ref_names", { refs: want }).then(m => { let any = false; for (const [k, v] of Object.entries(m)) { refNames.set(k, v); any = true; } if (any) again(); }).catch(() => {});
+}
 const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}" title="${esc([refName(r), r.warn ? r.warn : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : r.why].filter(Boolean).join(" · "))}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
 function refsOf(q) {  // referencje zapisane w łączności -> lista {prog, ref}
   const out = [];
@@ -163,6 +189,7 @@ function refsOf(q) {  // referencje zapisane w łączności -> lista {prog, ref}
 }
 $("ref").addEventListener("input", () => {
   const rs = parseRefs($("ref").value);
+  fetchRefNames(rs, () => $("ref").dispatchEvent(new Event("input")));
   $("reftags").innerHTML = rs.map(tag).join("") + (rs.some(r => !r.ok) ? ` <span class="meta">— ${esc([...new Set(rs.filter(r => !r.ok).map(r => r.why))].join("; "))}</span>` : "");
 });
 
@@ -2088,6 +2115,7 @@ let editing = null;
 function refsToText(q) { return refsOf(q).map(r => MAIN.includes(r.prog) ? r.ref : r.prog + ":" + r.ref).join(" "); }
 function showEditTags() {
   const rs = parseRefs($("e_ref").value);
+  fetchRefNames(rs, showEditTags);
   $("e_reftags").innerHTML = rs.map(tag).join("") + (rs.some(r => !r.ok) ? ` <span class="meta">— ${esc([...new Set(rs.filter(r => !r.ok).map(r => r.why))].join("; "))}</span>` : "");
 }
 $("e_ref").addEventListener("input", showEditTags);
@@ -3315,6 +3343,10 @@ function spotDxcc(s) {
 }
 const DXCC_ST_KEY = { new: "dxc.dxcc.new", band: "dxc.dxcc.band", ok: "dxc.dxcc.ok" };
 if (APP) setTimeout(() => api("cty_table").then(t => { cty = t; ctyMemo.clear(); renderSpots(); }).catch(() => {}), 0);
+if (APP) {
+  setTimeout(() => api("ref_catalogs").then(applyCatalogs).catch(() => {}), 0);
+  window.__TAURI__.event.listen("katalogi", ev => { applyCatalogs(ev.payload.info); refCatMsg = ev.payload.results.filter(r => r.error).map(r => r.error).join("; "); if (!$("setbg").hidden && $("refcatmsg")) $("refcatmsg").textContent = refCatalogsMsg(); });
+}
 function spotAt(s) {
   if (!s.time) return Date.now();
   const now = new Date(), d = s.date ? new Date(`${s.date}T${s.time.slice(0, 2)}:${s.time.slice(2)}:00Z`)
@@ -3671,7 +3703,17 @@ if (APP) api("app_info").then(i => { appInfo = i; $("helpver").textContent = t("
 function sigOrderHtml() {
   return `<div style="margin-top:10px"><b>${esc(t("settings.sig.head"))}</b></div>
     <label>${esc(t("settings.sig.order"))} <input id="sigorder" value="${esc(sigOrder.join(", "))}" spellcheck="false" style="font-family:var(--font-mono)"></label>
-    <div class="note">${esc(t("settings.sig.note"))}</div>`;
+    <div class="note">${esc(t("settings.sig.note"))}</div>
+    <div class="meta" id="refcatmsg">${esc(refCatalogsMsg())}</div>
+    ${APP ? `<div style="margin-top:4px"><button id="refcatnow">${esc(t("settings.refcat.now"))}</button></div>` : ""}
+    <div class="note">${esc(t("settings.refcat.note"))}</div>`;
+}
+let refCatMsg = "";
+function refCatalogsMsg() {
+  if (!APP) return t("settings.refcat.mock");
+  if (!refCatalogs) return "…";
+  const part = p => { const c = refCatalogs[p]; return c && c.n ? t("settings.refcat.one", { p, n: c.n, date: c.date }) : t("settings.refcat.none", { p }); };
+  return [t("settings.refcat.head"), ["PGA", "POTA", "WWFF"].map(part).join(" · "), refCatMsg].filter(Boolean).join(" ");
 }
 function aboutHtml() {
   const head = `<div style="margin-top:10px"><b>${esc(t("settings.about.head"))}</b></div>`;
@@ -3795,6 +3837,7 @@ $("setmenu").addEventListener("click", async e => {
   if (b.id === "catportsref") { catLists(true); return; }
   if (b.id === "wladd") addAccount();
   if (b.id === "bkpnow") backupNow();
+  if (b.id === "refcatnow") { b.disabled = true; refCatMsg = t("settings.refcat.busy"); $("refcatmsg").textContent = refCatalogsMsg(); api("ref_catalogs_refresh").catch(err => { refCatMsg = String(err); }); }
   if (b.id === "opendata") api("open_data_dir").catch(err => uiDialog({ title: t("settings.about.open"), message: String(err), cancel: null }));
   if (b.id === "udpadd") { const r = readUdpOut(); udpOut = r.out; udpOut.push({ name: "", host: "127.0.0.1", port: 12061, format: "adif", enabled: false, profiles: [], ascii: false, from_udp: false }); showSettings(); }
   if (b.dataset.udpdel) { const r = readUdpOut(); udpOut = r.out.filter((_, i) => i !== Number(b.dataset.udpdel)); applyUdpOut(); showSettings(); }

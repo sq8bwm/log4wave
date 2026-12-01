@@ -28,6 +28,7 @@ mod db;
 mod dxcluster;
 mod import_qlog;
 mod knob;
+mod katalogi;
 mod kopie;
 mod lookup;
 mod okno;
@@ -349,6 +350,41 @@ fn knob_config(state: tauri::State<KnobState>, cfg: knob::KnobCfg) -> Result<(),
 struct DxcState(Mutex<std::sync::mpsc::Sender<dxcluster::Msg>>);
 /// Spoty z serwisów programów (POTA, WWFF, LLOTA) — spotsrc.rs.
 struct SpotSrcState(Mutex<std::sync::mpsc::Sender<spotsrc::SrcCfg>>);
+
+/// Katalogi referencji PGA / POTA / WWFF (katalogi.rs): stan (ile, z kiedy), lista gmin PGA, prefiksy POTA.
+#[tauri::command]
+async fn ref_catalogs(state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
+    Ok(katalogi::info(state.db_path.parent().ok_or("brak katalogu danych")?))
+}
+
+/// Nazwy referencji z katalogów: [[program, referencja]] → {"PROG REF": [nazwa, aktywna, dodatek] | null}.
+#[tauri::command]
+async fn ref_names(state: tauri::State<'_, AppState>, refs: Vec<(String, String)>) -> Result<serde_json::Value, String> {
+    Ok(katalogi::names(state.db_path.parent().ok_or("brak katalogu danych")?, &refs))
+}
+
+/// „Odśwież teraz” w ustawieniach: wszystkie katalogi w tle, wynik zdarzeniem „katalogi”.
+#[tauri::command]
+fn ref_catalogs_refresh(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let dir = state.db_path.parent().ok_or("brak katalogu danych")?.to_path_buf();
+    std::thread::spawn(move || katalogi_refresh(&app, &dir, 0));
+    Ok(())
+}
+
+fn katalogi_refresh(app: &tauri::AppHandle, dir: &std::path::Path, days: u64) {
+    let res: Vec<serde_json::Value> = katalogi::refresh_if_old(dir, days)
+        .into_iter()
+        .map(|(p, r)| {
+            match &r {
+                Ok(Some(n)) => eprintln!("katalog {p}: pobrany, {n} pozycji"),
+                Err(e) => eprintln!("katalog {e}"),
+                Ok(None) => {}
+            }
+            serde_json::json!({"prog": p, "n": r.as_ref().ok().cloned().flatten(), "error": r.err()})
+        })
+        .collect();
+    let _ = app.emit("katalogi", serde_json::json!({"results": res, "info": katalogi::info(dir)}));
+}
 
 /// Spoty z serwisów programów (POTA, WWFF, LLOTA): które włączone (ustawienia DX Cluster, menu listy spotów).
 #[tauri::command]
@@ -1042,6 +1078,22 @@ fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--katalogi") {
+        // katalogi referencji bez okna (testy, diagnostyka): pobranie wszystkich (--katalogi [--force]) do katalogu bazy;
+        // adresy do atrap: LOGGER_KATALOG_PGA / _POTA / _WWFF; potem stan i nazwy z --names PROG:REF,…
+        let dir = db_path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+        let days = if args.iter().any(|a| a == "--force") { 0 } else { katalogi::REFRESH_DAYS };
+        for (p, r) in katalogi::refresh_if_old(&dir, days) {
+            println!("{}", serde_json::json!({"prog": p, "n": r.as_ref().ok().cloned().flatten(), "error": r.err()}));
+        }
+        let info = katalogi::info(&dir);
+        println!("{}", serde_json::json!({"info": info.as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), serde_json::json!({"n": v["n"], "date": v["date"]}))).collect::<serde_json::Map<_, _>>())}));
+        if let Some(list) = arg_value(&args, "--names") {
+            let refs: Vec<(String, String)> = list.split(',').filter_map(|x| x.split_once(':').map(|(a, b)| (a.to_string(), b.to_string()))).collect();
+            println!("{}", serde_json::json!({"names": katalogi::names(&dir, &refs)}));
+        }
+        return;
+    }
     if let Some(list) = arg_value(&args, "--spots") {
         // spoty z serwisów programów bez okna (testy, diagnostyka): --spots pota,wwff,llota [--seconds N]; zdarzenia JSON;
         // adresy do atrap: LOGGER_SPOTS_POTA / _WWFF / _LLOTA
@@ -1282,6 +1334,14 @@ fn main() {
             app.manage(DxcState(Mutex::new(dxcluster::start(Arc::new(move |v| { let _ = h.emit("dxc", v); })))));
             let h = app.handle().clone();
             app.manage(SpotSrcState(Mutex::new(spotsrc::start(Arc::new(move |v| { let _ = h.emit("dxc", v); })))));
+            // katalogi referencji (PGA, POTA, WWFF) — raz na 30 dni w tle, po chwili od startu (okno i baza pierwsze)
+            if let Some(dir) = bk_path.parent().map(|d| d.to_path_buf()) {
+                let h = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    katalogi_refresh(&h, &dir, katalogi::REFRESH_DAYS);
+                });
+            }
             app.manage(UdpState(Mutex::new(wsjtx::start(app.handle().clone(), bk_path.clone()))));
             Ok(())
         })
@@ -1296,6 +1356,9 @@ fn main() {
             rename_account,
             replace_token,
             app_info,
+            ref_catalogs,
+            ref_names,
+            ref_catalogs_refresh,
             spot_sources,
             open_data_dir,
             cat_models,

@@ -73,6 +73,10 @@ function fakeBackend(lang) {
     cat_models: () => [{ id: 1, mfg: "Hamlib", model: "Dummy", status: "Stable" }, { id: 1035, mfg: "Yaesu", model: "FT-991", status: "Stable" },
       { id: 1042, mfg: "Yaesu", model: "FTDX-10", status: "Stable" }, { id: 1051, mfg: "Yaesu", model: "FTX-1", status: "Beta" }],
     cat_ports: () => [{ port: "COM5", name: "Silicon Labs Dual CP2105 USB to UART Bridge: Enhanced COM Port" }, { port: "COM6", name: "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port" }], cat_set_freq: () => null, cat_set_mode: () => null, cat_set_power: () => null,
+    ref_catalogs: () => ({ PGA: { n: 2482, date: "2026-12-01" }, POTA: { n: 106146, date: "2026-12-01", prefixes: ["PL", "US"] }, WWFF: { n: 69771, date: "2026-12-01" } }),
+    ref_names: a => Object.fromEntries(a.refs.map(([p, r]) => [`${p} ${r}`, { "SPFF-0049": ["Kazimierski Landscape Park", 1, "SPFF"], "SPFF-0001": ["Stary obszar", 0, "SPFF"],
+      "PL-0371": ["Kazimierski Landscape Park", 1, "PL-LU"] }[r] ?? null])),
+    ref_catalogs_refresh: () => null,
     app_info: () => ({ version: "0.1.0 · abc1234 · 2026-12-01", data_dir: "/dom/dane", log: "/dom/dane/log4wave.log" }),
     open_data_dir: () => null,
     backup_list: () => ({ dir: "/dom/kopie", db: "~/dom/log.sqlite", items: F.backups ??= [{ name: "log-dzienna-20261121-180000Z.sqlite.gz", path: "/dom/kopie/x", size: 10485760, created: "2026-11-01T18:00:00Z", kind: "dzienna" },
@@ -809,6 +813,15 @@ console.log("DX Cluster:");
       ["POTA ES0202 IOTA EU004", '["ES-0202","EU-004"]'], ["WCA HB-00566 DCS-TI010", '["WCA:HB-00566"]'], ["TOTA OKR-1029 (TOWERS)", '["TOTA:OKR-1029"]']]) {
     const got = JSON.stringify(await refsOfComment(c)); ok(got === want, `spot „${c}” → ${got}`);
   }
+  // katalogi POTA / WWFF (1.12, katalogi.rs): nazwa w dymku, spoza katalogu i usunięta — ostrzeżenie (zapis możliwy)
+  await p.$eval("#ref", e => { e.value = "PL-0371 SPFF-0049"; e.dispatchEvent(new Event("input", { bubbles: true })); }); await sleep(200);
+  const kt1 = await p.evaluate(() => [...document.querySelectorAll("#reftags .tag")].map(g => [g.textContent, g.title, g.classList.contains("warn")]));
+  ok(/Kazimierski Landscape Park \(PL-LU\)/.test(kt1[0][1]) && /Kazimierski Landscape Park/.test(kt1[1][1]) && !kt1[0][2] && !kt1[1][2], `nazwy z katalogów w dymkach (${JSON.stringify(kt1.map(x => x[1].slice(0, 45)))})`);
+  await p.$eval("#ref", e => { e.value = "SPFF-9999 SPFF-0001"; e.dispatchEvent(new Event("input", { bubbles: true })); }); await sleep(200);
+  const kt2 = await p.evaluate(() => [...document.querySelectorAll("#reftags .tag")].map(g => [g.title, g.classList.contains("warn")]));
+  ok(/nie ma w katalogu WWFF/.test(kt2[0][0]) && kt2[0][1] && /Stary obszar: usunięta z programu WWFF/.test(kt2[1][0]) && kt2[1][1] && await p.evaluate(() => parseRefs("SPFF-9999").every(r => r.ok)),
+     `spoza katalogu i usunięta — ostrzeżenia, zapis możliwy (${JSON.stringify(kt2.map(x => x[0].slice(0, 50)))})`);
+  await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
   // gminy PGA (1.12): nazwa w dymku, kod spoza listy — ostrzeżenie (zapis możliwy)
   await p.$eval("#ref", e => { e.value = "PGA UL02 PGA ZZ99"; e.dispatchEvent(new Event("input", { bubbles: true })); });
   const pg = await p.evaluate(() => [...document.querySelectorAll("#reftags .tag")].map(g => [g.textContent, g.title, g.classList.contains("warn")]));
@@ -1017,6 +1030,9 @@ ok(/Kopie bazy/.test(bk) && /\/dom\/kopie/.test(bk) && /2 kopie/.test(bk) && /pr
 await p.click("#bkpnow"); await sleep(200);
 bk = await p.evaluate(() => $("setmenu").innerText);
 ok((await calls(p, "backup_now")).length === 1 && /Kopia zrobiona: log-reczna/.test(bk) && /3 kopie/.test(bk) && /ręczna/.test(bk), "„Zrób kopię teraz” → backup_now, lista odświeżona");
+ok(/Katalogi referencji: PGA 2482 \(2026-12-01\) · POTA 106146 \(2026-12-01\) · WWFF 69771/.test(bk), "Ogólne: stan katalogów referencji");
+await p.click("#refcatnow"); await sleep(100);
+ok((await calls(p, "ref_catalogs_refresh")).length === 1 && /pobieranie/.test(await p.$eval("#refcatmsg", e => e.textContent)), "„Odśwież katalogi teraz” → ref_catalogs_refresh, w trakcie — pobieranie");
 // wersja i katalog danych (1.12, przed SP8X): widać wersję, dziennik jednym kliknięciem
 ok(/Log4Wave 0\.1\.0 · abc1234 · 2026-12-01/.test(bk) && /Katalog danych: \/dom\/dane/.test(bk), "Ogólne → Program: wersja i katalog danych");
 await p.click("#opendata"); await sleep(100);
