@@ -31,6 +31,7 @@ mod knob;
 mod kopie;
 mod lookup;
 mod okno;
+mod rigctld;
 mod tiles;
 mod secrets;
 mod sync;
@@ -330,6 +331,18 @@ fn dxc_send(state: tauri::State<DxcState>, line: String) -> Result<(), String> {
 #[tauri::command]
 fn cat_config(state: tauri::State<CatState>, cfg: cat::CatCfg) -> Result<(), String> {
     state.0.lock().map_err(|e| e.to_string())?.send(cat::Cmd::Config(cfg)).map_err(|e| e.to_string())
+}
+
+/// Modele radiów z Hamliba (`rigctld -l`) — lista w ustawieniach przy źródle „radio przez USB”.
+#[tauri::command]
+async fn cat_models() -> Result<Vec<serde_json::Value>, String> {
+    rigctld::models()
+}
+
+/// Porty szeregowe z nazwami urządzeń (Windows: COMn, Linux: /dev/serial/by-id, ttyUSB, ttyACM).
+#[tauri::command]
+async fn cat_ports() -> Vec<serde_json::Value> {
+    rigctld::ports()
 }
 
 #[tauri::command]
@@ -986,7 +999,17 @@ fn main() {
         let set_clock = args.iter().any(|a| a == "--set-clock");
         let clock_mode = arg_value(&args, "--clock-mode").unwrap_or_else(|| "local".into());
         let ptt_max_s = arg_value(&args, "--ptt-max-s").and_then(|v| v.parse().ok()).unwrap_or(120);
-        let _ = c.tx.send(cat::Cmd::Config(cat::CatCfg { enabled: true, host, port, poll_ms: 500, tune_ms, set_clock, clock_mode, ptt_max_s }));
+        // --rig MODEL[:PORT[:PRĘDKOŚĆ]] — własny rigctld (źródło „usb”), np. --rig 1 (atrapa Hamliba), --rig 1042:/dev/ttyUSB0:38400
+        let rig = arg_value(&args, "--rig");
+        let (source, model, serial, baud) = match &rig {
+            Some(r) => {
+                let mut it = r.splitn(3, ':');
+                let m = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                ("usb".to_string(), m, it.next().unwrap_or("").to_string(), it.next().and_then(|x| x.parse().ok()).unwrap_or(0))
+            }
+            None => ("rigctld".to_string(), 0, String::new(), 0),
+        };
+        let _ = c.tx.send(cat::Cmd::Config(cat::CatCfg { enabled: true, host, port, poll_ms: 500, tune_ms, set_clock, clock_mode, ptt_max_s, source, model, serial, baud }));
         std::thread::sleep(std::time::Duration::from_millis(800));
         // zasilanie radia: 0/1 (tylko atrapa / świadoma próba)
         if let Some(on) = arg_value(&args, "--powerstat").and_then(|v| v.parse::<u8>().ok()) {
@@ -1013,6 +1036,7 @@ fn main() {
             }
         }
         std::thread::sleep(std::time::Duration::from_secs(arg_value(&args, "--seconds").and_then(|s| s.parse().ok()).unwrap_or(3)));
+        rigctld::stop();
         return;
     }
     if let Some(addr) = arg_value(&args, "--dxc") {
@@ -1127,6 +1151,11 @@ fn main() {
         }
     };
     log_to_file(&db_path);
+    // własny rigctld (źródło CAT „usb”): plik PID obok bazy; zostawiony po awarii poprzedniego uruchomienia — zamykany.
+    // Tylko w trybie okna — polecenia z wiersza (testy, --cat) nie ruszają rigctld działającego programu.
+    if let Some(dir) = db_path.parent() {
+        rigctld::init(dir.to_path_buf());
+    }
     if let Ok(Some(m)) = &moved {
         eprintln!("{m}");   // także do dziennika (w trybie okna stderr idzie do pliku dopiero od tego miejsca)
     }
@@ -1203,6 +1232,8 @@ fn main() {
             startup_status,
             rename_account,
             replace_token,
+            cat_models,
+            cat_ports,
             udp_out_auto,
             map_tile,
             cached_grids,
@@ -1229,6 +1260,7 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_millis(400));
                 }
                 knob::release();
+                rigctld::stop();   // własny rigctld (źródło CAT „usb”) — port COM wolny dla innych programów
             }
         });
 }

@@ -38,6 +38,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
+      # rigctld z Hamliba w instalatorze Windows (1.12.2026, Marek: SP8X — FTDX10, FTX-1, FT-991A przez USB): Log4Wave sam
+      # go uruchamia (src-tauri/src/rigctld.rs; katalog `hamlib` obok programu, tauri.windows.conf.json). Oficjalne wydanie
+      # Hamliba, suma SHA256 sprawdzona z SHA256SUM-w64-4.7.2 wydania; FTX-1 (model 1051) jest od 4.7.
+      - name: Hamlib (rigctld) do instalatora Windows
+        if: startsWith(matrix.platform, 'windows')
+        shell: pwsh
+        run: |
+          $v = "4.7.2"; $sha = "8553bc6c5c6032e8debf99c017e98f58fed7e07e7c25d04815dc3e8bbe3304c7"
+          Invoke-WebRequest "https://github.com/Hamlib/Hamlib/releases/download/$v/hamlib-w64-$v.zip" -OutFile hamlib.zip
+          $got = (Get-FileHash hamlib.zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $sha) { throw "suma Hamlib $v się nie zgadza: $got" }
+          Expand-Archive hamlib.zip -DestinationPath hamlib-zip
+          $src = "hamlib-zip/hamlib-w64-$v"; $dst = "aplikacja/src-tauri/hamlib"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Copy-Item "$src/bin/rigctld.exe", "$src/bin/libhamlib-4.dll", "$src/bin/libusb-1.0.dll", "$src/bin/libgcc_s_seh-1.dll", "$src/bin/libwinpthread-1.dll", "$src/COPYING.LIB.txt", "$src/COPYING.txt", "$src/LICENSE.txt" $dst
+          & "$dst/rigctld.exe" --version
+          Get-ChildItem $dst | Format-Table Name, Length
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_targets }}

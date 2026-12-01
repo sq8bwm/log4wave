@@ -246,7 +246,10 @@ let power = 100, catConnected = true, manual = false, manualForced = false;
 // set_clock: zegar radia według komputera (UTC) przy połączeniu i raz na dobę — domyślnie wyłączone (wfweb 0.9.6 źle obsługuje
 // set_clock; poprawka zlecona sesji radio-rpi 24.11)
 // clock_mode: „local” — czas lokalny z przesunięciem UTC (radio zna i lokalny, i UTC), „utc” — UTC z przesunięciem 00:00 (24.11, Marek)
-const CAT_DEFAULT = { enabled: true, host: "127.0.0.1", port: 4532, poll_ms: 500, tune_ms: 250, set_clock: false, clock_mode: "local", ptt_max_s: 120 };
+// source: „rigctld” — działający rigctld (host:port; wfweb); „usb” — Log4Wave uruchamia własny rigctld do radia na porcie
+// szeregowym (1.12, rigctld.rs: Windows — Hamlib z instalatora; model, port COM, prędkość 0 = domyślna modelu)
+const CAT_DEFAULT = { enabled: true, host: "127.0.0.1", port: 4532, poll_ms: 500, tune_ms: 250, set_clock: false, clock_mode: "local", ptt_max_s: 120,
+  source: "rigctld", model: 0, serial: "", baud: 0 };
 let catClock = null;   // ostatnie ustawienie zegara radia: { ok, error, at }
 let catCfg = Object.assign({}, CAT_DEFAULT, JSON.parse(localStorage.getItem("makieta-cat") || "{}"));
 if (!catCfg.tune_v2) { catCfg.tune_ms = CAT_DEFAULT.tune_ms; catCfg.tune_v2 = 1; }   // 24.11: dawne „co ile ms” ≠ obecna „przerwa”
@@ -282,6 +285,7 @@ function onCat(p) {
   if (p.type === "state") {
     const back = manualForced || !catConnected;
     catConnected = true; catOff = false; catErr = ""; catRig = p.rig || "";
+    if (p.rig_port && p.rig_port !== catRigPort) { catRigPort = p.rig_port; if (!$("setbg").hidden && $("catusbnote")) $("catusbnote").textContent = catUsbNote(); }
     if ((p.ptt_rig === true) !== rigPtt) { rigPtt = p.ptt_rig === true; showTx(); }
     catTx = Array.isArray(p.tx_ranges) ? p.tx_ranges : [];   // zakresy nadawania radia (\dump_state) — lista pasm
     if (manualForced) { manual = false; manualForced = false; }   // połączenie wróciło — znów z radia
@@ -317,6 +321,30 @@ function catStatus() {
   return [!APP ? "--dim" : catOff ? "--dim" : catConnected ? "--ok" : "--bad", !APP ? t("settings.cat.mock")
     : catOff ? t("radio.cat.off") : catConnected ? t("settings.cat.status.ok", { rig: catRig, f: (freq).toFixed(6), mode }) : t("settings.cat.status.down", { err: catErr || "…" })];
 }
+// źródło do okna ustawień: ręcznie (bez CAT), rigctld albo radio przez USB
+const catSrc = () => !catCfg.enabled ? "manual" : catCfg.source === "usb" ? "usb" : "rigctld";
+// modele z Hamliba (`rigctld -l` w części systemowej) i porty szeregowe — pobierane przy otwarciu działu Radio
+const catModels = { list: [], error: "", asked: false };
+let catPorts = [];
+const catModelLabel = id => { if (!id) return ""; const m = catModels.list.find(x => x.id === id); return m ? `${m.mfg} ${m.model} (${m.id})` : String(id); };
+const catModelId = v => { const m = String(v || "").match(/\((\d+)\)\s*$/) || String(v || "").match(/^\s*(\d+)\s*$/); return m ? Number(m[1]) : 0; };
+async function catLists(force = false) {
+  if (!APP) return;
+  if (force || !catModels.asked) {
+    catModels.asked = true;
+    try { catModels.list = await api("cat_models"); catModels.error = ""; } catch (e) { catModels.list = []; catModels.error = String(e); }
+  }
+  try { catPorts = await api("cat_ports"); } catch (e) { catPorts = []; }
+  // w miejscu, bez przebudowy działu — niezapisane zmiany w polach (np. źródło przełączone na USB) zostają
+  if ($("setbg").hidden || !$("catusb")) return;
+  $("catmodels").innerHTML = catModels.list.map(m => `<option value="${esc(catModelLabel(m.id))}">`).join("");
+  if (/^\d+$/.test($("catmodel").value.trim())) $("catmodel").value = catModelLabel(Number($("catmodel").value.trim()));
+  $("catports").innerHTML = catPorts.map(p => `<option value="${esc(p.port)}" label="${esc(p.name || p.port)}">`).join("");
+  $("catportsnote").textContent = catPortsNote(); $("catusbnote").textContent = catUsbNote();
+}
+const catPortsNote = () => catPorts.length ? t("settings.cat.serial.list", { list: catPorts.map(p => p.name ? `${p.port} — ${p.name}` : p.port).join("; ") }) : t("settings.cat.serial.none");
+const catUsbNote = () => t("settings.cat.usb.note", { port: catRigPort || 4532 }) + (catModels.error ? " · " + catModels.error : "");
+let catRigPort = 0;   // port własnego rigctld (zdarzenie „state” → rig_port), do podpowiedzi dla WSJT-X
 function applyCat() {
   localStorage.setItem("makieta-cat", JSON.stringify(catCfg));
   catOff = !catCfg.enabled; catErr = ""; catRig = "";
@@ -2260,8 +2288,15 @@ function showSettings() {
         `<td class="meta"${l.note ? ` title="${esc(l.note)}" style="color:var(--warn)"` : ""}>${esc(locWlState(l))}${(n => n.length ? `<br><small>${esc(n.join(", "))}</small>` : "")(locWlAccounts(l))}</td></tr>`).join("")).join("") +
       `</table>` + opAssignHtml() + plan("settings.prof.plan"),
     cat: () => `<h4>${esc(t("settings.sec.cat"))}</h4><fieldset${APP ? "" : " disabled"}><legend>${esc(t("settings.cat.legend"))}</legend>
-      ${fld("settings.cat.source", `<select id="catsrc"><option value="rigctld"${catCfg.enabled ? " selected" : ""}>rigctld (Hamlib NET)</option><option value="manual"${catCfg.enabled ? "" : " selected"}>${esc(t("settings.cat.manual"))}</option></select>`)}
-      <div class="row2">${fld("settings.cat.host", `<input id="cathost" value="${esc(catCfg.host)}" spellcheck="false">`)}${fld("settings.cat.port", `<input id="catport" value="${esc(catCfg.port)}">`)}</div>
+      ${fld("settings.cat.source", `<select id="catsrc">${[["rigctld", "rigctld (Hamlib NET)"], ["usb", t("settings.cat.usb")], ["manual", t("settings.cat.manual")]]
+        .map(([v, l]) => `<option value="${v}"${catSrc() === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`)}
+      <div class="row2" id="catnet"${catSrc() === "usb" ? " hidden" : ""}>${fld("settings.cat.host", `<input id="cathost" value="${esc(catCfg.host)}" spellcheck="false">`)}${fld("settings.cat.port", `<input id="catport" value="${esc(catCfg.port)}">`)}</div>
+      <div id="catusb"${catSrc() === "usb" ? "" : " hidden"}>
+        ${fld("settings.cat.model", `<input id="catmodel" list="catmodels" value="${esc(catModelLabel(catCfg.model))}" placeholder="${esc(t("settings.cat.model.ph"))}" spellcheck="false"><datalist id="catmodels">${catModels.list.map(m => `<option value="${esc(catModelLabel(m.id))}">`).join("")}</datalist>`)}
+        <div class="row2">${fld("settings.cat.serial", `<span style="display:flex;gap:4px"><input id="catserial" list="catports" value="${esc(catCfg.serial)}" placeholder="COM5" spellcheck="false" style="font-family:var(--font-mono)"><button id="catportsref" title="${esc(t("settings.cat.serial.refresh"))}">↻</button></span><datalist id="catports">${catPorts.map(p => `<option value="${esc(p.port)}" label="${esc(p.name || p.port)}">`).join("")}</datalist>`)}
+        ${fld("settings.cat.baud", `<select id="catbaud">${[0, 4800, 9600, 19200, 38400, 57600, 115200].map(b => `<option value="${b}"${(catCfg.baud || 0) === b ? " selected" : ""}>${b ? b : esc(t("settings.cat.baud.default"))}</option>`).join("")}</select>`)}</div>
+        <div class="note" id="catportsnote">${esc(catPortsNote())}</div>
+        <div class="note" id="catusbnote">${esc(catUsbNote())}</div></div>
       <div class="row2">${fld("settings.cat.poll", `<input id="catpoll" value="${esc(catCfg.poll_ms)}">`)}${fld("settings.cat.tune", `<input id="cattune" value="${esc(catCfg.tune_ms)}" title="${esc(t("settings.cat.tune.title"))}">`)}</div>
       <label style="flex-direction:row;gap:6px;color:var(--text);margin-top:6px"><input type="checkbox" id="catclockon" style="width:auto"${catCfg.set_clock ? " checked" : ""}> ${esc(t("settings.cat.clock"))}</label>
       ${fld("settings.cat.clockmode", `<select id="catclockmode"><option value="local"${catCfg.clock_mode !== "utc" ? " selected" : ""}>${esc(t("settings.cat.clockmode.local"))}</option><option value="utc"${catCfg.clock_mode === "utc" ? " selected" : ""}>${esc(t("settings.cat.clockmode.utc"))}</option></select>`)}
@@ -2336,6 +2371,7 @@ function showSettings() {
       plan("settings.lookup.plan"),
   };
   $("setmenu").innerHTML = S[setSec]();
+  if (setSec === "cat" && APP) catLists();   // modele (raz) i porty — uzupełniane w miejscu
 }
 // źródła danych o korespondencie: kolejność i włączenie (każde pole z pierwszego źródła, które je ma); log lokalny zawsze włączony
 const LOOKUP_SOURCES = [["log", "lookup.src.log", "lookup.gives.log", "lookup.state.ready"],
@@ -3636,8 +3672,12 @@ async function addAccount() {
   } catch (e) { uiDialog({ title: t("settings.wl.add"), message: t("settings.wl.add.err", { err: String(e) }), cancel: null }); }
   finally { if ($("wladd")) $("wladd").disabled = false; }
 }
+$("setmenu").addEventListener("change", e => {
+  if (e.target.id === "catsrc") { $("catnet").hidden = e.target.value === "usb"; $("catusb").hidden = e.target.value !== "usb"; if (e.target.value === "usb") catLists(); }
+});
 $("setmenu").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "catportsref") { catLists(true); return; }
   if (b.id === "wladd") addAccount();
   if (b.id === "bkpnow") backupNow();
   if (b.id === "udpadd") { const r = readUdpOut(); udpOut = r.out; udpOut.push({ name: "", host: "127.0.0.1", port: 12061, format: "adif", enabled: false, profiles: [], ascii: false, from_udp: false }); showSettings(); }
@@ -3674,7 +3714,10 @@ $("setmenu").addEventListener("click", async e => {
   }
   if (b.id === "catapply") {
     const port = parseInt($("catport").value, 10), poll = parseInt($("catpoll").value, 10), tune = parseInt($("cattune").value, 10);
-    catCfg = { enabled: $("catsrc").value === "rigctld", host: $("cathost").value.trim() || CAT_DEFAULT.host,
+    const src = $("catsrc").value, mid = catModelId($("catmodel").value);
+    if (src === "usb" && !mid) { $("catstatus").textContent = t("settings.cat.model.bad"); $("catstatus").style.color = "var(--bad)"; $("catmodel").focus(); return; }
+    catCfg = { enabled: src !== "manual", source: src === "usb" ? "usb" : "rigctld", model: mid || catCfg.model || 0, serial: $("catserial").value.trim(),
+      baud: parseInt($("catbaud").value, 10) || 0, host: $("cathost").value.trim() || CAT_DEFAULT.host,
       port: port > 0 && port < 65536 ? port : CAT_DEFAULT.port, poll_ms: poll >= 100 && poll <= 10000 ? poll : CAT_DEFAULT.poll_ms,
       tune_ms: tune >= 50 && tune <= 5000 ? tune : CAT_DEFAULT.tune_ms, tune_v2: 1, set_clock: $("catclockon").checked, clock_mode: $("catclockmode").value,
       ptt_max_s: catCfg.ptt_max_s || CAT_DEFAULT.ptt_max_s };

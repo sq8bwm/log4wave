@@ -2,6 +2,8 @@
 /aplikacja/src-tauri/target/
 /target/
 /aplikacja/src-tauri/gen/schemas/
+# Hamlib (rigctld) do instalatora Windows — pobierany przy budowaniu (.github/workflows/wydanie.yml)
+/aplikacja/src-tauri/hamlib/
 node_modules/
 
 # Prywatne — nigdy do repozytorium (uwaga: w .gitignore komentarz tylko od początku wiersza)

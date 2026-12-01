@@ -69,7 +69,10 @@ function fakeBackend(lang) {
     },
     list_qsos: () => F.synced ? [q("u9", "TE5TWL", "2026-11-18T20:00:00.000Z", "ok"), ...F.qsos] : F.qsos,
     list_accounts: () => F.accounts, sync_running: () => false, list_pending: () => F.pending,
-    udp_config: () => null, cat_config: () => null, cat_set_freq: () => null, cat_set_mode: () => null, cat_set_power: () => null,
+    udp_config: () => null, cat_config: () => null,
+    cat_models: () => [{ id: 1, mfg: "Hamlib", model: "Dummy", status: "Stable" }, { id: 1035, mfg: "Yaesu", model: "FT-991", status: "Stable" },
+      { id: 1042, mfg: "Yaesu", model: "FTDX-10", status: "Stable" }, { id: 1051, mfg: "Yaesu", model: "FTX-1", status: "Beta" }],
+    cat_ports: () => [{ port: "COM5", name: "Silicon Labs Dual CP2105 USB to UART Bridge: Enhanced COM Port" }, { port: "COM6", name: "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port" }], cat_set_freq: () => null, cat_set_mode: () => null, cat_set_power: () => null,
     backup_list: () => ({ dir: "/dom/kopie", db: "~/dom/log.sqlite", items: F.backups ??= [{ name: "log-dzienna-20261121-180000Z.sqlite.gz", path: "/dom/kopie/x", size: 10485760, created: "2026-11-01T18:00:00Z", kind: "dzienna" },
       { name: "log-przed-schematem-5-20261121-170000Z.sqlite.gz", path: "/dom/kopie/y", size: 9437184, created: "2026-11-21T17:00:00Z", kind: "przed-schematem-5" }] }),
     backup_now: () => { const k = { name: "log-reczna-20261121-190000Z.sqlite.gz", path: "/dom/kopie/z", size: 10485760, created: "2026-11-21T19:00:00Z", kind: "reczna" };
@@ -584,6 +587,20 @@ console.log("CAT (rigctld):");
      "Zastosuj → cat_config z nowym adresem, zapamiętane");
   await p.select("#catsrc", "manual"); await p.click("#catapply"); await sleep(100);
   ok((await calls(p, "cat_config")).at(-1).cfg.enabled === false, "źródło „ręcznie” → CAT wyłączony");
+  // radio przez USB (1.12, SP8X: Windows, FTDX10 / FTX-1 / FT-991A): Log4Wave uruchamia rigctld — model, port, prędkość
+  await p.select("#catsrc", "usb"); await sleep(300);
+  const u0 = await p.evaluate(() => ({ net: $("catnet").hidden, usb: $("catusb").hidden, models: $("catmodels").options.length, ports: $("catports").options.length, note: $("catportsnote").textContent }));
+  ok(u0.net && !u0.usb && u0.models === 4 && u0.ports === 2 && /COM5 — Silicon Labs .*Enhanced COM Port/.test(u0.note), `źródło USB: pola modelu i portu, listy z części systemowej (${JSON.stringify(u0)})`);
+  await p.$eval("#catmodel", e => { e.value = "FTDX"; }); await p.click("#catapply"); await sleep(100);
+  ok(/Wybierz radio z listy/.test(await p.$eval("#catstatus", e => e.textContent)) && (await calls(p, "cat_config")).at(-1).cfg.enabled === false, "model spoza listy — komunikat, nic nie zapisane");
+  await p.$eval("#catmodel", e => { e.value = "Yaesu FTDX-10 (1042)"; }); await p.$eval("#catserial", e => { e.value = "COM5"; }); await p.select("#catbaud", "38400");
+  await p.click("#catapply"); await sleep(150);
+  const u1 = (await calls(p, "cat_config")).at(-1).cfg;
+  ok(u1.enabled && u1.source === "usb" && u1.model === 1042 && u1.serial === "COM5" && u1.baud === 38400, `Zastosuj → cat_config ${JSON.stringify({ source: u1.source, model: u1.model, serial: u1.serial, baud: u1.baud })}`);
+  ok(await p.evaluate(() => $("catsrc").value === "usb" && $("catmodel").value === "Yaesu FTDX-10 (1042)" && !$("catusb").hidden), "po zapisie: źródło USB i model z nazwą");
+  await p.evaluate(() => window.FAKE.emitCat({ type: "state", connected: true, freq_hz: 7074000, mode: "PKTUSB", passband: 3000, power_w: 50, rig: "Yaesu FTDX-10", rig_port: 4532 })); await sleep(80);
+  ok(/Hamlib NET rigctl.*127\.0\.0\.1:4532/.test(await p.$eval("#catusbnote", e => e.textContent)), "podpowiedź dla WSJT-X z portem własnego rigctld");
+  await p.select("#catsrc", "manual"); await p.click("#catapply"); await sleep(100);
   await p.evaluate(() => window.FAKE.emitCat({ type: "off" })); await sleep(50);
   ok(await p.evaluate(() => manual && $("catwarn").hidden && $("rrig").textContent === "bez CAT"), "CAT wyłączony: ręcznie, bez ostrzeżenia");
   await p.select("#catsrc", "rigctld"); await p.$eval("#cathost", e => { e.value = "192.0.2.10"; e.dispatchEvent(new Event("change", { bubbles: true })); }); await p.$eval("#catport", e => { e.value = "4532"; e.dispatchEvent(new Event("change", { bubbles: true })); });

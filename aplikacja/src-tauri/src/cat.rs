@@ -37,6 +37,20 @@ pub struct CatCfg {
     /// najdłuższe nadawanie (s) — potem `T 0` niezależnie od okna (zapomniane kliknięcie nie nadaje bez końca)
     #[serde(default = "ptt_max_default")]
     pub ptt_max_s: u64,
+    /// skąd CAT (1.12): „rigctld” — działający rigctld pod host:port (wfweb, osobny rigctld); „usb” — Log4Wave uruchamia własny
+    /// rigctld do radia na porcie szeregowym (rigctld.rs): model z Hamliba, port (COM5, /dev/ttyUSB0), prędkość (0 — domyślna modelu)
+    #[serde(default = "source_default")]
+    pub source: String,
+    #[serde(default)]
+    pub model: u32,
+    #[serde(default)]
+    pub serial: String,
+    #[serde(default)]
+    pub baud: u32,
+}
+
+fn source_default() -> String {
+    "rigctld".into()
 }
 
 fn ptt_max_default() -> u64 {
@@ -315,6 +329,8 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
         let mut powerstat_ok = true;
         let mut powerstat_at = Instant::now() - POWER_POLL;
         let mut pending_powerstat: Option<bool> = None;
+        // port własnego rigctld (źródło „usb”) — do okna: podpowiedź dla WSJT-X („Hamlib NET rigctl”, 127.0.0.1:port)
+        let mut own_port: u16 = 0;
         loop {
             let wait = Duration::from_millis(cfg.as_ref().map_or(1000, |c| c.poll_ms.clamp(100, 10_000)));
             // polecenia z okna; strojenie — tylko najnowsza wartość
@@ -372,7 +388,11 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     Cmd::SetPowerstat(on) => pending_powerstat = Some(on),
                 }
             }
-            let Some(c) = cfg.clone() else { continue };
+            let Some(mut c) = cfg.clone() else { continue };
+            if !c.enabled || c.source != "usb" {
+                crate::rigctld::stop();   // własny rigctld tylko przy źródle „usb”
+                own_port = 0;
+            }
             if !c.enabled {
                 conn = None;
                 pending_freq = None;
@@ -382,6 +402,26 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
             if conn.is_none() {
                 if Instant::now() < next_try {
                     continue;
+                }
+                if c.source == "usb" {
+                    // własny rigctld (uruchamiany, gdy trzeba — także po jego zakończeniu, np. odłączone radio)
+                    let p = crate::rigctld::Params { model: c.model, serial: c.serial.clone(), baud: c.baud };
+                    match crate::rigctld::ensure(&p) {
+                        Ok(port) => {
+                            c.host = "127.0.0.1".into();
+                            c.port = port;
+                            own_port = port;
+                        }
+                        Err(e) => {
+                            if e != last_err {
+                                eprintln!("CAT: {e}");
+                                emit(json!({"type": "lost", "error": e}));
+                                last_err = e;
+                            }
+                            next_try = Instant::now() + Duration::from_secs(5);
+                            continue;
+                        }
+                    }
                 }
                 match Conn::open(&c) {
                     Ok(mut k) => {
@@ -579,7 +619,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 }
                 if last.as_ref() != Some(&s) || last_emit.elapsed() > Duration::from_secs(5) {
                     emit(json!({"type": "state", "connected": true, "freq_hz": s.freq_hz, "mode": s.mode, "passband": s.passband,
-                                "power_w": s.power_w, "rig": rig, "tx_ranges": tx_ranges, "ptt_rig": s.ptt}));
+                                "power_w": s.power_w, "rig": rig, "tx_ranges": tx_ranges, "ptt_rig": s.ptt, "rig_port": own_port}));
                     last = Some(s);
                     last_emit = Instant::now();
                 }
