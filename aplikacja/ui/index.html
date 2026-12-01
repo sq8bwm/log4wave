@@ -315,9 +315,12 @@
   #spots { flex-direction: column; min-height: 0; height: 100%; font-size: 12px; }
   #spots .head { color: var(--dim); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
   /* wąski pas spotów (1.12, zrzut Marka: „7 spotów” w dwóch wierszach, „Polecenie…” ucięte): zwęża się tylko nazwa serwera (…) */
-  #spots .head > * { flex: none; } #spots .head .srv { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #spots .head > * { flex: none; } #spots .head .srv { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* jeszcze węższy (Marek: „Polecenie…” wychodzi poza ramkę i daje paski przewijania): po nazwie serwera zwęża się przycisk
+     ostatniej łączności (…), a nadmiar nigdy nie wychodzi poza ramkę */
+  #spots .head { overflow: hidden; } #spots .head #spotlast { flex: 0 1 auto; min-width: 2.2em; overflow: hidden; text-overflow: ellipsis; }
   #spots .head .bad { color: var(--bad); } #spots .head .ok { color: var(--ok); }
-  #spots .list { overflow-y: auto; min-height: 0; flex: 1; }
+  #spots .list { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; }   /* wąski pas: komentarz ucięty przy ramce zamiast paska przewijania w bok (1.12) */
   #spots .sq { margin-bottom: 4px; } #spots .sq input { width: 100%; box-sizing: border-box; padding: 2px 6px; font-size: 12px; }
   #spots table { border-collapse: collapse; width: 100%; }
   #spots td { padding: 1px 6px 1px 0; white-space: nowrap; font-family: var(--font-mono); cursor: pointer; }

@@ -35,6 +35,8 @@ await p.$eval("#qdate", e => e.value = "2026-11-01"); await p.$eval("#qtime", e 
 await new Promise(r => setTimeout(r, 1300));
 console.log("ręcznie (po 1,3 s nadal):", await p.$eval("#qdate", e => e.value), await p.$eval("#qtime", e => e.value), "| wyróżnienie:", await p.$eval("#timebox", e => e.classList.contains("manualtime")));
 await p.click("#call"); await p.keyboard.type("SP2PAST"); await p.keyboard.press("Enter");
+// zapis — poczekać, aż łączność jest w logu (1.12: przy obciążonym komputerze odczyt zaraz po Enterze bywał za wcześnie)
+await p.waitForFunction(() => log.some(q => q.callsign === "SP2PAST"), { timeout: 5000 });
 const pos = await p.evaluate(() => { const i = log.findIndex(q => q.callsign === "SP2PAST"); return [i, log[i].start_time, log[i - 1]?.start_time, log[i + 1]?.start_time]; });
 console.log("zapis po fakcie: pozycja", pos[0], "czas", pos[1], "| sąsiedzi", pos[2], pos[3]);
 console.log("czas po zapisie zostaje ręczny:", await p.$eval("#qtime", e => e.value));

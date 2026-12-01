@@ -705,6 +705,14 @@ console.log("DX Cluster:");
       srv: h.querySelector(".srv").title, over: h.scrollWidth > h.clientWidth + 1 };
     document.body.style.setProperty("--spotw", keep); renderSpots(); return r; });
   ok(narrow.h < narrow.lh * 2 && !narrow.cut.length && !narrow.over && /dxc\.test/.test(narrow.srv), `wąski pas spotów: nagłówek w jednym wierszu, nic nie ucięte poza nazwą serwera (${JSON.stringify(narrow)})`);
+  // bardzo wąski (Marek: „Polecenie…” wychodzi poza ramkę → paski przewijania): nic poza ramkę, pas bez przewijania w bok
+  const tiny = await p.evaluate(() => { const keep = document.body.style.getPropertyValue("--spotw"); document.body.style.setProperty("--spotw", "150px"); renderSpots();
+    const h = document.querySelector("#spots .head"), side = $("spotside"), hr = h.getBoundingClientRect(), sr = side.getBoundingClientRect();
+    const out = hr.right > sr.right + 1 ? ["head"] : [];   // nagłówek w ramce (to, co się nie mieści, ucięte w nim — bez paska przewijania)
+    const r = { side: Math.round(sr.width), out, scrollX: side.scrollWidth > side.clientWidth + 1 || $("spots").scrollWidth > $("spots").clientWidth + 1, h: Math.round(hr.height),
+      listScroll: (l => l && getComputedStyle(l).overflowX !== "hidden" && l.scrollWidth > l.clientWidth + 1)(document.querySelector("#spots .list")) };
+    document.body.style.setProperty("--spotw", keep); renderSpots(); return r; });
+  ok(!tiny.out.length && !tiny.scrollX && tiny.h < 36 && !tiny.listScroll, `bardzo wąski pas (150 px): nic poza ramką, bez przewijania w bok (${JSON.stringify(tiny)})`);
   const cls = (c, f) => (rows.find(r => r[0] === c && r[1] === f) || [])[2] || "";
   ok(/new/.test(cls("TE5TNEW", "14025.0")) && /band/.test(cls("TE5TAA", "7012.0")) && /worked/.test(cls("TE5TAA", "14200.0")), `nowy / robiony nie na tym paśmie / robiony: ${JSON.stringify(rows)}`);
   // kraj DXCC — na prawdziwej tabeli cty.csv (ta sama, którą wbudowuje program)
