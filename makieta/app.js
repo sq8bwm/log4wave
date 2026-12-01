@@ -1659,7 +1659,7 @@ $("map").addEventListener("mouseleave", () => { const tip = $("map").querySelect
 // rozmiar panelu (uchwyty, okno) i co minutę (szara strefa, wiek spotów)
 new ResizeObserver(() => { if ($("map").classList.contains("osm")) osmMap(); }).observe($("map"));
 setInterval(() => { if ($("map").classList.contains("osm")) osmMap(); }, 60000);
-function showInfo() { showInfoLocal(); lookupAfter(); }
+function showInfo() { showSaveBtn(); showInfoLocal(); lookupAfter(); }
 function showInfoLocal() {
   const c = $("call").value.trim().toUpperCase();
   if (!c) { autofill({}); $("info").innerHTML = `<div class="sub">${esc(t("info.empty"))}</div>`; showMap(pathInfo()); return; }
@@ -1808,6 +1808,9 @@ $("call").addEventListener("input", () => {
 // ---------- zapis / czyszczenie ----------
 // przycisk „Wyczyść” obok „Live” (29.11, Marek: „teraz jest tylko klawisz Esc”) — to samo co Esc w formularzu
 $("qclear").addEventListener("click", () => clearForm());
+$("qsave").addEventListener("click", () => { save(); if ($("call").value.trim()) $("call").focus(); });
+// 💾 tylko gdy jest znak — zapis możliwy (feedback Marka: bez martwych przycisków); widoczność bez zmiany układu
+function showSaveBtn() { $("qsave").style.visibility = $("call").value.trim() ? "" : "hidden"; }
 function clearForm() {
   for (const id of ["call", "name", "qth", "grid", "ref", "comment"]) $(id).value = "";
   for (const k of Object.keys(autoFilled)) autoFilled[k] = "";

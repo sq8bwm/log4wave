@@ -62,6 +62,17 @@ ok(await p.evaluate(() => !$("qclear").closest("label") && $("qclear").getAttrib
 ok(await p.evaluate(() => $("clrfilter").getAttribute("aria-label") === t("log.filter.clear.title")), "✕ filtrów — nazwa dla czytników");
 await p.evaluate(() => clearForm()); await sleep(80);
 
+console.log("💾 zapis przyciskiem (1.12):");
+await p.evaluate(() => clearForm()); await sleep(80);
+ok(await p.$eval("#qsave", e => e.style.visibility === "hidden"), "bez znaku — przycisku zapisu nie widać (bez martwego przycisku)");
+await p.type("#call", "TE5SAV"); await sleep(80);
+ok(await p.$eval("#qsave", e => e.style.visibility === "" && e.getAttribute("aria-label") === "Zapisz łączność"), "znak wpisany — 💾 widoczny, nazwa dla czytników");
+const n0 = await p.evaluate(() => log.length);
+await p.click("#qsave"); await sleep(150);
+ok(await p.evaluate(n => log.length === n + 1 && log[0].callsign === "TE5SAV" && $("call").value === "" && $("qsave").style.visibility === "hidden" && document.activeElement.id === "call", n0),
+   "klik 💾 → łączność zapisana jak Enterem, formularz pusty, kursor w znaku");
+await p.screenshot({ path: (process.argv[2] || "/tmp") + "/przyciski-zapis-czysc.png", clip: { x: 0, y: 0, width: 800, height: 330 } });
+
 console.log("✕ czyszczenie filtrów logu:");
 ok(await p.$eval("#clrfilter", e => e.hidden), "bez filtra — przycisku nie ma");
 const all0 = await p.evaluate(() => filtered.length);

@@ -253,6 +253,19 @@ fn sync_start(app: tauri::AppHandle, state: tauri::State<AppState>, accounts: Op
     Ok("started".into())
 }
 
+/// Dziennik bez końca rósłby latami (1.12.2026, przed SP8X — rigctld też pisze do dziennika): przy starcie, gdy większy niż
+/// LOG_MAX, przechodzi do `log4wave.1.log` (poprzednia taka kopia zastąpiona) i zaczyna się nowy — zostaje najwyżej ~2 × LOG_MAX.
+const LOG_MAX: u64 = 5 * 1024 * 1024;
+fn rotate_log(path: &std::path::Path) -> Option<u64> {
+    let size = std::fs::metadata(path).ok()?.len();
+    if size <= LOG_MAX {
+        return None;
+    }
+    let old = path.with_extension("1.log");
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(path, &old).ok().map(|_| size)
+}
+
 /// Tryb okna: komunikaty programu (stderr, także panic) dopisywane do `log4wave.log` obok bazy — program uruchomiony
 /// z menu albo z zamkniętego terminala inaczej nie zostawia śladu (20.11: nie dało się ustalić, czemu synchronizacja
 /// stanęła). `LOGGER_LOG=terminal` zostawia stderr w terminalu.
@@ -264,8 +277,12 @@ fn log_to_file(db_path: &std::path::Path) {
         return;
     }
     let path = db_path.with_file_name(db::LOG_FILE);
+    let rotated = rotate_log(&path);
     let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
     let _ = writeln!(f, "\n=== {} Log4Wave {} — baza {}", db::now_iso(), VERSION, db_path.display());
+    if let Some(n) = rotated {
+        let _ = writeln!(f, "(poprzedni dziennik, {} MB, przeniesiony do {})", n / 1_048_576, path.with_extension("1.log").display());
+    }
     // SAFETY: dup2 na otwartym deskryptorze pliku; stderr (2) zostaje zastąpiony, plik żyje do końca procesu
     unsafe {
         libc::dup2(f.as_raw_fd(), 2);
@@ -282,8 +299,12 @@ fn log_to_file(db_path: &std::path::Path) {
         return;
     }
     let path = db_path.with_file_name(db::LOG_FILE);
+    let rotated = rotate_log(&path);
     let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
     let _ = writeln!(f, "\n=== {} Log4Wave {} — baza {}", db::now_iso(), VERSION, db_path.display());
+    if let Some(n) = rotated {
+        let _ = writeln!(f, "(poprzedni dziennik, {} MB, przeniesiony do {})", n / 1_048_576, path.with_extension("1.log").display());
+    }
     // SAFETY: uchwyt otwartego pliku; plik żyje do końca procesu (forget)
     unsafe {
         windows_sys::Win32::System::Console::SetStdHandle(windows_sys::Win32::System::Console::STD_ERROR_HANDLE, f.as_raw_handle() as _);
@@ -1287,4 +1308,23 @@ fn main() {
                 rigctld::stop();   // własny rigctld (źródło CAT „usb”) — port COM wolny dla innych programów
             }
         });
+}
+
+#[cfg(test)]
+mod log_tests {
+    #[test]
+    fn dziennik_przechodzi_do_kopii_powyzej_limitu() {
+        let dir = std::env::temp_dir().join(format!("log4wave-dziennik-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("log4wave.log");
+        std::fs::write(&f, vec![b'x'; 1000]).unwrap();
+        assert_eq!(super::rotate_log(&f), None, "mały — zostaje");
+        std::fs::write(&f, vec![b'y'; (super::LOG_MAX + 1) as usize]).unwrap();
+        std::fs::write(dir.join("log4wave.1.log"), b"stara kopia").unwrap();
+        assert_eq!(super::rotate_log(&f), Some(super::LOG_MAX + 1));
+        assert!(!f.exists(), "bieżący przeniesiony");
+        assert_eq!(std::fs::metadata(dir.join("log4wave.1.log")).unwrap().len(), super::LOG_MAX + 1, "poprzednia kopia zastąpiona");
+        std::fs::remove_file(dir.join("log4wave.1.log")).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
 }
