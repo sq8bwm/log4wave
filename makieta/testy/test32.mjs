@@ -767,6 +767,19 @@ console.log("DX Cluster:");
   const ll = await p.evaluate(() => ["pl-0371 llota pl-0137", "LLPL-0451", "LLOTAPL-0452", "LLOTA LLPL-0453"].map(x => parseRefs(x).map(r => [r.prog, r.ref, r.ok, !!r.warn].join(" ")).join(", ")));
   ok(JSON.stringify(ll) === '["POTA PL-0371 true false, LLOTA LLPL-0137 true false","LLOTA LLPL-0451 true false","LLOTA LLPL-0452 true false","LLOTA LLPL-0453 true false"]',
      `ręcznie: „LLOTA PL-…”, „LLPL-…”, sklejone — z „LL”, bez ostrzeżenia POTA (${JSON.stringify(ll)})`);
+  // programy z SIG / SIG_INFO (1.12, Marek: TOTA, PGA, WCA, IOTA bez myślnika) — komentarze z logu Marka
+  for (const [c, want] of [["TOTA CTR-0314 SSB", '["TOTA:CTR-0314"]'], ["POTA PL-0553 - TOTA SPR-1305 -", '["PL-0553","TOTA:SPR-1305"]'],
+      ["CUL02 PGA UL02 WCA SP00127", '["PGA:UL02","WCA:SP-00127"]'], ["SPFF-0884 POTAx3 LLOTA PL-0659 PGA-DL08", '["SPFF-0884","LLOTA:LLPL-0659","PGA:DL08"]'],
+      ["POTA ES0202 IOTA EU004", '["ES-0202","EU-004"]'], ["WCA HB-00566 DCS-TI010", '["WCA:HB-00566"]'], ["TOTA OKR-1029 (TOWERS)", '["TOTA:OKR-1029"]']]) {
+    const got = JSON.stringify(await refsOfComment(c)); ok(got === want, `spot „${c}” → ${got}`);
+  }
+  // dwa programy w jednej łączności: do SIG pierwszy według kolejności (domyślnie LLOTA, WCA, TOTA, PGA), reszta do komentarza
+  const two = await p.evaluate(() => { const rs = parseRefs("PGA UL02 WCA SP-127"); const sp = sigSplit(rs, "test");
+    return { tags: rs.map(r => [r.prog, r.ref, !!r.warn].join(" ")), sp }; });
+  ok(JSON.stringify(two.tags) === '["PGA UL02 true","WCA SP-00127 false"]' && two.sp.sig === "WCA" && two.sp.sig_info === "SP-00127" && two.sp.comment === "test PGA UL02",
+     `PGA + WCA: SIG = WCA SP-00127 (wyżej w kolejności), PGA UL02 do komentarza, ze znacznikiem (${JSON.stringify(two)})`);
+  const two2 = await p.evaluate(() => { const keep = sigOrder; sigOrder = ["PGA", "WCA"]; const r = sigSplit(parseRefs("PGA UL02 WCA SP-127"), "test PGA UL02"); sigOrder = keep; return r; });
+  ok(two2.sig === "PGA" && two2.comment === "test PGA UL02 WCA SP-00127", `kolejność PGA, WCA: SIG = PGA; komentarz bez powtórzeń (${JSON.stringify(two2)})`);
   // stara łączność w oknie edycji: „LLOTA:PL-0137” (refsToText) zostaje bez zmian — zapis innego pola nie dopisuje „LL”
   ok(await p.evaluate(() => { const q = { sig: "LLOTA", sig_info: "PL-0137" }; const r = parseRefs(refsToText(q)); return r.length === 1 && r[0].prog === "LLOTA" && r[0].ref === "PL-0137"; }),
      "stara łączność „LLOTA:PL-0137” w oknie edycji — bez zmian");

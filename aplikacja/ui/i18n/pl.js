@@ -246,7 +246,7 @@
   // referencje
   "refs.pota.unknown": "Prefiks „{p}” spoza listy programów POTA (pota.app) — sprawdź; stara referencja sprzed 2025 r. albo inny program (wtedy np. „DME:46179”)",
   "refs.badformat": "nierozpoznany format — użyj PROGRAM:REF",
-  "refs.onesig": "ADIF ma jedno pole SIG — drugi program spoza POTA/WWFF/SOTA/IOTA się nie zmieści",
+  "refs.tocomment": "ADIF ma jedną parę SIG / SIG_INFO — tam idzie {first}; {p} zostanie dopisane do komentarza (kolejność: ⚙ → Ogólne)",
   "refs.fix": "popraw referencje (czerwone)",
 
   // błędy bazy (aplikacja)
@@ -594,6 +594,9 @@
   "settings.about.open": "Pokaż dziennik i dane",
   "settings.about.note": "Katalog danych: {dir} — baza, kopie i dziennik log4wave.log (przy zgłaszaniu uwag dołącz dziennik; nie ma w nim tokenów).",
   "settings.about.mock": "W makiecie — bez wersji i katalogu danych.",
+  "settings.sig.head": "Programy w referencjach",
+  "settings.sig.order": "Kolejność do pola SIG (pierwszy ważniejszy)",
+  "settings.sig.note": "ADIF ma jedną parę SIG / SIG_INFO na programy spoza POTA, WWFF, SOTA i IOTA (LLOTA, WCA, TOTA, PGA…). Gdy łączność ma dwa takie, do SIG idzie pierwszy z tej listy, a pozostałe — do komentarza („PGA UL02”). Nazwy oddzielone przecinkami.",
   "settings.bk.head": "Kopie bazy",
   "settings.bk.note": "Codziennie sama przy uruchomieniu programu (gdy ostatnia jest starsza niż ok. 20 godzin) i przed każdą zmianą schematu bazy. Zostaje 7 ostatnich i po jednej z 4 wcześniejszych tygodni; spakowane (gzip, ok. 10 MB).",
   "settings.bk.dir": "Katalog: {dir}",

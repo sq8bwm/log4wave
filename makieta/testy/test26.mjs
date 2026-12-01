@@ -141,7 +141,8 @@ ok(/^partial match: \d+ callsigns? \(log below\)$/.test(sim) && /^filter: \d+ of
 await setCall("");
 await p.$eval("#ref", e => { e.value = "XXX LLOTA:PL-1 GMA:G-1"; e.dispatchEvent(new Event("input")); });
 await scan("błędne referencje w formularzu");
-ok(/unrecognized format/.test(await p.$eval("#reftags", e => e.textContent)) && /single SIG field/.test(await p.$eval("#reftags", e => e.textContent)), "opis błędów referencji");
+// drugi program do SIG (1.12, wariant b): nie błąd, tylko ostrzeżenie w dymku znacznika — pójdzie do komentarza
+ok(/unrecognized format/.test(await p.$eval("#reftags", e => e.textContent)) && await p.evaluate(() => [...document.querySelectorAll("#reftags .tag.warn")].some(g => /single SIG \/ SIG_INFO pair/.test(g.title))), "opis błędów referencji");
 await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input")); });
 // zaznaczenie wszystkich → zmiana masowa → usuwanie
 await p.evaluate(() => document.activeElement.blur());

@@ -240,7 +240,7 @@
   // references
   "refs.pota.unknown": "Prefix “{p}” is not on the POTA program list (pota.app) — check it; an old pre-2025 reference or another program (then e.g. “DME:46179”)",
   "refs.badformat": "unrecognized format — use PROGRAM:REF",
-  "refs.onesig": "ADIF has a single SIG field — a second program outside POTA/WWFF/SOTA/IOTA won't fit",
+  "refs.tocomment": "ADIF has a single SIG / SIG_INFO pair — {first} goes there; {p} will be added to the comment (order: ⚙ → General)",
   "refs.fix": "fix the references (in red)",
 
   // database errors (application)
@@ -582,6 +582,9 @@
   "settings.about.open": "Show log and data",
   "settings.about.note": "Data folder: {dir} — database, backups and the log4wave.log log (attach the log when reporting issues; it contains no tokens).",
   "settings.about.mock": "In the mock-up — no version or data folder.",
+  "settings.sig.head": "Programs in references",
+  "settings.sig.order": "Order for the SIG field (first = more important)",
+  "settings.sig.note": "ADIF has one SIG / SIG_INFO pair for programs other than POTA, WWFF, SOTA and IOTA (LLOTA, WCA, TOTA, PGA…). When a contact has two of them, the first from this list goes to SIG and the rest to the comment (“PGA UL02”). Names separated by commas.",
   "settings.bk.head": "Database backups",
   "settings.bk.note": "Made automatically when the program starts (if the last one is older than about 20 hours) and before every database schema change. The last 7 are kept plus one from each of the 4 previous weeks; compressed (gzip, about 10 MB).",
   "settings.bk.dir": "Folder: {dir}",

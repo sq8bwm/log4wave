@@ -93,31 +93,61 @@ const MAIN = ["POTA", "WWFF", "SOTA", "IOTA"];
 // lista z pota.app (adif/pota-programy.js); kształt bez znanego prefiksu to inny program (DME…) albo stara referencja (K-1234)
 const POTA_PREFIXES = new Set((window.POTA_PROGRAMS && window.POTA_PROGRAMS.prefixes) || []);
 const potaKnown = ref => !POTA_PREFIXES.size || POTA_PREFIXES.has(String(ref).split("-")[0].toUpperCase());
-// LLOTA (30.11, Marek: spot „POTA PL-0620 - LLOTA LLPL-0451”): SIG=LLOTA, SIG_INFO z „LL” + kraj — LLPL-0451 (Marek: „z wielu
-// aktywacji tylko najnowsza ma LLPL-, być może zmiana, żeby odróżnić od POTA” → zawsze LL). W spotach: „LLOTA PL-0495”,
-// „LLOTA:PL-0473”, „LLPL-0451”, „LLOTAPL-0451” → LLOTA:LLPL-…; bez tego numer po „LLOTA” był brany za POTA (PL-0495 to kształt POTA).
-// W polu „Referencje” forma z dwukropkiem zostaje jak wpisana: okno edycji pokazuje stare łączności jako „LLOTA:PL-0137” —
-// zapis innego pola nie może im po cichu dopisać „LL” (stare zostają — decyzja Marka); „LLOTA PL-0495” i „LLPL-0495” — z LL.
-const LLOTA_REF = "([A-Z]{2}-\\d{4,5})";
-function normLlota(text, spot = false) {
-  return String(text || "").toUpperCase()
-    .replace(new RegExp("\\bLLOTA" + (spot ? "[\\s:]*" : "(?:\\s+|(?=(?:LL)?[A-Z]{2}-))") + "(?:LL)?" + LLOTA_REF + "\\b", "g"), "LLOTA:LL$1")
-    .replace(new RegExp("(^|[^A-Z0-9:])LL" + LLOTA_REF + "\\b", "g"), "$1LLOTA:LL$2");
+// Programy bez własnych pól ADIF — SIG / SIG_INFO (1.12, Marek: TOTA, PGA, WCA… jak LLOTA). Słowo programu przed numerem
+// rozstrzyga („TOTA SPR-0310”, „PGA-IA04”, „WCA SP00127”) — sam numer najczęściej niczego nie przesądza; wyjątek: postać, której
+// nie ma nic innego (bare: „LLPL-0451”). `norm` — postać zapisu z oficjalnych stron:
+//  LLOTA (llota.app, regulamin pkt 2): „LL” + kraj + numer — LLPL-0451 (30.11: spoty „LLOTA PL-0495”, „LLOTA:PL-0473”, „LLPL-…”);
+//  TOTA (wwtota.com): prefiks kraju + R, myślnik, 4 cyfry — SPR-0310, OKR-1029, CTR-0314;
+//  WCA (wcagroup.org, regulamin pkt 11): prefiks kraju, myślnik, numer — SP-00127 („pominięcie zbędnych zer” dozwolone → pełne 5);
+//  PGA (spga.pl): kod gminy — 2 litery (powiat) + 2 cyfry, UL02 (2482 gminy; bez przedrostka).
+// IOTA i POTA mają własne pola — tu tylko postać bez myślnika z komentarzy („IOTA EU004” → EU-004, „POTA ES0202” → ES-0202).
+// W polu „Referencje” forma z dwukropkiem („LLOTA:PL-0137”) zostaje jak wpisana: okno edycji pokazuje tak stare łączności —
+// zapis innego pola nie może ich po cichu zmienić (30.11, decyzja Marka przy LLOTA); w spotach — zawsze postać zapisu.
+const SIG_PROGRAMS = [
+  { prog: "LLOTA", rx: "(?:LL)?([A-Z]{2})-?(\\d{4,5})", norm: m => `LL${m[1]}-${m[2]}`, bare: "LL([A-Z]{2})-(\\d{4,5})" },
+  { prog: "TOTA", rx: "([A-Z0-9]{1,3}R)-?(\\d{4})", norm: m => `${m[1]}-${m[2]}` },
+  { prog: "WCA", rx: "(\\d[A-Z]{1,2}|[A-Z]{1,2}\\d(?=-)|[A-Z]{1,2})-?(\\d{1,5})", norm: m => `${m[1]}-${m[2].padStart(5, "0")}` },
+  { prog: "PGA", rx: "([A-Z]{2}\\d{2})", norm: m => m[1] },
+  { prog: "IOTA", rx: "(AF|AN|AS|EU|NA|OC|SA)-?(\\d{3})", norm: m => `${m[1]}-${m[2]}` },
+  // POTA też ma własne pole — tylko postać bez myślnika po słowie „POTA” („POTA ES0202” → ES-0202, 1.12 z komentarzy Marka)
+  { prog: "POTA", rx: "([A-Z]{2})(\\d{4,5})", norm: m => `${m[1]}-${m[2]}` },
+];
+function normPrograms(text, spot = false) {
+  let s = String(text || "").toUpperCase();
+  for (const P of SIG_PROGRAMS) {
+    // „PROG ref”, „PROG-ref”, „PROGref”; w spotach także „PROG:ref” (w polu dwukropek = jawnie, zostaje)
+    const sep = spot ? "[\\s:-]*" : "(?:[\\s-]+|(?=[A-Z0-9]))";
+    s = s.replace(new RegExp(`\\b${P.prog}${sep}${P.rx}\\b`, "g"), (...m) => `${P.prog}:${P.norm(m)}`);
+    if (P.bare) s = s.replace(new RegExp(`(^|[^A-Z0-9:])${P.bare}\\b`, "g"), (all, pre, ...m) => `${pre}${P.prog}:${P.norm(["", ...m])}`);
+  }
+  return s;
+}
+// kolejność ważności w jednej parze SIG / SIG_INFO (1.12, Marek: wariant b): pierwszy według kolejności idzie do SIG,
+// pozostałe — do komentarza („PGA UL02”), nic nie ginie; ustawienia → Ogólne
+const SIG_ORDER_DEFAULT = ["LLOTA", "WCA", "TOTA", "PGA"];
+let sigOrder = (JSON.parse(localStorage.getItem("makieta-sig-kolejnosc") || "null") || SIG_ORDER_DEFAULT).map(x => String(x).toUpperCase());
+const sigRank = p => { const i = sigOrder.indexOf(p); return i < 0 ? sigOrder.length : i; };
+const sigFirst = rs => rs.filter(r => r.ok && !MAIN.includes(r.prog)).sort((a, b) => sigRank(a.prog) - sigRank(b.prog))[0];
+// referencje → pola łączności: SIG / SIG_INFO z pierwszego według kolejności, reszta dopisana do komentarza (jeśli jej tam nie ma)
+function sigSplit(rs, comment) {
+  const first = sigFirst(rs);
+  let c = comment || "";
+  for (const r of rs) if (r.ok && !MAIN.includes(r.prog) && r !== first && !c.toUpperCase().includes(r.ref.toUpperCase())) c = [c, `${r.prog} ${r.ref}`].filter(Boolean).join(" ");
+  return { sig: first ? first.prog : "", sig_info: first ? first.ref : "", comment: c };
 }
 function parseRefs(text) {
-  let sigUsed = false;
-  return normLlota(text).split(/[\s,;]+/).filter(Boolean).map(tok => {
+  const rs = normPrograms(text).split(/[\s,;]+/).filter(Boolean).map(tok => {
     const m = tok.match(/^([A-Z0-9]+):(.+)$/);
     const r = m ? { prog: m[1], ref: m[2], ok: true, explicit: true }
       : (hit => hit ? { prog: hit[0], ref: tok, ok: true } : { prog: "?", ref: tok, ok: false, why: t("refs.badformat") })(REF_RULES.find(([, rx]) => rx.test(tok)));
     // POTA z prefiksem spoza listy — wpisane ręcznie: zapis możliwy (stare referencje z logu), znacznik z ostrzeżeniem
     if (r.ok && r.prog === "POTA" && !potaKnown(r.ref)) r.warn = t("refs.pota.unknown", { p: r.ref.split("-")[0] });
-    if (r.ok && !MAIN.includes(r.prog)) {   // ADIF ma jedną parę SIG / SIG_INFO
-      if (sigUsed) { r.ok = false; r.why = t("refs.onesig"); }
-      sigUsed = true;
-    }
     return r;
   });
+  // ADIF ma jedną parę SIG / SIG_INFO — pozostałe programy pójdą do komentarza (znacznik z ostrzeżeniem, zapis możliwy)
+  const first = sigFirst(rs);
+  for (const r of rs) if (r.ok && !MAIN.includes(r.prog) && r !== first) r.warn = t("refs.tocomment", { p: r.prog, first: first.prog });
+  return rs;
 }
 const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}" title="${r.warn ? esc(r.warn) : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : esc(r.why)}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
 function refsOf(q) {  // referencje zapisane w łączności -> lista {prog, ref}
@@ -1834,14 +1864,14 @@ function save() {
   if (!times) { $("qtime").focus(); return; }   // czas ręczny nie pasuje do formatu z ustawień
   const [now, off] = times, base = {};
   for (const p of MAIN) base[p.toLowerCase()] = refs.filter(r => r.prog === p).map(r => r.ref).join(",");
-  const other = refs.find(r => !MAIN.includes(r.prog));
+  const sg = sigSplit(refs, $("comment").value);
   const group = extras.size ? (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())) : null;   // wspólne QSO
   for (const [st, locId] of [[profile, locationId], ...extras]) {
     const [qm, qsm] = adifMode(mode);
     const q = { _id: nextId++, start_time: now, end_time: off, callsign: c, band: bandOf(freq), mode: qm, submode: qsm, freq, tx_pwr: power, rs: $("rs").value, rr: $("rr").value, st,
       name: $("name").value, qth: $("qth").value, grid: $("grid").value.toUpperCase(), country: "",
-      ...base, sig: other ? other.prog : "", sig_info: other ? other.ref : "",
-      comment: $("comment").value, sync: $("sync").checked ? "wait" : "off", group_uuid: group, location_id: locId, operator: operator || "" };
+      ...base, sig: sg.sig, sig_info: sg.sig_info,
+      comment: sg.comment, sync: $("sync").checked ? "wait" : "off", group_uuid: group, location_id: locId, operator: operator || "" };
     log.unshift(q); markFresh(q);
     if (APP) dbw("add_qso", { q: toDb(q) }).then(uuid => { q.uuid = uuid; }).catch(e => { q.sync = "err"; render(); dbError(t("db.add", { call: q.callsign, st: q.st }), e); });
     else if ($("sync").checked) setTimeout(() => { q.sync = "ok"; render(); }, 1200 + Math.random() * 1200);
@@ -2029,7 +2059,7 @@ function applyBulk() {
     if (f === "refs") {
       const rs = [...(append ? refsOf(q) : []), ...parseRefs(v)];
       for (const p of MAIN) q[p.toLowerCase()] = [...new Set(rs.filter(r => r.prog === p).map(r => r.ref))].join(",");
-      const other = rs.find(r => !MAIN.includes(r.prog)); q.sig = other ? other.prog : ""; q.sig_info = other ? other.ref : "";
+      ({ sig: q.sig, sig_info: q.sig_info, comment: q.comment } = sigSplit(rs, q.comment));
     } else if (f === "comment" && append) q.comment = [q.comment, v].filter(Boolean).join(" ");
     else if (f === "emis") [q.mode, q.submode] = adifMode(v);   // emisja z listy → para MODE/SUBMODE
     else q[f] = f === "grid" ? v.toUpperCase() : v;
@@ -2103,7 +2133,7 @@ function saveEdit() {
   q.rs = $("e_rs").value; q.rr = $("e_rr").value; q.st = $("e_st").value;
   q.name = $("e_name").value; q.qth = $("e_qth").value; q.grid = $("e_grid").value.toUpperCase(); q.comment = $("e_comment").value;
   for (const p of MAIN) q[p.toLowerCase()] = refs.filter(r => r.prog === p).map(r => r.ref).join(",");
-  const other = refs.find(r => !MAIN.includes(r.prog)); q.sig = other ? other.prog : ""; q.sig_info = other ? other.ref : "";
+  ({ sig: q.sig, sig_info: q.sig_info, comment: q.comment } = sigSplit(refs, q.comment));
   markFresh(q); q._cu = q._base = undefined;
   if (APP) storeEdit(q);
   else { q.sync = $("sync").checked ? "wait" : "off"; if ($("sync").checked) setTimeout(() => { q.sync = "ok"; render(); }, 1200 + Math.random() * 1200); }
@@ -2279,7 +2309,7 @@ function showSettings() {
       <label>${esc(t("settings.dt.timepat"))} <input id="dttime" value="${esc(dtCfg.time)}" spellcheck="false" style="font-family:var(--font-mono)"></label>
       <div class="legend">${t("settings.dt.legend_html")}</div>` : ""}
     ${dtCfg.preset === "system" ? `<div class="legend">${esc(t(APP ? "settings.dt.system.app" : "settings.dt.system", { locale: sysLocale(), date: P.date, time: P.time }))}</div>` : ""}
-    <div class="pv">${esc(t("settings.dt.now", { now: strftime(now, P.date) + (P.time ? " " + strftime(now, P.time) : "") }))}</div>` + backupsHtml() + aboutHtml(),
+    <div class="pv">${esc(t("settings.dt.now", { now: strftime(now, P.date) + (P.time ? " " + strftime(now, P.time) : "") }))}</div>` + sigOrderHtml() + backupsHtml() + aboutHtml(),
     bands: () => `<h4>${esc(t("settings.sec.bands"))}</h4><div class="note">${esc(t("settings.bands.note"))}</div>
       <div class="chk">${BANDS.map(b => `<label><input type="checkbox" data-band="${b[2]}"${usedBands.has(b[2]) ? " checked" : ""}> ${b[2]}</label>`).join("")}</div>`,
     modes: () => `<h4>${esc(t("settings.sec.modes"))}</h4>
@@ -3467,9 +3497,10 @@ let spotRefText = "";
 // referencje w komentarzu spota — reguły jak w polu „Referencje” (REF_RULES: WWFF, SOTA, IOTA, POTA) + LLOTA, bez powtórzeń
 function spotRefs(comment) {
   const out = [];
-  for (const raw of normLlota(comment, true).split(/[\s,;()]+/)) {
+  for (const raw of normPrograms(comment, true).split(/[\s,;()]+/)) {
     let tok = raw.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, "");
-    if (new RegExp("^LLOTA:LL" + LLOTA_REF + "$").test(tok)) { if (!out.includes(tok)) out.push(tok); continue; }
+    if (/^(LLOTA|TOTA|WCA|PGA):\S+$/.test(tok)) { if (!out.includes(tok)) out.push(tok); continue; }
+    if (/^(IOTA|POTA):/.test(tok)) tok = tok.slice(5);   // IOTA, POTA — własne pola; w polu „Referencje” sam numer
     // nazwa programu sklejona z referencją („POTAES-0332”, „WWFFSPFF-0001”, „SOTASP/BZ-001”) — 29.11, zrzut Marka
     const glued = tok.match(/^(POTA|WWFF|SOTA|IOTA)([A-Z0-9].*)$/);
     if (glued && REF_RULES.some(([p, rx]) => p === glued[1] && rx.test(glued[2]))) tok = glued[2];
@@ -3600,6 +3631,12 @@ const BK_KIND = { dzienna: "settings.bk.kind.daily", reczna: "settings.bk.kind.m
 // a dziennik log4wave.log jest jednym kliknięciem (Windows: %APPDATA% trudno znaleźć)
 let appInfo = null;
 if (APP) api("app_info").then(i => { appInfo = i; $("helpver").textContent = t("app.version", { v: i.version }); }).catch(() => {});
+// kolejność programów do jednej pary SIG / SIG_INFO (1.12, wariant b) — pole tekstowe, zapis przy zmianie
+function sigOrderHtml() {
+  return `<div style="margin-top:10px"><b>${esc(t("settings.sig.head"))}</b></div>
+    <label>${esc(t("settings.sig.order"))} <input id="sigorder" value="${esc(sigOrder.join(", "))}" spellcheck="false" style="font-family:var(--font-mono)"></label>
+    <div class="note">${esc(t("settings.sig.note"))}</div>`;
+}
 function aboutHtml() {
   const head = `<div style="margin-top:10px"><b>${esc(t("settings.about.head"))}</b></div>`;
   if (!APP) return head + `<div class="note">${esc(t("settings.about.mock"))}</div>`;
@@ -3698,6 +3735,13 @@ async function addAccount() {
 // pole modelu radia (1.12, Marek: „domyślnie wpisane Hamlib Dummy (1) i jak się kliknie, lista ma tylko to — trzeba kilka razy
 // backspace”): lista podpowiedzi filtruje według wpisanego tekstu, więc przy wejściu w pole obecny wybór idzie do podpowiedzi
 // (szary tekst), pole puste — widać całą listę; wyjście bez wyboru — poprzedni model wraca
+$("setmenu").addEventListener("change", e => {
+  if (e.target.id !== "sigorder") return;
+  const v = e.target.value.toUpperCase().split(/[\s,;>]+/).filter(Boolean);
+  sigOrder = v.length ? [...new Set(v)] : SIG_ORDER_DEFAULT.slice();
+  localStorage.setItem("makieta-sig-kolejnosc", JSON.stringify(sigOrder)); e.target.value = sigOrder.join(", ");
+  $("ref").dispatchEvent(new Event("input"));   // znaczniki w formularzu według nowej kolejności
+});
 $("setmenu").addEventListener("focusin", e => {
   if (e.target.id !== "catmodel" || !e.target.value) return;
   e.target.dataset.was = e.target.value; e.target.placeholder = e.target.value; e.target.value = "";
