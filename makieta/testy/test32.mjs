@@ -177,9 +177,12 @@ await p.evaluate(() => { document.documentElement.style.removeProperty("--font-u
 await p.setViewport({ width: 1500, height: 900 });
 
 console.log("pierwsza synchronizacja = próba:");
+// tylko pełne synchronizacje — wysyłka (pushOnly) uruchamia się sama przy starcie i po zapisach, w dowolnej chwili testu
+// (1.12: test raz przechodził, raz nie — „drugi klik w trakcie…”, „Synchronizuj naprawdę → bez próby”)
+const fullSyncs = async p => (await calls(p, "sync_start")).filter(x => !x.pushOnly);
 await p.click("#call"); await p.type("#call", "TE5TXY"); await p.type("#name", "Formularz");
 await p.click("#syncbtn"); await sleep(150);
-let st = await calls(p, "sync_start");
+let st = await fullSyncs(p);
 ok(st.length === 1 && st[0].dryRun === true && JSON.stringify(st[0].accounts) === "[1]", `konto bez synchronizacji → próba: ${JSON.stringify(st[0])}`);
 const during = await p.$eval("#syncstat", e => e.textContent);
 ok(/próba/.test(during) && /pobieranie 5000 \/ 28394/.test(during), `pasek stanu w trakcie: „${during}”`);
@@ -188,7 +191,7 @@ const prog = await p.evaluate(() => ({ open: !$("syncbg").hidden, txt: $("syncbo
 ok(prog.open && /PRÓBA/.test(prog.txt) && /pobieranie 5000 \/ 28394/.test(prog.txt) && prog.v === 5000 && prog.max === 28394,
    `okno postępu od razu, z paskiem (${prog.v} / ${prog.max})`);
 await p.click("#syncbtn"); await sleep(50);
-ok((await calls(p, "sync_start")).length === 1, "drugi klik w trakcie nic nie uruchamia");
+ok((await fullSyncs(p)).length === 1, "drugi klik w trakcie nic nie uruchamia");
 await p.evaluate(() => window.FAKE.release()); await sleep(200);
 const rep = await p.evaluate(() => ({ open: !$("syncbg").hidden, body: $("syncbody").innerText, real: !!$("syncreal") }));
 ok(rep.open && /PRÓBA/.test(rep.body) && rep.real, "raport próby otwarty sam, z ostrzeżeniem i „Synchronizuj naprawdę”");
@@ -197,7 +200,7 @@ ok((await calls(p, "list_qsos")).length === 1, "po próbie log nie jest przeład
 
 console.log("naprawdę:");
 await p.click("#syncreal"); await sleep(100);
-st = await calls(p, "sync_start");
+st = await fullSyncs(p);
 ok(st.length === 2 && st[1].dryRun === false, "„Synchronizuj naprawdę” → bez próby");
 await p.evaluate(() => window.FAKE.release()); await sleep(300);
 ok((await calls(p, "list_qsos")).length === 2 && (await calls(p, "list_locations")).length === 2, "po synchronizacji log i lokalizacje z bazy na nowo");
@@ -608,6 +611,12 @@ console.log("CAT (rigctld):");
   const u1 = (await calls(p, "cat_config")).at(-1).cfg;
   ok(u1.enabled && u1.source === "usb" && u1.model === 1042 && u1.serial === "COM5" && u1.baud === 38400, `Zastosuj → cat_config ${JSON.stringify({ source: u1.source, model: u1.model, serial: u1.serial, baud: u1.baud })}`);
   ok(await p.evaluate(() => $("catsrc").value === "usb" && $("catmodel").value === "Yaesu FTDX-10 (1042)" && !$("catusb").hidden), "po zapisie: źródło USB i model z nazwą");
+  // wejście w pole modelu: pole puste (cała lista), obecny w podpowiedzi; wyjście bez wyboru — wraca
+  await p.focus("#catmodel"); await sleep(50);
+  const fm = await p.evaluate(() => ({ v: $("catmodel").value, ph: $("catmodel").placeholder }));
+  await p.focus("#catserial"); await sleep(50);
+  ok(fm.v === "" && fm.ph === "Yaesu FTDX-10 (1042)" && await p.$eval("#catmodel", e => e.value === "Yaesu FTDX-10 (1042)" && /zacznij pisać/.test(e.placeholder)),
+     `pole modelu: przy wejściu puste z podpowiedzią „${fm.ph}”, po wyjściu bez wyboru model wraca`);
   await p.evaluate(() => window.FAKE.emitCat({ type: "state", connected: true, freq_hz: 7074000, mode: "PKTUSB", passband: 3000, power_w: 50, rig: "Yaesu FTDX-10", rig_port: 4532 })); await sleep(80);
   ok(/Hamlib NET rigctl.*127\.0\.0\.1:4532/.test(await p.$eval("#catusbnote", e => e.textContent)), "podpowiedź dla WSJT-X z portem własnego rigctld");
   await p.select("#catsrc", "manual"); await p.click("#catapply"); await sleep(100);

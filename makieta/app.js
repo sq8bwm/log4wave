@@ -3692,6 +3692,18 @@ async function addAccount() {
   } catch (e) { uiDialog({ title: t("settings.wl.add"), message: t("settings.wl.add.err", { err: String(e) }), cancel: null }); }
   finally { if ($("wladd")) $("wladd").disabled = false; }
 }
+// pole modelu radia (1.12, Marek: „domyślnie wpisane Hamlib Dummy (1) i jak się kliknie, lista ma tylko to — trzeba kilka razy
+// backspace”): lista podpowiedzi filtruje według wpisanego tekstu, więc przy wejściu w pole obecny wybór idzie do podpowiedzi
+// (szary tekst), pole puste — widać całą listę; wyjście bez wyboru — poprzedni model wraca
+$("setmenu").addEventListener("focusin", e => {
+  if (e.target.id !== "catmodel" || !e.target.value) return;
+  e.target.dataset.was = e.target.value; e.target.placeholder = e.target.value; e.target.value = "";
+});
+$("setmenu").addEventListener("focusout", e => {
+  if (e.target.id !== "catmodel") return;
+  if (!e.target.value.trim() && e.target.dataset.was) e.target.value = e.target.dataset.was;
+  delete e.target.dataset.was; e.target.placeholder = t("settings.cat.model.ph");
+});
 $("setmenu").addEventListener("change", e => {
   if (e.target.id === "catsrc") { $("catnet").hidden = e.target.value === "usb"; $("catusb").hidden = e.target.value !== "usb"; if (e.target.value === "usb") catLists(); }
 });
