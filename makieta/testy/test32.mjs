@@ -822,6 +822,13 @@ console.log("DX Cluster:");
   ok(/nie ma w katalogu WWFF/.test(kt2[0][0]) && kt2[0][1] && /Stary obszar: usunięta z programu WWFF/.test(kt2[1][0]) && kt2[1][1] && await p.evaluate(() => parseRefs("SPFF-9999").every(r => r.ok)),
      `spoza katalogu i usunięta — ostrzeżenia, zapis możliwy (${JSON.stringify(kt2.map(x => x[0].slice(0, 50)))})`);
   await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  // dymki z nazwami także w logu (1.12, Marek: „w logu nie widzę”) — dopytywane po narysowaniu, uzupełniane na miejscu
+  await p.evaluate(() => { $("call").value = ""; $("search").value = ""; log[0].pota = "PL-0371"; log[0].wwff = "SPFF-0049"; render(); }); await sleep(250);
+  const lt = await p.evaluate(() => [...document.querySelectorAll(`#rows tr[data-id="${log[0]._id}"] .tag[data-k]`)].map(g => g.title));
+  ok(lt.length === 2 && /Kazimierski Landscape Park \(PL-LU\)/.test(lt[0]) && /^Kazimierski Landscape Park/.test(lt[1]), `log: nazwy POTA i WWFF w dymkach (${JSON.stringify(lt.map(x => x.slice(0, 40)))})`);
+  const nq = (await calls(p, "ref_names")).length; await p.evaluate(() => render()); await sleep(150);
+  ok((await calls(p, "ref_names")).length === nq, "znane nazwy nie są pobierane drugi raz");
+  await p.evaluate(() => { log[0].pota = ""; log[0].wwff = ""; render(); });
   // gminy PGA (1.12): nazwa w dymku, kod spoza listy — ostrzeżenie (zapis możliwy)
   await p.$eval("#ref", e => { e.value = "PGA UL02 PGA ZZ99"; e.dispatchEvent(new Event("input", { bubbles: true })); });
   const pg = await p.evaluate(() => [...document.querySelectorAll("#reftags .tag")].map(g => [g.textContent, g.title, g.classList.contains("warn")]));

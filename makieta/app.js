@@ -172,6 +172,18 @@ const refName = r => {
   if (r.prog === "PGA") { const g = PGA_GMINY.get(String(r.ref).toUpperCase()); return g ? t("refs.pga.name", { gmina: g[0], powiat: g[1], woj: g[2] }) : ""; }
   const n = refNames.get(`${r.prog} ${String(r.ref).toUpperCase()}`); return Array.isArray(n) ? n[0] + (n[2] && r.prog === "POTA" ? ` (${n[2]})` : "") : "";
 };
+// nazwy w dymkach znaczników już narysowanych (log, panel informacji — 1.12, Marek: „w logu nie widzę”): brakujące z części
+// systemowej jednym zapytaniem, potem dymki uzupełnione na miejscu (bez przerysowania logu)
+function fillRefTitles(root) {
+  if (!APP || !root) return;
+  const spans = [...root.querySelectorAll(".tag[data-k]")];
+  const want = [...new Set(spans.map(e => e.dataset.k).filter(k => !refNames.has(k)))].map(k => k.split(" "));
+  const put = () => { for (const e of spans) { const n = refNames.get(e.dataset.k); if (Array.isArray(n) && e.isConnected && !e.title.startsWith(n[0]))
+    e.title = [n[0] + (n[2] && e.dataset.k.startsWith("POTA") ? ` (${n[2]})` : ""), e.title].filter(Boolean).join(" · "); } };
+  if (!want.length) return;
+  for (const [p, x] of want) refNames.set(`${p} ${x}`, NOCAT);
+  api("ref_names", { refs: want }).then(m => { for (const [k, v] of Object.entries(m)) refNames.set(k, v); put(); }).catch(() => {});
+}
 // nazwy dla znaczników (formularz, okno edycji): brakujące z części systemowej, potem znaczniki od nowa (`again`)
 function fetchRefNames(rs, again) {
   if (!APP) return;
@@ -180,7 +192,7 @@ function fetchRefNames(rs, again) {
   for (const [p, x] of want) refNames.set(`${p} ${x}`, NOCAT);   // nie pytać drugi raz w trakcie
   api("ref_names", { refs: want }).then(m => { let any = false; for (const [k, v] of Object.entries(m)) { refNames.set(k, v); any = true; } if (any) again(); }).catch(() => {});
 }
-const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}" title="${esc([refName(r), r.warn ? r.warn : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : r.why].filter(Boolean).join(" · "))}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
+const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}"${["POTA", "WWFF"].includes(r.prog) ? ` data-k="${esc(r.prog + " " + String(r.ref).toUpperCase())}"` : ""} title="${esc([refName(r), r.warn ? r.warn : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : r.why].filter(Boolean).join(" · "))}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
 function refsOf(q) {  // referencje zapisane w łączności -> lista {prog, ref}
   const out = [];
   for (const p of MAIN) for (const r of String(q[p.toLowerCase()] || "").split(/[\s,]+/).filter(Boolean)) out.push({ prog: p, ref: r.toUpperCase(), ok: true });
@@ -1323,6 +1335,7 @@ function renderWindow() {
   $("logtable").style.marginTop = first * rowH + "px";
   $("vfill").style.height = (n - last) * rowH + "px";
   $("rows").innerHTML = filtered.slice(first, last).map(rowHtml).join("");
+  fillRefTitles($("rows"));
   const r = $("rows").firstElementChild;   // rzeczywista wysokość wiersza (zależy od czcionki)
   if (r) { const h = r.getBoundingClientRect().height; if (h > 0 && Math.abs(h - rowH) > 0.5) { rowH = h; renderWindow(); } }
 }
@@ -1721,7 +1734,7 @@ $("map").addEventListener("mouseleave", () => { const tip = $("map").querySelect
 // rozmiar panelu (uchwyty, okno) i co minutę (szara strefa, wiek spotów)
 new ResizeObserver(() => { if ($("map").classList.contains("osm")) osmMap(); }).observe($("map"));
 setInterval(() => { if ($("map").classList.contains("osm")) osmMap(); }, 60000);
-function showInfo() { showSaveBtn(); showInfoLocal(); lookupAfter(); }
+function showInfo() { showSaveBtn(); showInfoLocal(); fillRefTitles($("info")); lookupAfter(); }
 function showInfoLocal() {
   const c = $("call").value.trim().toUpperCase();
   if (!c) { autofill({}); $("info").innerHTML = `<div class="sub">${esc(t("info.empty"))}</div>`; showMap(pathInfo()); return; }
