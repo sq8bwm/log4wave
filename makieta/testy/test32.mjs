@@ -73,6 +73,8 @@ function fakeBackend(lang) {
     cat_models: () => [{ id: 1, mfg: "Hamlib", model: "Dummy", status: "Stable" }, { id: 1035, mfg: "Yaesu", model: "FT-991", status: "Stable" },
       { id: 1042, mfg: "Yaesu", model: "FTDX-10", status: "Stable" }, { id: 1051, mfg: "Yaesu", model: "FTX-1", status: "Beta" }],
     cat_ports: () => [{ port: "COM5", name: "Silicon Labs Dual CP2105 USB to UART Bridge: Enhanced COM Port" }, { port: "COM6", name: "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port" }], cat_set_freq: () => null, cat_set_mode: () => null, cat_set_power: () => null,
+    app_info: () => ({ version: "0.1.0 · abc1234 · 2026-12-01", data_dir: "/dom/dane", log: "/dom/dane/log4wave.log" }),
+    open_data_dir: () => null,
     backup_list: () => ({ dir: "/dom/kopie", db: "~/dom/log.sqlite", items: F.backups ??= [{ name: "log-dzienna-20261121-180000Z.sqlite.gz", path: "/dom/kopie/x", size: 10485760, created: "2026-11-01T18:00:00Z", kind: "dzienna" },
       { name: "log-przed-schematem-5-20261121-170000Z.sqlite.gz", path: "/dom/kopie/y", size: 9437184, created: "2026-11-21T17:00:00Z", kind: "przed-schematem-5" }] }),
     backup_now: () => { const k = { name: "log-reczna-20261121-190000Z.sqlite.gz", path: "/dom/kopie/z", size: 10485760, created: "2026-11-21T19:00:00Z", kind: "reczna" };
@@ -951,6 +953,11 @@ ok(/Kopie bazy/.test(bk) && /\/dom\/kopie/.test(bk) && /2 kopie/.test(bk) && /pr
 await p.click("#bkpnow"); await sleep(200);
 bk = await p.evaluate(() => $("setmenu").innerText);
 ok((await calls(p, "backup_now")).length === 1 && /Kopia zrobiona: log-reczna/.test(bk) && /3 kopie/.test(bk) && /ręczna/.test(bk), "„Zrób kopię teraz” → backup_now, lista odświeżona");
+// wersja i katalog danych (1.12, przed SP8X): widać wersję, dziennik jednym kliknięciem
+ok(/Log4Wave 0\.1\.0 · abc1234 · 2026-12-01/.test(bk) && /Katalog danych: \/dom\/dane/.test(bk), "Ogólne → Program: wersja i katalog danych");
+await p.click("#opendata"); await sleep(100);
+ok((await calls(p, "open_data_dir")).length === 1, "„Pokaż dziennik i dane” → open_data_dir");
+ok(await p.evaluate(() => $("helpver").textContent === "Log4Wave 0.1.0 · abc1234 · 2026-12-01"), "wersja także w oknie pomocy (F1)");
 await p.keyboard.press("Escape"); await sleep(50);
 
 console.log("znak stacji łączności w Wavelogu (29.11):");

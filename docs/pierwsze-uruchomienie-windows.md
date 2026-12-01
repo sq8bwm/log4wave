@@ -10,8 +10,9 @@ a program sam je wysyła do Waveloga i pobiera stamtąd zmiany. To wczesna wersj
    kliknij „Więcej informacji”, potem „Uruchom mimo to”.
 3. Instalator nie pyta o nic więcej; skrót „Log4Wave” pojawi się w menu Start i na pulpicie.
 
-Dane programu (baza, kopie, dziennik `log4wave.log`) są w katalogu `%APPDATA%\pl.sq8bwm.log4wave`.
-Kopia bazy robi się sama raz dziennie.
+Dane programu (baza, kopie, dziennik `log4wave.log`) są w katalogu `%APPDATA%\pl.sq8bwm.log4wave` — najprościej
+otworzyć go przyciskiem **⚙ → Ogólne → „📂 Pokaż dziennik i dane”** (tam też numer wersji programu). Kopia bazy robi się
+sama raz dziennie.
 
 ## 2. Konto Waveloga
 
@@ -58,5 +59,5 @@ inaczej cluster rozłącza jedno z połączeń.
 
 ## Zgłaszanie uwag
 
-Opisz, co robiłeś i co się stało; dołącz plik `%APPDATA%\pl.sq8bwm.log4wave\log4wave.log` (dziennik programu — bez
-tokenów i haseł). Zrzut ekranu też pomaga.
+Opisz, co robiłeś i co się stało; dołącz plik `log4wave.log` (⚙ → Ogólne → „📂 Pokaż dziennik i dane”; dziennik
+programu — bez tokenów i haseł) i podaj numer wersji (⚙ → Ogólne → Program, albo w oknie pomocy F1). Zrzut ekranu też pomaga.

@@ -2276,7 +2276,7 @@ function showSettings() {
       <label>${esc(t("settings.dt.timepat"))} <input id="dttime" value="${esc(dtCfg.time)}" spellcheck="false" style="font-family:var(--font-mono)"></label>
       <div class="legend">${t("settings.dt.legend_html")}</div>` : ""}
     ${dtCfg.preset === "system" ? `<div class="legend">${esc(t(APP ? "settings.dt.system.app" : "settings.dt.system", { locale: sysLocale(), date: P.date, time: P.time }))}</div>` : ""}
-    <div class="pv">${esc(t("settings.dt.now", { now: strftime(now, P.date) + (P.time ? " " + strftime(now, P.time) : "") }))}</div>` + backupsHtml(),
+    <div class="pv">${esc(t("settings.dt.now", { now: strftime(now, P.date) + (P.time ? " " + strftime(now, P.time) : "") }))}</div>` + backupsHtml() + aboutHtml(),
     bands: () => `<h4>${esc(t("settings.sec.bands"))}</h4><div class="note">${esc(t("settings.bands.note"))}</div>
       <div class="chk">${BANDS.map(b => `<label><input type="checkbox" data-band="${b[2]}"${usedBands.has(b[2]) ? " checked" : ""}> ${b[2]}</label>`).join("")}</div>`,
     modes: () => `<h4>${esc(t("settings.sec.modes"))}</h4>
@@ -3593,6 +3593,17 @@ setTimeout(applyLayout, 0);
 // kopie bazy (⚙ → Ogólne): lista z programu (kopie.rs), „Zrób kopię teraz”
 let backups = null, backupMsg = "";
 const BK_KIND = { dzienna: "settings.bk.kind.daily", reczna: "settings.bk.kind.manual" };
+// wersja programu i katalog danych (1.12, przed pierwszym użytkownikiem spoza domu — SP8X): przy zgłoszeniu widać wersję,
+// a dziennik log4wave.log jest jednym kliknięciem (Windows: %APPDATA% trudno znaleźć)
+let appInfo = null;
+if (APP) api("app_info").then(i => { appInfo = i; $("helpver").textContent = t("app.version", { v: i.version }); }).catch(() => {});
+function aboutHtml() {
+  const head = `<div style="margin-top:10px"><b>${esc(t("settings.about.head"))}</b></div>`;
+  if (!APP) return head + `<div class="note">${esc(t("settings.about.mock"))}</div>`;
+  return head + `<div class="meta">${esc(t("app.version", { v: appInfo ? appInfo.version : "…" }))}</div>
+    <div style="margin-top:6px"><button id="opendata">📂 ${esc(t("settings.about.open"))}</button></div>
+    <div class="note">${esc(t("settings.about.note", { dir: appInfo ? appInfo.data_dir : "…" }))}</div>`;
+}
 function backupsHtml() {
   const head = `<div style="margin-top:10px"><b>${esc(t("settings.bk.head"))}</b></div>`;
   if (!APP) return head + `<div class="note">${esc(t("settings.bk.mock"))}</div>`;
@@ -3689,6 +3700,7 @@ $("setmenu").addEventListener("click", async e => {
   if (b.id === "catportsref") { catLists(true); return; }
   if (b.id === "wladd") addAccount();
   if (b.id === "bkpnow") backupNow();
+  if (b.id === "opendata") api("open_data_dir").catch(err => uiDialog({ title: t("settings.about.open"), message: String(err), cancel: null }));
   if (b.id === "udpadd") { const r = readUdpOut(); udpOut = r.out; udpOut.push({ name: "", host: "127.0.0.1", port: 12061, format: "adif", enabled: false, profiles: [], ascii: false, from_udp: false }); showSettings(); }
   if (b.dataset.udpdel) { const r = readUdpOut(); udpOut = r.out.filter((_, i) => i !== Number(b.dataset.udpdel)); applyUdpOut(); showSettings(); }
   // CAT, nasłuch i wysyłka UDP — przycisk „Zastosuj”: zmiana od razu przełącza połączenie / port / wysyłkę, więc pola można

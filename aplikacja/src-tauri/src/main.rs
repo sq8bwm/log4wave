@@ -64,6 +64,28 @@ async fn list_qsos(state: tauri::State<'_, AppState>, limit: Option<i64>) -> Res
 }
 
 /// Strona znaku w przeglądarce systemu (menu logu: QRZ.com, HamQTH — 24.11). Tylko https:// bez spacji i cudzysłowów.
+/// Wersja do okna i dziennika: „0.1.0 · 5758a5e · 2026-12-01” (build.rs; „+” — budowane ze zmianami poza commitem).
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " · ", env!("LOG4WAVE_COMMIT"), " · ", env!("LOG4WAVE_BUILT"));
+
+#[tauri::command]
+fn app_info(state: tauri::State<'_, AppState>) -> serde_json::Value {
+    let dir = state.db_path.parent().map(|d| d.display().to_string()).unwrap_or_default();
+    serde_json::json!({"version": VERSION, "data_dir": dir, "log": state.db_path.with_file_name(db::LOG_FILE).display().to_string()})
+}
+
+/// Katalog danych (baza, kopie, dziennik log4wave.log) w menedżerze plików — do zgłaszania uwag (1.12, SP8X).
+#[tauri::command]
+fn open_data_dir(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let dir = state.db_path.parent().ok_or("brak katalogu danych")?.to_path_buf();
+    #[cfg(windows)]
+    let r = std::process::Command::new("explorer").arg(&dir).spawn();
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(&dir).spawn();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(&dir).spawn();
+    r.map(|_| ()).map_err(|e| format!("otwieranie {}: {e}", dir.display()))
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'' || c.is_control()) {
@@ -243,7 +265,7 @@ fn log_to_file(db_path: &std::path::Path) {
     }
     let path = db_path.with_file_name(db::LOG_FILE);
     let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
-    let _ = writeln!(f, "\n=== {} Log4Wave {} — baza {}", db::now_iso(), env!("CARGO_PKG_VERSION"), db_path.display());
+    let _ = writeln!(f, "\n=== {} Log4Wave {} — baza {}", db::now_iso(), VERSION, db_path.display());
     // SAFETY: dup2 na otwartym deskryptorze pliku; stderr (2) zostaje zastąpiony, plik żyje do końca procesu
     unsafe {
         libc::dup2(f.as_raw_fd(), 2);
@@ -261,7 +283,7 @@ fn log_to_file(db_path: &std::path::Path) {
     }
     let path = db_path.with_file_name(db::LOG_FILE);
     let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
-    let _ = writeln!(f, "\n=== {} Log4Wave {} — baza {}", db::now_iso(), env!("CARGO_PKG_VERSION"), db_path.display());
+    let _ = writeln!(f, "\n=== {} Log4Wave {} — baza {}", db::now_iso(), VERSION, db_path.display());
     // SAFETY: uchwyt otwartego pliku; plik żyje do końca procesu (forget)
     unsafe {
         windows_sys::Win32::System::Console::SetStdHandle(windows_sys::Win32::System::Console::STD_ERROR_HANDLE, f.as_raw_handle() as _);
@@ -1232,6 +1254,8 @@ fn main() {
             startup_status,
             rename_account,
             replace_token,
+            app_info,
+            open_data_dir,
             cat_models,
             cat_ports,
             udp_out_auto,
