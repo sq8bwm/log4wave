@@ -3390,7 +3390,7 @@ function renderSpots() {
   const el = $("spots"); if (!el) return;
   if (!placeSpots()) return;   // lista niepokazywana (wyłączony cluster albo „nie pokazuj”) — nic do rysowania
   const all = visibleSpots(), fk = freq * 1000, sq = spotQuery(), vis = sq.pos.length || sq.neg.length ? all.filter(s => spotMatch(s, sq)) : all;
-  const head = `<div class="head"><span class="${dxc.connected ? "ok" : dxc.error || dxcNoCall() ? "bad" : ""}">●</span><span>${esc(dxcStateText())}</span>
+  const head = `<div class="head"><span class="${dxc.connected ? "ok" : dxc.error || dxcNoCall() ? "bad" : ""}">●</span><span class="srv" title="${esc(dxcStateText())}">${esc(dxcStateText())}</span>
     <span style="margin-left:auto">${esc(t("dxc.count", { n: vis.length }))}${vis.length !== all.length ? esc(" / " + all.length) : ""}</span>
     <button id="spotfind" class="${spotFindOpen ? "on" : ""}" title="${esc(t("dxc.search.btn"))}">🔍</button>${dxc.connected && log.length ? `<button id="spotlast" title="${esc(t("dxc.spot.last.title", { call: log[0].callsign }))}">${esc(t("dxc.spot.last"))}</button>` : ""}</div>`;
   const rows = vis.slice(0, 200).map(s => {

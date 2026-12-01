@@ -313,7 +313,9 @@
   }
   #infotabs.nomap button[data-tab="map"] { display: none; }
   #spots { flex-direction: column; min-height: 0; height: 100%; font-size: 12px; }
-  #spots .head { color: var(--dim); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+  #spots .head { color: var(--dim); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+  /* wąski pas spotów (1.12, zrzut Marka: „7 spotów” w dwóch wierszach, „Polecenie…” ucięte): zwęża się tylko nazwa serwera (…) */
+  #spots .head > * { flex: none; } #spots .head .srv { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #spots .head .bad { color: var(--bad); } #spots .head .ok { color: var(--ok); }
   #spots .list { overflow-y: auto; min-height: 0; flex: 1; }
   #spots .sq { margin-bottom: 4px; } #spots .sq input { width: 100%; box-sizing: border-box; padding: 2px 6px; font-size: 12px; }

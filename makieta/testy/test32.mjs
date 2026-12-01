@@ -698,6 +698,13 @@ console.log("DX Cluster:");
   }, t0, old);
   await sleep(400);
   const rows = await p.evaluate(() => [...document.querySelectorAll("#spots tr[data-spot]")].map(r => [r.querySelector(".c").textContent, r.querySelectorAll("td")[1].textContent, r.className]));
+  // wąski pas spotów (1.12, zrzut Marka): nagłówek w jednym wierszu, liczba i przyciski całe, zwęża się tylko nazwa serwera
+  const narrow = await p.evaluate(() => { const keep = document.body.style.getPropertyValue("--spotw"); document.body.style.setProperty("--spotw", "230px"); renderSpots();
+    const h = document.querySelector("#spots .head"), lh = parseFloat(getComputedStyle(h).lineHeight) || 18;
+    const r = { h: Math.round(h.getBoundingClientRect().height), lh, cut: [...h.children].filter(e => !e.classList.contains("srv") && e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.tagName),
+      srv: h.querySelector(".srv").title, over: h.scrollWidth > h.clientWidth + 1 };
+    document.body.style.setProperty("--spotw", keep); renderSpots(); return r; });
+  ok(narrow.h < narrow.lh * 2 && !narrow.cut.length && !narrow.over && /dxc\.test/.test(narrow.srv), `wąski pas spotów: nagłówek w jednym wierszu, nic nie ucięte poza nazwą serwera (${JSON.stringify(narrow)})`);
   const cls = (c, f) => (rows.find(r => r[0] === c && r[1] === f) || [])[2] || "";
   ok(/new/.test(cls("TE5TNEW", "14025.0")) && /band/.test(cls("TE5TAA", "7012.0")) && /worked/.test(cls("TE5TAA", "14200.0")), `nowy / robiony nie na tym paśmie / robiony: ${JSON.stringify(rows)}`);
   // kraj DXCC — na prawdziwej tabeli cty.csv (ta sama, którą wbudowuje program)
