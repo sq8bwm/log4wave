@@ -788,6 +788,12 @@ console.log("DX Cluster:");
       ["POTA ES0202 IOTA EU004", '["ES-0202","EU-004"]'], ["WCA HB-00566 DCS-TI010", '["WCA:HB-00566"]'], ["TOTA OKR-1029 (TOWERS)", '["TOTA:OKR-1029"]']]) {
     const got = JSON.stringify(await refsOfComment(c)); ok(got === want, `spot „${c}” → ${got}`);
   }
+  // gminy PGA (1.12): nazwa w dymku, kod spoza listy — ostrzeżenie (zapis możliwy)
+  await p.$eval("#ref", e => { e.value = "PGA UL02 PGA ZZ99"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  const pg = await p.evaluate(() => [...document.querySelectorAll("#reftags .tag")].map(g => [g.textContent, g.title, g.classList.contains("warn")]));
+  ok(pg.length === 2 && /Szadek \(powiat Zduńska Wola, Łódzkie\)/.test(pg[0][1]) && /ZZ99 — nie ma takiej gminy na liście PGA/.test(pg[1][1]) && /jedną parę SIG/.test(pg[1][1]) && pg[1][2],
+     `PGA: UL02 = Szadek w dymku, ZZ99 spoza listy — ostrzeżenie (${JSON.stringify(pg.map(x => x[1].slice(0, 50)))})`);
+  await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
   // dwa programy w jednej łączności: do SIG pierwszy według kolejności (domyślnie LLOTA, WCA, TOTA, PGA), reszta do komentarza
   const two = await p.evaluate(() => { const rs = parseRefs("PGA UL02 WCA SP-127"); const sp = sigSplit(rs, "test");
     return { tags: rs.map(r => [r.prog, r.ref, !!r.warn].join(" ")), sp }; });

@@ -92,6 +92,8 @@ const MAIN = ["POTA", "WWFF", "SOTA", "IOTA"];
 // programy POTA (29.11, Marek: „DME-46179” ze spota rozpoznane jako POTA): od 2025 r. prefiksy dwuliterowe (ISO kraju) —
 // lista z pota.app (adif/pota-programy.js); kształt bez znanego prefiksu to inny program (DME…) albo stara referencja (K-1234)
 const POTA_PREFIXES = new Set((window.POTA_PROGRAMS && window.POTA_PROGRAMS.prefixes) || []);
+// gminy PGA (adif/pga-gminy.js ze spga.pl, narzedzia/pga-gminy.py; 1.12, Marek): kod → [gmina, powiat, województwo, aktywna]
+const PGA_GMINY = new Map(Object.entries((window.PGA_GMINY && window.PGA_GMINY.g) || {}));
 const potaKnown = ref => !POTA_PREFIXES.size || POTA_PREFIXES.has(String(ref).split("-")[0].toUpperCase());
 // Programy bez własnych pól ADIF — SIG / SIG_INFO (1.12, Marek: TOTA, PGA, WCA… jak LLOTA). Słowo programu przed numerem
 // rozstrzyga („TOTA SPR-0310”, „PGA-IA04”, „WCA SP00127”) — sam numer najczęściej niczego nie przesądza; wyjątek: postać, której
@@ -142,14 +144,17 @@ function parseRefs(text) {
       : (hit => hit ? { prog: hit[0], ref: tok, ok: true } : { prog: "?", ref: tok, ok: false, why: t("refs.badformat") })(REF_RULES.find(([, rx]) => rx.test(tok)));
     // POTA z prefiksem spoza listy — wpisane ręcznie: zapis możliwy (stare referencje z logu), znacznik z ostrzeżeniem
     if (r.ok && r.prog === "POTA" && !potaKnown(r.ref)) r.warn = t("refs.pota.unknown", { p: r.ref.split("-")[0] });
+    // PGA spoza listy gmin (literówka) albo gmina zawieszona — ostrzeżenie, zapis możliwy
+    if (r.ok && r.prog === "PGA" && PGA_GMINY.size) { const g = PGA_GMINY.get(r.ref); if (!g) r.warn = t("refs.pga.unknown", { c: r.ref }); else if (!g[3]) r.warn = t("refs.pga.inactive", { c: r.ref, name: g[0] }); }
     return r;
   });
   // ADIF ma jedną parę SIG / SIG_INFO — pozostałe programy pójdą do komentarza (znacznik z ostrzeżeniem, zapis możliwy)
   const first = sigFirst(rs);
-  for (const r of rs) if (r.ok && !MAIN.includes(r.prog) && r !== first) r.warn = t("refs.tocomment", { p: r.prog, first: first.prog });
+  for (const r of rs) if (r.ok && !MAIN.includes(r.prog) && r !== first) r.warn = [r.warn, t("refs.tocomment", { p: r.prog, first: first.prog })].filter(Boolean).join(" · ");
   return rs;
 }
-const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}" title="${r.warn ? esc(r.warn) : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : esc(r.why)}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
+const refName = r => { if (r.prog !== "PGA") return ""; const g = PGA_GMINY.get(String(r.ref).toUpperCase()); return g ? t("refs.pga.name", { gmina: g[0], powiat: g[1], woj: g[2] }) : ""; };
+const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}" title="${esc([refName(r), r.warn ? r.warn : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : r.why].filter(Boolean).join(" · "))}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
 function refsOf(q) {  // referencje zapisane w łączności -> lista {prog, ref}
   const out = [];
   for (const p of MAIN) for (const r of String(q[p.toLowerCase()] || "").split(/[\s,]+/).filter(Boolean)) out.push({ prog: p, ref: r.toUpperCase(), ok: true });

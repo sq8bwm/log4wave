@@ -246,6 +246,9 @@
   // referencje
   "refs.pota.unknown": "Prefiks „{p}” spoza listy programów POTA (pota.app) — sprawdź; stara referencja sprzed 2025 r. albo inny program (wtedy np. „DME:46179”)",
   "refs.badformat": "nierozpoznany format — użyj PROGRAM:REF",
+  "refs.pga.name": "{gmina} (powiat {powiat}, {woj})",
+  "refs.pga.unknown": "{c} — nie ma takiej gminy na liście PGA (spga.pl) — literówka?",
+  "refs.pga.inactive": "{c} — {name}: gmina zawieszona na liście PGA",
   "refs.tocomment": "ADIF ma jedną parę SIG / SIG_INFO — tam idzie {first}; {p} zostanie dopisane do komentarza (kolejność: ⚙ → Ogólne)",
   "refs.fix": "popraw referencje (czerwone)",
 

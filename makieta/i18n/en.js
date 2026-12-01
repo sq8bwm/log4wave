@@ -240,6 +240,9 @@
   // references
   "refs.pota.unknown": "Prefix “{p}” is not on the POTA program list (pota.app) — check it; an old pre-2025 reference or another program (then e.g. “DME:46179”)",
   "refs.badformat": "unrecognized format — use PROGRAM:REF",
+  "refs.pga.name": "{gmina} (county {powiat}, {woj})",
+  "refs.pga.unknown": "{c} — no such gmina on the PGA list (spga.pl) — a typo?",
+  "refs.pga.inactive": "{c} — {name}: gmina suspended on the PGA list",
   "refs.tocomment": "ADIF has a single SIG / SIG_INFO pair — {first} goes there; {p} will be added to the comment (order: ⚙ → General)",
   "refs.fix": "fix the references (in red)",
 
