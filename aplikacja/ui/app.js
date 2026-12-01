@@ -2179,6 +2179,12 @@ function ctxMenu(x, y, items) {
 document.addEventListener("contextmenu", e => {
   if (e.target.closest("#head")) { e.preventDefault(); openColsMenu(e.clientX, e.clientY); return; }
   if (e.target.closest("#map.osm")) { e.preventDefault(); openMapMenu(e.clientX, e.clientY); return; }
+  if (e.target.closest("#spots")) {   // lista spotów: źródła (1.12, Marek: „do wyboru w menu i w menu pod prawym myszki”)
+    e.preventDefault();
+    ctxMenu(e.clientX, e.clientY, [...SPOT_SOURCES.map(([k, n]) => [(dxcCfg.sources[k] ? "✓ " : "   ") + t("dxc.src.menu", { src: n }), () => setSpotSource(k, !dxcCfg.sources[k])]),
+      "-", [t("dxc.src.settings"), () => { setSec = "dxc"; openSettings(); }]]);
+    return;
+  }
   const tr = e.target.closest("#rows tr");
   if (!tr) {
     const ed = e.target.closest("input, textarea");
@@ -2495,6 +2501,7 @@ $("setmenu").addEventListener("change", e => {
   if (e.target.id === "lkskiplog") saveLookupCfg({ ...lookupCfg(), skipLog: e.target.checked });
   if (e.target.id === "lklogstops") { saveLookupCfg({ ...lookupCfg(), logStops: e.target.checked }); showSettings(); }
   // filtr spotów (tylko widok — bez „Zastosuj”, jak reszta ustawień, które nie łączą się z niczym)
+  if (e.target.dataset.dxsrc) { setSpotSource(e.target.dataset.dxsrc, e.target.checked); return; }
   if (e.target.dataset.dxband || e.target.dataset.dxcat) {
     const k = e.target.dataset.dxband ? "bands" : "cats", v = e.target.dataset.dxband || e.target.dataset.dxcat;
     const set = new Set(dxcCfg[k]); if (e.target.checked) set.add(v); else set.delete(v);
@@ -3190,9 +3197,22 @@ const DXC_SERVERS = ["hamqth.com:7300", "dxcluster.sp6pws.pl:7300", "cluster.sot
 // place: „side” — pas na prawo od logu (pełna wysokość; domyślnie, 23.11 Marek: w zakładce log robił się bardzo niski),
 // „tab” — zakładka obok Mapy w panelu korespondenta, „none” — listy nie ma, połączenie zostaje (podpowiedź znaku
 // i „Spotują Cię” działają dalej; 24.11 Marek)
-const DXC_DEFAULT = { place: "side", enabled: true, host: "hamqth.com", port: 7300, call: "", commands: ["sh/dx 30"], maxAge: 30, bands: DXC_BANDS_DEFAULT, cats: ["CW", "SSB", "DIGI"] };
+const DXC_DEFAULT = { place: "side", enabled: true, host: "hamqth.com", port: 7300, call: "", commands: ["sh/dx 30"], maxAge: 30, bands: DXC_BANDS_DEFAULT, cats: ["CW", "SSB", "DIGI"],
+  // spoty także z serwisów programów (1.12, Marek; spotsrc.rs) — domyślnie wyłączone, do wyboru w ustawieniach i w menu listy
+  sources: { pota: false, wwff: false, llota: false } };
+const SPOT_SOURCES = [["pota", "POTA"], ["wwff", "WWFF"], ["llota", "LLOTA"]];
 let dxcCfg = Object.assign({}, DXC_DEFAULT, JSON.parse(localStorage.getItem("makieta-dxc") || "{}"));
-var dxc = { spots: [], connected: false, server: "", error: "", lines: [], mine: null, timer: null, suggest: "" };
+var dxc = { spots: [], connected: false, server: "", error: "", lines: [], mine: null, timer: null, suggest: "", src: {} };
+dxcCfg.sources = { ...DXC_DEFAULT.sources, ...(dxcCfg.sources || {}) };
+// włączanie / wyłączanie źródła (ustawienia, menu pod prawym przyciskiem na liście spotów)
+function setSpotSource(k, on) {
+  dxcCfg = { ...dxcCfg, sources: { ...dxcCfg.sources, [k]: on } }; localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg));
+  if (!on) { const name = SPOT_SOURCES.find(x => x[0] === k)[1]; dxc.spots = dxc.spots.filter(s => s.source !== name); delete dxc.src[name]; }
+  sendSpotSources(); renderSpots();
+}
+function sendSpotSources() {
+  if (APP) api("spot_sources", { cfg: dxcOn() ? dxcCfg.sources : { pota: false, wwff: false, llota: false } }).catch(() => {});
+}
 const dxcOn = () => APP && dxcCfg.enabled && !!dxcCfg.host;
 // znak do logowania: domyślnie pierwszy profil z „-2” — węzeł wyrzuca wcześniejsze połączenie tym samym znakiem, więc logger
 // i QLog (oba SQ8BWM) rozłączały się nawzajem co kilkanaście sekund (23.11); znak z „-N” to osobne połączenie
@@ -3312,6 +3332,9 @@ function onDxc(p) {
     clearTimeout(dxc.timer); dxc.timer = setTimeout(() => { renderSpots(); dxcSuggest(); }, 250);
     return;
   }
+  if (p.type === "source") {   // stan źródła spotów (POTA, WWFF, LLOTA): ile spotów, błąd
+    dxc.src[p.source] = p; if (!$("setbg").hidden && $("dxcsrcmsg")) $("dxcsrcmsg").textContent = spotSrcMsg(); return;
+  }
   if (p.type === "state") { dxc.connected = true; dxc.server = p.server; dxc.error = ""; }
   else if (p.type === "lost") { dxc.connected = false; dxc.error = p.error || ""; }
   else if (p.type === "off") { dxc.connected = false; dxc.error = ""; }
@@ -3404,7 +3427,7 @@ function renderSpots() {
     const tip = t(DXC_ST_KEY[st]) + (dx ? ` · ${dx.e[1]}: ${t(DXCC_ST_KEY[dx.st], { band: s.band })}` : "") + (s.grid ? ` · ${s.grid}` : "") + ` · ${t("dxc.by", { by: s.spotter })}`;
     return `<tr class="sp-${st}${PROFILES.includes(s.call) ? " mine" : ""}" data-spot="${esc(s.call)}|${s.freq_khz}" title="${esc(tip)}">` +
       `<td>${esc(new Date(s.at).toISOString().slice(11, 16))}</td><td style="text-align:right">${esc(s.freq_khz.toFixed(1))}</td>` +
-      `<td class="c">${hlAny(s.call, sq.pos)}</td>` + (dx ? `<td class="dx dx-${dx.st}" title="${esc(dx.e[1] + " — " + t(DXCC_ST_KEY[dx.st], { band: s.band }))}">${hlAny(dx.e[0], sq.pos)}</td>` : `<td class="dx"></td>`) +
+      `<td class="c">${hlAny(s.call, sq.pos)}${s.source ? `<span class="spsrc" title="${esc(t("dxc.src.title", { src: s.source }))}">${esc(s.source[0])}</span>` : ""}</td>` + (dx ? `<td class="dx dx-${dx.st}" title="${esc(dx.e[1] + " — " + t(DXCC_ST_KEY[dx.st], { band: s.band }))}">${hlAny(dx.e[0], sq.pos)}</td>` : `<td class="dx"></td>`) +
       `<td class="cm">${hlAny(s.comment, sq.pos)}</td></tr>`;
   }).join("");
   // pole wyszukiwania przenoszone między przerysowaniami (lista co nowy spot) — z fokusem i kursorem, żeby pisanie nie przerywało
@@ -3545,6 +3568,7 @@ function applyDxc() {
   applyDxc.login = dxcLogin();
   if (APP) api("dxc_config", { cfg: { enabled: dxcOn(), host: dxcCfg.host, port: Number(dxcCfg.port) || 7300,
     call: applyDxc.login, commands: dxcCfg.commands } }).catch(() => {});
+  sendSpotSources();
   renderSpots(); dxcSuggest();
 }
 if (APP) {
@@ -3555,6 +3579,11 @@ if (APP) {
 }
 // login domyślny (pierwszy znak z bazy + „-2”) zmienia się, gdy znaki dojdą (pierwsza synchronizacja) — wtedy połączyć od nowa
 function dxcLoginCheck() { if (APP && applyDxc.login !== undefined && dxcLogin() !== applyDxc.login) applyDxc(); }
+function spotSrcMsg() {
+  const on = SPOT_SOURCES.filter(([k]) => dxcCfg.sources[k]).map(([, n]) => n);
+  if (!on.length) return t("settings.dxc.src.none");
+  return on.map(n => { const st = dxc.src[n]; return !st ? `${n}: …` : st.ok ? t("settings.dxc.src.ok", { src: n, n: st.n }) : t("settings.dxc.src.err", { src: n, err: st.error }); }).join(" · ");
+}
 function dxcMsg() {
   return [!APP ? "--dim" : dxc.connected ? "--ok" : dxc.error || dxcNoCall() ? "--bad" : "--dim", !APP ? t("settings.dxc.mock")
     : !dxcOn() ? t("settings.dxc.off") : dxc.connected ? t("settings.dxc.ok", { server: dxc.server }) : dxcStateText()];
@@ -3575,6 +3604,8 @@ function dxcSettingsHtml() {
     <div class="note">${esc(t("settings.dxc.bands"))}</div><div class="chk">${BANDS.filter(b => b[0] >= 1.8 && b[0] <= 440).map(b => cb(`data-dxband="${b[2]}"`, dxcCfg.bands.includes(b[2]), b[2])).join("")}</div>
     <label style="flex-direction:row;gap:6px;color:var(--text);margin-top:6px"><input type="checkbox" id="dxcneed" style="width:auto"${dxcCfg.needOnly ? " checked" : ""}> ${esc(t("settings.dxc.need"))}</label>
     <div class="note">${esc(t("settings.dxc.cats"))}</div><div class="chk">${["CW", "SSB", "DIGI"].map(c => cb(`data-dxcat="${c}"`, dxcCfg.cats.includes(c), t(DXC_CAT_KEY[c]))).join("")}</div>
+    <div class="note">${esc(t("settings.dxc.src"))}</div><div class="chk">${SPOT_SOURCES.map(([k, n]) => cb(`data-dxsrc="${k}"`, !!dxcCfg.sources[k], n)).join("")}</div>
+    <div class="note" id="dxcsrcmsg">${esc(spotSrcMsg())}</div>
     <div class="note">${esc(t("settings.dxc.note"))}</div></fieldset>`;
 }
 

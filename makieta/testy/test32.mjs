@@ -698,6 +698,27 @@ console.log("DX Cluster:");
   }, t0, old);
   await sleep(400);
   const rows = await p.evaluate(() => [...document.querySelectorAll("#spots tr[data-spot]")].map(r => [r.querySelector(".c").textContent, r.querySelectorAll("td")[1].textContent, r.className]));
+  // spoty z serwisów programów (1.12, spotsrc.rs): domyślnie wyłączone; włączane w menu pod prawym przyciskiem i w ustawieniach
+  ok(JSON.stringify((await calls(p, "spot_sources")).at(-1)?.cfg) === '{"pota":false,"wwff":false,"llota":false}', "start: źródła spotów wyłączone");
+  const spotEl = await p.$("#spots"); const sb = await spotEl.boundingBox();
+  await p.mouse.click(sb.x + 40, sb.y + 60, { button: "right" }); await sleep(100);
+  const menu = await p.evaluate(() => [...document.querySelectorAll("#ctxmenu div")].map(d => d.textContent.trim()));
+  ok(menu.includes("Spoty z POTA") && menu.includes("Spoty z WWFF") && menu.includes("Spoty z LLOTA") && menu.includes("Ustawienia DX Cluster…"), `menu pod prawym przyciskiem na liście spotów: ${JSON.stringify(menu)}`);
+  await p.evaluate(() => [...document.querySelectorAll("#ctxmenu div")].find(d => /POTA/.test(d.textContent)).click()); await sleep(100);
+  ok(JSON.stringify((await calls(p, "spot_sources")).at(-1)?.cfg) === '{"pota":true,"wwff":false,"llota":false}' && JSON.parse(await p.evaluate(() => localStorage.getItem("makieta-dxc"))).sources.pota === true,
+     "„Spoty z POTA” → spot_sources {pota: true}, zapamiętane");
+  await p.evaluate(t0 => { const E = x => window.FAKE.emitEv("dxc", x);
+    E({ type: "spot", freq_khz: 7064.9, call: "TE5POTA", spotter: "WB3DDJ", comment: "POTA US-0619 · Allegheny National Forest · CW · 539", time: t0, date: null, grid: "FN01kl", live: true, source: "POTA" });
+    E({ type: "source", source: "POTA", ok: true, n: 81 }); }, t0);
+  await sleep(400);
+  const ps = await p.evaluate(() => { const r = [...document.querySelectorAll("#spots tr[data-spot]")].find(x => x.querySelector(".c").textContent.startsWith("TE5POTA")); return r && { badge: r.querySelector(".spsrc")?.textContent, tip: r.querySelector(".spsrc")?.title }; });
+  ok(ps && ps.badge === "P" && /POTA/.test(ps.tip), `spot z POTA na liście ze znacznikiem „P” (${JSON.stringify(ps)})`);
+  await p.click("#setbtn"); await p.click('#setnav button[data-sec="dxc"]'); await sleep(100);
+  ok(await p.evaluate(() => document.querySelector('[data-dxsrc="pota"]').checked && !document.querySelector('[data-dxsrc="wwff"]').checked && /POTA: 81 spotów/.test($("dxcsrcmsg").textContent)), "ustawienia: POTA zaznaczone, stan „POTA: 81 spotów”");
+  await p.click('[data-dxsrc="pota"]'); await sleep(100);
+  ok(JSON.stringify((await calls(p, "spot_sources")).at(-1)?.cfg) === '{"pota":false,"wwff":false,"llota":false}' && !(await p.evaluate(() => dxc.spots.some(s => s.source === "POTA"))),
+     "odznaczenie w ustawieniach → wyłączone, spoty z POTA znikają z listy");
+  await p.keyboard.press("Escape"); await sleep(50);
   // wąski pas spotów (1.12, zrzut Marka): nagłówek w jednym wierszu, liczba i przyciski całe, zwęża się tylko nazwa serwera
   const narrow = await p.evaluate(() => { const keep = document.body.style.getPropertyValue("--spotw"); document.body.style.setProperty("--spotw", "230px"); renderSpots();
     const h = document.querySelector("#spots .head"), lh = parseFloat(getComputedStyle(h).lineHeight) || 18;

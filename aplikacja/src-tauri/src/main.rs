@@ -32,6 +32,7 @@ mod kopie;
 mod lookup;
 mod okno;
 mod rigctld;
+mod spotsrc;
 mod tiles;
 mod secrets;
 mod sync;
@@ -346,6 +347,14 @@ fn knob_config(state: tauri::State<KnobState>, cfg: knob::KnobCfg) -> Result<(),
     state.0.lock().map_err(|e| e.to_string())?.send(cfg).map_err(|e| e.to_string())
 }
 struct DxcState(Mutex<std::sync::mpsc::Sender<dxcluster::Msg>>);
+/// Spoty z serwisów programów (POTA, WWFF, LLOTA) — spotsrc.rs.
+struct SpotSrcState(Mutex<std::sync::mpsc::Sender<spotsrc::SrcCfg>>);
+
+/// Spoty z serwisów programów (POTA, WWFF, LLOTA): które włączone (ustawienia DX Cluster, menu listy spotów).
+#[tauri::command]
+fn spot_sources(state: tauri::State<SpotSrcState>, cfg: spotsrc::SrcCfg) -> Result<(), String> {
+    state.0.lock().map_err(|e| e.to_string())?.send(cfg).map_err(|e| e.to_string())
+}
 
 /// DX Cluster: serwer, znak, polecenia po zalogowaniu (z ustawień okna); zdarzenia „dxc”.
 #[tauri::command]
@@ -1033,6 +1042,15 @@ fn main() {
         }
         return;
     }
+    if let Some(list) = arg_value(&args, "--spots") {
+        // spoty z serwisów programów bez okna (testy, diagnostyka): --spots pota,wwff,llota [--seconds N]; zdarzenia JSON;
+        // adresy do atrap: LOGGER_SPOTS_POTA / _WWFF / _LLOTA
+        let on = |k: &str| list.split(',').any(|x| x.trim().eq_ignore_ascii_case(k));
+        let tx = spotsrc::start(Arc::new(|v| println!("{}", serde_json::json!({"event": "dxc", "data": v}))));
+        let _ = tx.send(spotsrc::SrcCfg { pota: on("pota"), wwff: on("wwff"), llota: on("llota") });
+        std::thread::sleep(std::time::Duration::from_secs(arg_value(&args, "--seconds").and_then(|s| s.parse().ok()).unwrap_or(5)));
+        return;
+    }
     if let Some(addr) = arg_value(&args, "--cat") {
         // CAT bez okna (testy, diagnostyka): --cat host:port [--sweep od,krok,ile,co_ms] [--tune-ms N] [--set-clock [--clock-mode local|utc]] [--set-power W] [--seconds N]; zdarzenia JSON.
         // --sweep naśladuje kręcenie gałką: ile zmian częstotliwości co co_ms (NIGDY na prawdziwe radio bez zgody)
@@ -1262,6 +1280,8 @@ fn main() {
             app.manage(KnobState(Mutex::new(knob::start(app.handle().clone()))));
             let h = app.handle().clone();
             app.manage(DxcState(Mutex::new(dxcluster::start(Arc::new(move |v| { let _ = h.emit("dxc", v); })))));
+            let h = app.handle().clone();
+            app.manage(SpotSrcState(Mutex::new(spotsrc::start(Arc::new(move |v| { let _ = h.emit("dxc", v); })))));
             app.manage(UdpState(Mutex::new(wsjtx::start(app.handle().clone(), bk_path.clone()))));
             Ok(())
         })
@@ -1276,6 +1296,7 @@ fn main() {
             rename_account,
             replace_token,
             app_info,
+            spot_sources,
             open_data_dir,
             cat_models,
             cat_ports,
