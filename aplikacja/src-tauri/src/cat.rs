@@ -53,6 +53,22 @@ fn source_default() -> String {
     "rigctld".into()
 }
 
+/// Własny rigctld (źródło „usb”), a radio nie odpowiada: rigctld przyjmuje połączenie i od razu je zamyka, nic nie wypisując
+/// (Hamlib 4.7.2 na Windows, 1.12: FTDX-10 na nieistniejącym COM99 → „połączenie zamknięte przez zdalnego hosta”) — po ludzku,
+/// z tym, co sprawdzić; oryginalny komunikat w nawiasie.
+fn usb_hint(c: &CatCfg, e: String) -> String {
+    if c.source != "usb" || e.contains("rigctld zakończył") || e.contains("nie wybrano modelu") || e.starts_with("radio nie odpowiada") {
+        return e;
+    }
+    format!(
+        "radio nie odpowiada (model {} na {}{}) — sprawdź port (Yaesu: „Enhanced COM Port”), prędkość jak CAT RATE w menu radia, \
+         czy radio jest włączone i czy port nie jest zajęty przez inny program [{e}]",
+        c.model,
+        if c.serial.trim().is_empty() { "—" } else { c.serial.trim() },
+        if c.baud > 0 { format!(", {} bd", c.baud) } else { String::new() }
+    )
+}
+
 fn ptt_max_default() -> u64 {
     120
 }
@@ -427,9 +443,11 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     Ok(mut k) => {
                         rig = k.rig_name();
                         tx_ranges = k.tx_ranges();
-                        eprintln!("CAT: połączono z {}:{} ({rig}; zakresy nadawania: {})", c.host, c.port, tx_ranges.len());
+                        // przy ponawianiu po błędzie (radio nie odpowiada) bez wpisu co 3 s; błąd kasuje dopiero udany odczyt
+                        if last_err.is_empty() {
+                            eprintln!("CAT: połączono z {}:{} ({rig}; zakresy nadawania: {})", c.host, c.port, tx_ranges.len());
+                        }
                         clock_due = c.set_clock.then(Instant::now);
-                        last_err.clear();
                         conn = Some(k);
                     }
                     Err(e) => {
@@ -601,6 +619,10 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     return Ok(()); // w trakcie kręcenia pokrętłem — odczyt po ostatniej zmianie
                 }
                 let mut s = read_state(k)?;
+                if !last_err.is_empty() {
+                    eprintln!("CAT: radio odpowiada ({rig})");
+                    last_err.clear();
+                }
                 if let (Some(p), Some(w)) = (s.power_ratio, s.power_w) {
                     last_power = Some((p, w));
                 }
@@ -626,7 +648,10 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 Ok(())
             })();
             if let Err(e) = r {
-                eprintln!("CAT: {e}");
+                let e = usb_hint(&c, e);
+                if e != last_err {
+                    eprintln!("CAT: {e}");   // radio nie odpowiada co 3 s — do dziennika raz, nie w kółko
+                }
                 emit(json!({"type": "lost", "error": e}));
                 // nadawanie przy zerwanym połączeniu: radio może nadawać dalej — po powrocie połączenia najpierw `T 0`
                 if ptt_on.is_some() || pending_ptt == Some(true) {
