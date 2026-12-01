@@ -25,8 +25,10 @@ def pota(n):
 def wwff(n):
     return "reference,status,name,program\n" + "".join(f'SPFF-{i:04d},{"deleted" if i == 1 else "active"},"Obszar {i}, Polska",SPFF\n' for i in range(n))
 
-FULL = {"/pga": pga(2100), "/pota": pota(51000), "/wwff": wwff(51000)}
-SHORT = {"/pga": pga(300), "/pota": pota(10), "/wwff": "reference,status"}
+def iota(n):
+    return json.dumps([{"refno": f"EU-{i:03d}" if i < 1000 else f"AS-{i - 999:03d}", "name": "Balearic Islands" if i == 4 else f"Grupa {i}", "dxcc_num": "21"} for i in range(n)])
+FULL = {"/pga": pga(2100), "/pota": pota(51000), "/wwff": wwff(51000), "/iota": iota(1100)}
+SHORT = {"/pga": pga(300), "/pota": pota(10), "/wwff": "reference,status", "/iota": "[{\"refno\": \"EU-004\""}
 mode = {"v": FULL}
 
 class H(BaseHTTPRequestHandler):
@@ -41,17 +43,17 @@ srv = HTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 d = tempfile.mkdtemp(prefix="test-katalogi.")
-env = dict(os.environ, LOGGER_KATALOG_PGA=base + "/pga", LOGGER_KATALOG_POTA=base + "/pota", LOGGER_KATALOG_WWFF=base + "/wwff", LOGGER_KNOB="off")
+env = dict(os.environ, LOGGER_KATALOG_IOTA=base + "/iota", LOGGER_KATALOG_PGA=base + "/pga", LOGGER_KATALOG_POTA=base + "/pota", LOGGER_KATALOG_WWFF=base + "/wwff", LOGGER_KNOB="off")
 
 def run():
     r = subprocess.run([LOGGER, "--db", os.path.join(d, "log.sqlite"), "--katalogi", "--force", "--names",
-                        "PGA:UL02,POTA:PL-0371,WWFF:SPFF-0001,WWFF:XXFF-0001"], capture_output=True, text=True, env=env, timeout=120)
+                        "PGA:UL02,POTA:PL-0371,WWFF:SPFF-0001,WWFF:XXFF-0001,IOTA:EU-004"], capture_output=True, text=True, env=env, timeout=120)
     out = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
     return {o["prog"]: o for o in out if "prog" in o}, next((o["info"] for o in out if "info" in o), {}), next((o["names"] for o in out if "names" in o), {})
 
 print("pełne katalogi:")
 res, info, names = run()
-ok(res["PGA"]["n"] == 2100 and res["POTA"]["n"] == 51000 and res["WWFF"]["n"] == 51000, f"pobrane: {[(p, r['n']) for p, r in res.items()]}")
+ok(res["PGA"]["n"] == 2100 and res["POTA"]["n"] == 51000 and res["WWFF"]["n"] == 51000 and res["IOTA"]["n"] == 1100 and names.get("IOTA EU-004", [None])[0] == "Balearic Islands", f"pobrane: {[(p, r['n']) for p, r in res.items()]}")
 ok(names.get("PGA UL02", [None])[0] == "Szadek" and names.get("POTA PL-0371", [None])[0] == "Kazimierski Landscape Park"
    and names.get("WWFF SPFF-0001", [None, None])[1] == 0 and names.get("WWFF XXFF-0001", "x") is None, f"nazwy: {names}")
 ok(names.get("WWFF SPFF-0001", [""])[0] == "Obszar 1, Polska", "przecinek w cudzysłowie CSV — cała nazwa")

@@ -3,6 +3,7 @@
 //!   PGA   http://www.spga.pl/lista_pga2.php           (HTML, 2482 gminy; tylko HTTP — certyfikat HTTPS na inną domenę)
 //!   POTA  https://pota.app/all_parks_ext.csv          (CSV, ~10,6 MB: reference, name, active, …, locationDesc, …)
 //!   WWFF  https://wwff.co/wwff-data/wwff_directory.csv (CSV, ~24,7 MB, codziennie: reference, status, name, program, …)
+//!   IOTA  https://www.iota-world.org/…/download-file.html?path=groups.json (JSON, ~0,3 MB, 1178 grup)
 //! Raz na REFRESH_DAYS w tle (jak cty.csv), do katalogu danych w zwięzłej postaci `katalog-<prog>.json`
 //! {"date", "source", "n", "g": {"REF": ["nazwa", aktywna 1/0, "dodatek"]}}. Nowy katalog zastępuje poprzedni tylko
 //! kompletny (MIN pozycji) — strona PGA bez szyfrowania, pobranie może się urwać. Bez pobranego: PGA i programy POTA
@@ -22,10 +23,12 @@ pub struct Kat {
     parse: fn(&str) -> BTreeMap<String, (String, bool, String)>,
 }
 
-pub const KATALOGI: [Kat; 3] = [
+pub const KATALOGI: [Kat; 4] = [
     Kat { prog: "PGA", url: "http://www.spga.pl/lista_pga2.php", min: 2000, parse: parse_pga },
     Kat { prog: "POTA", url: "https://pota.app/all_parks_ext.csv", min: 50_000, parse: parse_pota },
     Kat { prog: "WWFF", url: "https://wwff.co/wwff-data/wwff_directory.csv", min: 50_000, parse: parse_wwff },
+    // IOTA (1.12, Marek: „IOTA nie mamy, pewnie też gdzieś jest baza”): grupy z iota-world.org, JSON ~0,3 MB, 1178 grup
+    Kat { prog: "IOTA", url: "https://www.iota-world.org/islands-on-the-air/downloads/download-file.html?path=groups.json", min: 1000, parse: parse_iota },
 ];
 
 /// CSV (RFC 4180): pola w cudzysłowach z przecinkami, podwojony cudzysłów, nowe wiersze w cudzysłowach.
@@ -84,6 +87,20 @@ pub fn parse_wwff(text: &str) -> BTreeMap<String, (String, bool, String)> {
         .into_iter()
         .filter(|r| !r[0].trim().is_empty())
         .map(|r| (r[0].trim().to_uppercase(), (r[2].trim().to_string(), r[1].trim() != "deleted", r[3].trim().to_string())))
+        .collect()
+}
+
+/// iota-world.org groups.json: [{refno, name, dxcc_num, …, comment}] — grupy (bez podziału na wyspy); wszystkie aktywne.
+pub fn parse_iota(text: &str) -> BTreeMap<String, (String, bool, String)> {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|g| {
+            let r = g["refno"].as_str()?.trim().to_uppercase();
+            Some((r, (g["name"].as_str().unwrap_or("").trim().trim_end_matches('-').trim().to_string(), true, String::new())))
+        })
         .collect()
 }
 
@@ -232,6 +249,9 @@ mod tests {
         assert_eq!(w["SPFF-0001"], ("Ala \"ma\" kota".into(), false, "SPFF".into()), "usunięta");
         let p = parse_pota("\"reference\",\"name\",\"active\",\"entityId\",\"locationDesc\"\n\"PL-0371\",\"Kozienicki\",\"1\",\"269\",\"PL-MZ\"\n");
         assert_eq!(p["PL-0371"], ("Kozienicki".into(), true, "PL-MZ".into()));
+        let i = parse_iota(r#"[{"refno":"EU-004","name":"Balearic Islands","dxcc_num":"21"},{"refno":"NA-018","name":"Greenland -main island-"}]"#);
+        assert_eq!(i["EU-004"].0, "Balearic Islands");
+        assert_eq!(i["NA-018"].0, "Greenland -main island", "końcowy „-” (zamiast nawiasu w źródle) obcięty");
     }
 
     #[test]

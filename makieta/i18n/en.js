@@ -590,7 +590,7 @@
   "settings.refcat.none": "{p} — not downloaded yet",
   "settings.refcat.now": "Refresh catalogs now",
   "settings.refcat.busy": "— downloading (POTA ~10 MB, WWFF ~25 MB)…",
-  "settings.refcat.note": "Names of PGA gminas, POTA parks and WWFF areas in reference tooltips; a reference not in the catalog or deleted from the program — warning (saving still possible). The program downloads the catalogs itself every 30 days (spga.pl, pota.app, wwff.co).",
+  "settings.refcat.note": "Names of PGA gminas, POTA parks, WWFF areas and IOTA groups in reference tooltips; a reference not in the catalog or deleted from the program — warning (saving still possible). The program downloads the catalogs itself every 30 days (spga.pl, pota.app, wwff.co, iota-world.org).",
   "settings.refcat.mock": "In the mock-up — only the built-in PGA list.",
   "refs.cat.unknown": "{r} — not in the {p} catalog (a typo?)",
   "refs.cat.deleted": "{r} — {name}: deleted from the {p} program",
