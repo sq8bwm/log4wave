@@ -154,7 +154,7 @@ function parseRefs(text) {
     // POTA z prefiksem spoza listy — wpisane ręcznie: zapis możliwy (stare referencje z logu), znacznik z ostrzeżeniem
     if (r.ok && r.prog === "POTA" && !potaKnown(r.ref)) r.warn = t("refs.pota.unknown", { p: r.ref.split("-")[0] });
     // POTA / WWFF z katalogu (gdy pobrany): spoza katalogu albo usunięta z programu — ostrzeżenie, zapis możliwy
-    if (r.ok && ["POTA", "WWFF", "IOTA"].includes(r.prog)) { const n = refNames.get(`${r.prog} ${String(r.ref).toUpperCase()}`);
+    if (r.ok && CAT_PROGS.includes(r.prog)) { const n = refNames.get(`${r.prog} ${String(r.ref).toUpperCase()}`);
       if (n === null) r.warn = [r.warn, t("refs.cat.unknown", { p: r.prog, r: r.ref })].filter(Boolean).join(" · "); else if (Array.isArray(n) && !n[1]) r.warn = t("refs.cat.deleted", { p: r.prog, r: r.ref, name: n[0] }); }
     // PGA spoza listy gmin (literówka) albo gmina zawieszona — ostrzeżenie, zapis możliwy
     if (r.ok && r.prog === "PGA" && PGA_GMINY.size) { const g = PGA_GMINY.get(r.ref); if (!g) r.warn = t("refs.pga.unknown", { c: r.ref }); else if (!g[3]) r.warn = t("refs.pga.inactive", { c: r.ref, name: g[0] }); }
@@ -168,9 +168,11 @@ function parseRefs(text) {
 // nazwy POTA / WWFF z katalogów pobieranych przez program (katalogi.rs, 1.12): „PROG REF” → [nazwa, aktywna, dodatek] | null
 // (nie ma w katalogu); brak klucza — jeszcze nie pytano; NOCAT — katalog nie pobrany (bez ostrzeżeń „nieznana”)
 const refNames = new Map(), NOCAT = "nocat";
+// programy z katalogiem w części systemowej (katalogi.rs; PGA — lista w oknie)
+const CAT_PROGS = ["POTA", "WWFF", "SOTA", "IOTA", "LLOTA"];
 const refName = r => {
   if (r.prog === "PGA") { const g = PGA_GMINY.get(String(r.ref).toUpperCase()); return g ? t("refs.pga.name", { gmina: g[0], powiat: g[1], woj: g[2] }) : ""; }
-  const n = refNames.get(`${r.prog} ${String(r.ref).toUpperCase()}`); return Array.isArray(n) ? n[0] + (n[2] && r.prog === "POTA" ? ` (${n[2]})` : "") : "";
+  const n = refNames.get(`${r.prog} ${String(r.ref).toUpperCase()}`); return Array.isArray(n) ? n[0] + (n[2] && ["POTA", "SOTA", "LLOTA"].includes(r.prog) ? ` (${n[2]})` : "") : "";
 };
 // nazwy w dymkach znaczników już narysowanych (log, panel informacji — 1.12, Marek: „w logu nie widzę”): brakujące z części
 // systemowej jednym zapytaniem, potem dymki uzupełnione na miejscu (bez przerysowania logu)
@@ -179,7 +181,7 @@ function fillRefTitles(root) {
   const spans = [...root.querySelectorAll(".tag[data-k]")];
   const want = [...new Set(spans.map(e => e.dataset.k).filter(k => !refNames.has(k)))].map(k => k.split(" "));
   const put = () => { for (const e of spans) { const n = refNames.get(e.dataset.k); if (Array.isArray(n) && e.isConnected && !e.title.startsWith(n[0]))
-    e.title = [n[0] + (n[2] && e.dataset.k.startsWith("POTA") ? ` (${n[2]})` : ""), e.title].filter(Boolean).join(" · "); } };
+    e.title = [n[0] + (n[2] && /^(POTA|SOTA|LLOTA) /.test(e.dataset.k) ? ` (${n[2]})` : ""), e.title].filter(Boolean).join(" · "); } };
   if (!want.length) return;
   for (const [p, x] of want) refNames.set(`${p} ${x}`, NOCAT);
   api("ref_names", { refs: want }).then(m => { for (const [k, v] of Object.entries(m)) refNames.set(k, v); put(); }).catch(() => {});
@@ -187,12 +189,12 @@ function fillRefTitles(root) {
 // nazwy dla znaczników (formularz, okno edycji): brakujące z części systemowej, potem znaczniki od nowa (`again`)
 function fetchRefNames(rs, again) {
   if (!APP) return;
-  const want = rs.filter(r => r.ok && ["POTA", "WWFF", "IOTA"].includes(r.prog)).map(r => [r.prog, String(r.ref).toUpperCase()]).filter(([p, x]) => !refNames.has(`${p} ${x}`));
+  const want = rs.filter(r => r.ok && CAT_PROGS.includes(r.prog)).map(r => [r.prog, String(r.ref).toUpperCase()]).filter(([p, x]) => !refNames.has(`${p} ${x}`));
   if (!want.length) return;
   for (const [p, x] of want) refNames.set(`${p} ${x}`, NOCAT);   // nie pytać drugi raz w trakcie
   api("ref_names", { refs: want }).then(m => { let any = false; for (const [k, v] of Object.entries(m)) { refNames.set(k, v); any = true; } if (any) again(); }).catch(() => {});
 }
-const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}"${["POTA", "WWFF", "IOTA"].includes(r.prog) ? ` data-k="${esc(r.prog + " " + String(r.ref).toUpperCase())}"` : ""} title="${esc([refName(r), r.warn ? r.warn : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : r.why].filter(Boolean).join(" · "))}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
+const tag = r => `<span class="tag t-${!r.ok ? "BAD" : MAIN.includes(r.prog) ? r.prog : "SIG"}${r.warn ? " warn" : ""}"${CAT_PROGS.includes(r.prog) ? ` data-k="${esc(r.prog + " " + String(r.ref).toUpperCase())}"` : ""} title="${esc([refName(r), r.warn ? r.warn : r.ok ? (MAIN.includes(r.prog) ? r.prog + "_REF" : "SIG=" + r.prog + " · SIG_INFO") : r.why].filter(Boolean).join(" · "))}"><i>${esc(r.ok || r.prog !== "?" ? r.prog : "?")}</i>${esc(r.ref)}</span>`;
 function refsOf(q) {  // referencje zapisane w łączności -> lista {prog, ref}
   const out = [];
   for (const p of MAIN) for (const r of String(q[p.toLowerCase()] || "").split(/[\s,]+/).filter(Boolean)) out.push({ prog: p, ref: r.toUpperCase(), ok: true });
@@ -3726,7 +3728,7 @@ function refCatalogsMsg() {
   if (!APP) return t("settings.refcat.mock");
   if (!refCatalogs) return "…";
   const part = p => { const c = refCatalogs[p]; return c && c.n ? t("settings.refcat.one", { p, n: c.n, date: c.date }) : t("settings.refcat.none", { p }); };
-  return [t("settings.refcat.head"), ["PGA", "POTA", "WWFF", "IOTA"].map(part).join(" · "), refCatMsg].filter(Boolean).join(" ");
+  return [t("settings.refcat.head"), ["PGA", ...CAT_PROGS].map(part).join(" · "), refCatMsg].filter(Boolean).join(" ");
 }
 function aboutHtml() {
   const head = `<div style="margin-top:10px"><b>${esc(t("settings.about.head"))}</b></div>`;

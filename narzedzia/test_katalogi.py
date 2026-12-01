@@ -27,8 +27,13 @@ def wwff(n):
 
 def iota(n):
     return json.dumps([{"refno": f"EU-{i:03d}" if i < 1000 else f"AS-{i - 999:03d}", "name": "Balearic Islands" if i == 4 else f"Grupa {i}", "dxcc_num": "21"} for i in range(n)])
-FULL = {"/pga": pga(2100), "/pota": pota(51000), "/wwff": wwff(51000), "/iota": iota(1100)}
-SHORT = {"/pga": pga(300), "/pota": pota(10), "/wwff": "reference,status", "/iota": "[{\"refno\": \"EU-004\""}
+def llota(n):
+    return json.dumps([{"reference_code": f"LLPL-{i:04d}", "name": "Zalew Zemborzycki" if i == 137 else f"Jezioro {i}", "region": "Lubelskie", "country_name": "Poland"} for i in range(n)])
+def sota(n):
+    rows = "".join(f'SP/BZ-{i:03d},Poland,Beskidy,"Szczyt {i}",{1000 + i % 700},0,01/01/2010,{"31/12/2019" if i == 99 else "31/12/2099"}\n' for i in range(n))
+    return "SOTA Summits List (Date=01/12/2026)\nSummitCode,AssociationName,RegionName,SummitName,AltM,AltFt,ValidFrom,ValidTo\n" + rows.replace('"Szczyt 1"', '"Diablak (Babia Góra)"')
+FULL = {"/pga": pga(2100), "/pota": pota(51000), "/wwff": wwff(51000), "/iota": iota(1100), "/llota": llota(5100), "/sota": sota(100500)}
+SHORT = {"/pga": pga(300), "/pota": pota(10), "/wwff": "reference,status", "/iota": "[{\"refno\": \"EU-004\"", "/llota": llota(10), "/sota": sota(5)}
 mode = {"v": FULL}
 
 class H(BaseHTTPRequestHandler):
@@ -43,17 +48,19 @@ srv = HTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 d = tempfile.mkdtemp(prefix="test-katalogi.")
-env = dict(os.environ, LOGGER_KATALOG_IOTA=base + "/iota", LOGGER_KATALOG_PGA=base + "/pga", LOGGER_KATALOG_POTA=base + "/pota", LOGGER_KATALOG_WWFF=base + "/wwff", LOGGER_KNOB="off")
+env = dict(os.environ, LOGGER_KATALOG_LLOTA=base + "/llota", LOGGER_KATALOG_SOTA=base + "/sota", LOGGER_KATALOG_IOTA=base + "/iota", LOGGER_KATALOG_PGA=base + "/pga", LOGGER_KATALOG_POTA=base + "/pota", LOGGER_KATALOG_WWFF=base + "/wwff", LOGGER_KNOB="off")
 
 def run():
     r = subprocess.run([LOGGER, "--db", os.path.join(d, "log.sqlite"), "--katalogi", "--force", "--names",
-                        "PGA:UL02,POTA:PL-0371,WWFF:SPFF-0001,WWFF:XXFF-0001,IOTA:EU-004"], capture_output=True, text=True, env=env, timeout=120)
+                        "PGA:UL02,POTA:PL-0371,WWFF:SPFF-0001,WWFF:XXFF-0001,IOTA:EU-004,LLOTA:LLPL-0137,SOTA:SP/BZ-001,SOTA:SP/BZ-099"], capture_output=True, text=True, env=env, timeout=120)
     out = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
     return {o["prog"]: o for o in out if "prog" in o}, next((o["info"] for o in out if "info" in o), {}), next((o["names"] for o in out if "names" in o), {})
 
 print("pełne katalogi:")
 res, info, names = run()
-ok(res["PGA"]["n"] == 2100 and res["POTA"]["n"] == 51000 and res["WWFF"]["n"] == 51000 and res["IOTA"]["n"] == 1100 and names.get("IOTA EU-004", [None])[0] == "Balearic Islands", f"pobrane: {[(p, r['n']) for p, r in res.items()]}")
+ok(res["PGA"]["n"] == 2100 and res["POTA"]["n"] == 51000 and res["WWFF"]["n"] == 51000 and res["IOTA"]["n"] == 1100 and names.get("IOTA EU-004", [None])[0] == "Balearic Islands"
+   and res["LLOTA"]["n"] == 5100 and names.get("LLOTA LLPL-0137", [None])[0] == "Zalew Zemborzycki" and res["SOTA"]["n"] == 100500
+   and names.get("SOTA SP/BZ-001", [None])[0] == "Diablak (Babia Góra)" and names.get("SOTA SP/BZ-099", [None, None])[1] == 0, f"pobrane: {[(p, r['n']) for p, r in res.items()]}")
 ok(names.get("PGA UL02", [None])[0] == "Szadek" and names.get("POTA PL-0371", [None])[0] == "Kazimierski Landscape Park"
    and names.get("WWFF SPFF-0001", [None, None])[1] == 0 and names.get("WWFF XXFF-0001", "x") is None, f"nazwy: {names}")
 ok(names.get("WWFF SPFF-0001", [""])[0] == "Obszar 1, Polska", "przecinek w cudzysłowie CSV — cała nazwa")

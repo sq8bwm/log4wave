@@ -4,6 +4,8 @@
 //!   POTA  https://pota.app/all_parks_ext.csv          (CSV, ~10,6 MB: reference, name, active, …, locationDesc, …)
 //!   WWFF  https://wwff.co/wwff-data/wwff_directory.csv (CSV, ~24,7 MB, codziennie: reference, status, name, program, …)
 //!   IOTA  https://www.iota-world.org/…/download-file.html?path=groups.json (JSON, ~0,3 MB, 1178 grup)
+//!   LLOTA https://llota.app/api/public/references (JSON, ~6,7 MB, 9461 jezior)
+//!   SOTA  https://storage.sota.org.uk/summitslist.csv (CSV, ~25 MB, 182 282 szczyty; wycofane — ValidTo w przeszłości)
 //! Raz na REFRESH_DAYS w tle (jak cty.csv), do katalogu danych w zwięzłej postaci `katalog-<prog>.json`
 //! {"date", "source", "n", "g": {"REF": ["nazwa", aktywna 1/0, "dodatek"]}}. Nowy katalog zastępuje poprzedni tylko
 //! kompletny (MIN pozycji) — strona PGA bez szyfrowania, pobranie może się urwać. Bez pobranego: PGA i programy POTA
@@ -23,12 +25,15 @@ pub struct Kat {
     parse: fn(&str) -> BTreeMap<String, (String, bool, String)>,
 }
 
-pub const KATALOGI: [Kat; 4] = [
+pub const KATALOGI: [Kat; 6] = [
     Kat { prog: "PGA", url: "http://www.spga.pl/lista_pga2.php", min: 2000, parse: parse_pga },
     Kat { prog: "POTA", url: "https://pota.app/all_parks_ext.csv", min: 50_000, parse: parse_pota },
     Kat { prog: "WWFF", url: "https://wwff.co/wwff-data/wwff_directory.csv", min: 50_000, parse: parse_wwff },
     // IOTA (1.12, Marek: „IOTA nie mamy, pewnie też gdzieś jest baza”): grupy z iota-world.org, JSON ~0,3 MB, 1178 grup
     Kat { prog: "IOTA", url: "https://www.iota-world.org/islands-on-the-air/downloads/download-file.html?path=groups.json", min: 1000, parse: parse_iota },
+    // LLOTA i SOTA (1.12, Marek: „LLOTA też … czy wszystkich mamy bazy?”)
+    Kat { prog: "LLOTA", url: "https://llota.app/api/public/references", min: 5000, parse: parse_llota },
+    Kat { prog: "SOTA", url: "https://storage.sota.org.uk/summitslist.csv", min: 100_000, parse: parse_sota },
 ];
 
 /// CSV (RFC 4180): pola w cudzysłowach z przecinkami, podwojony cudzysłów, nowe wiersze w cudzysłowach.
@@ -100,6 +105,37 @@ pub fn parse_iota(text: &str) -> BTreeMap<String, (String, bool, String)> {
         .filter_map(|g| {
             let r = g["refno"].as_str()?.trim().to_uppercase();
             Some((r, (g["name"].as_str().unwrap_or("").trim().trim_end_matches('-').trim().to_string(), true, String::new())))
+        })
+        .collect()
+}
+
+/// llota.app /api/public/references: [{reference_code, name, region, country_name, …}] (~6,7 MB, 9461 jezior); wszystkie aktywne.
+pub fn parse_llota(text: &str) -> BTreeMap<String, (String, bool, String)> {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|g| {
+            let r = g["reference_code"].as_str()?.trim().to_uppercase();
+            let reg = [g["region"].as_str().unwrap_or("").trim(), g["country_name"].as_str().unwrap_or("").trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+            Some((r, (g["name"].as_str().unwrap_or("").trim().to_string(), true, reg)))
+        })
+        .collect()
+}
+
+/// storage.sota.org.uk summitslist.csv: pierwszy wiersz to tytuł („SOTA Summits List (Date=…)”), potem nagłówek; szczyt
+/// wycofany — ValidTo (dd/mm/rrrr) w przeszłości. Dodatek: region i wysokość.
+pub fn parse_sota(text: &str) -> BTreeMap<String, (String, bool, String)> {
+    let body = if text.starts_with("SOTA Summits List") { text.split_once('\n').map(|x| x.1).unwrap_or("") } else { text };
+    let today = crate::db::now_iso().get(..10).unwrap_or("").replace('-', "");
+    by_header(body, &["SummitCode", "SummitName", "RegionName", "AltM", "ValidTo"])
+        .into_iter()
+        .filter(|r| !r[0].trim().is_empty())
+        .map(|r| {
+            let to = r[4].trim().split('/').rev().collect::<Vec<_>>().concat();   // dd/mm/rrrr → rrrrmmdd
+            let alt = if r[3].trim().is_empty() { String::new() } else { format!(", {} m", r[3].trim()) };
+            (r[0].trim().to_uppercase(), (r[1].trim().to_string(), to.is_empty() || to >= today, format!("{}{alt}", r[2].trim())))
         })
         .collect()
 }
@@ -252,6 +288,11 @@ mod tests {
         let i = parse_iota(r#"[{"refno":"EU-004","name":"Balearic Islands","dxcc_num":"21"},{"refno":"NA-018","name":"Greenland -main island-"}]"#);
         assert_eq!(i["EU-004"].0, "Balearic Islands");
         assert_eq!(i["NA-018"].0, "Greenland -main island", "końcowy „-” (zamiast nawiasu w źródle) obcięty");
+        let l = parse_llota(r#"[{"reference_code":"LLPL-0137","name":"Zalew Zemborzycki","region":"Lubelskie","country_name":"Poland"}]"#);
+        assert_eq!(l["LLPL-0137"], ("Zalew Zemborzycki".into(), true, "Lubelskie, Poland".into()));
+        let s = parse_sota("SOTA Summits List (Date=01/12/2026)\nSummitCode,AssociationName,RegionName,SummitName,AltM,AltFt,ValidFrom,ValidTo\nSP/BZ-001,Poland,Beskid Zywiecki,\"Diablak (Babia Góra)\",1725,5659,01/01/2010,31/12/2099\nSP/BZ-099,Poland,Beskid,Stary,500,1640,01/01/2010,31/12/2019\n");
+        assert_eq!(s["SP/BZ-001"], ("Diablak (Babia Góra)".into(), true, "Beskid Zywiecki, 1725 m".into()));
+        assert!(!s["SP/BZ-099"].1, "wycofany (ValidTo w przeszłości)");
     }
 
     #[test]
