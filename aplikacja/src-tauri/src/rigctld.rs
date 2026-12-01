@@ -235,7 +235,7 @@ fn parse_model_line(l: &str) -> Option<serde_json::Value> {
 }
 
 /// Porty szeregowe: [{port, name}] — Windows: COMn z nazwą urządzenia (przy Yaesu „Enhanced COM Port” / „Standard COM Port”
-/// — CAT na Enhanced); Linux: /dev/serial/by-id (nazwa urządzenia w ścieżce) i /dev/ttyUSB*, /dev/ttyACM*.
+/// — CAT na Enhanced); Linux: /dev/serial/by-id (nazwa urządzenia w ścieżce) i /dev/ttyUSB*, /dev/ttyACM*; macOS: /dev/cu.*.
 pub fn ports() -> Vec<serde_json::Value> {
     let mut out = Vec::new();
     #[cfg(windows)]
@@ -277,7 +277,8 @@ pub fn ports() -> Vec<serde_json::Value> {
             let mut v: Vec<String> = rd
                 .flatten()
                 .map(|e| e.file_name().to_string_lossy().to_string())
-                .filter(|n| n.starts_with("ttyUSB") || n.starts_with("ttyACM"))
+                // Linux: ttyUSB / ttyACM; macOS: cu.* (bez Bluetooth i wbudowanych)
+                .filter(|n| n.starts_with("ttyUSB") || n.starts_with("ttyACM") || (n.starts_with("cu.") && !n.contains("Bluetooth") && !n.contains("debug-console")))
                 .collect();
             v.sort();
             for n in v {

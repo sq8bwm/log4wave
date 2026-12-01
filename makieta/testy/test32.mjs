@@ -126,6 +126,7 @@ function fakeBackend(lang) {
       { id: 1, name: "SN0LPU — Puławy (klub)", callsign: "SN0LPU", grid: "KO01XJ", active: true, selected: false, default: false, location: null }],
     set_account_stations: a => { F.accounts.find(x => x.id === a.id).stations = a.stations ? JSON.stringify(a.stations) : null; return null; },
   };
+  F.handlers = handlers;   // podmiana polecenia w jednym sprawdzeniu (np. brak rigctld)
   F.emitEv = (name, p) => (F.listeners[name] || []).forEach(cb => cb({ payload: p }));
   F.emitCat = p => (F.listeners.cat || []).forEach(cb => cb({ payload: p }));
   window.__TAURI__ = {
@@ -591,6 +592,13 @@ console.log("CAT (rigctld):");
   await p.select("#catsrc", "usb"); await sleep(300);
   const u0 = await p.evaluate(() => ({ net: $("catnet").hidden, usb: $("catusb").hidden, models: $("catmodels").options.length, ports: $("catports").options.length, note: $("catportsnote").textContent }));
   ok(u0.net && !u0.usb && u0.models === 4 && u0.ports === 2 && /COM5 — Silicon Labs .*Enhanced COM Port/.test(u0.note), `źródło USB: pola modelu i portu, listy z części systemowej (${JSON.stringify(u0)})`);
+  // teksty według systemu (1.12, Marek: zrzut z Linuksa z „COM5”) — Chrome w teście to Linux
+  const os1 = await p.evaluate(() => ({ os: OS, ph: $("catserial").placeholder, note: $("catusbnote").textContent }));
+  ok(os1.os === "linux" && os1.ph === "/dev/ttyUSB0" && /libhamlib-utils/.test(os1.note) && /-if00-port0/.test(os1.note) && !/sterownik/.test(os1.note),
+     `Linux: podpowiedź portu /dev/ttyUSB0, Hamlib z systemu, Yaesu „-if00-port0” (${os1.ph})`);
+  const noh = await p.evaluate(async () => { const keep = window.FAKE.handlers.cat_models; window.FAKE.handlers.cat_models = () => { throw "rigctld: No such file or directory (os error 2)"; };
+    catModels.asked = false; await catLists(true); const n = $("catusbnote").textContent; window.FAKE.handlers.cat_models = keep; await catLists(true); return n; });
+  ok(/zainstaluj Hamlib \(Ubuntu \/ Debian: sudo apt install libhamlib-utils\)/.test(noh), `brak rigctld w systemie — co zainstalować (${noh.slice(-90)})`);
   await p.$eval("#catmodel", e => { e.value = "FTDX"; }); await p.click("#catapply"); await sleep(100);
   ok(/Wybierz radio z listy/.test(await p.$eval("#catstatus", e => e.textContent)) && (await calls(p, "cat_config")).at(-1).cfg.enabled === false, "model spoza listy — komunikat, nic nie zapisane");
   await p.$eval("#catmodel", e => { e.value = "Yaesu FTDX-10 (1042)"; }); await p.$eval("#catserial", e => { e.value = "COM5"; }); await p.select("#catbaud", "38400");

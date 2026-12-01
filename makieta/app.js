@@ -332,7 +332,8 @@ async function catLists(force = false) {
   if (!APP) return;
   if (force || !catModels.asked) {
     catModels.asked = true;
-    try { catModels.list = await api("cat_models"); catModels.error = ""; } catch (e) { catModels.list = []; catModels.error = String(e); }
+    try { catModels.list = await api("cat_models"); catModels.error = ""; }
+    catch (e) { catModels.list = []; catModels.error = OS !== "win" && /No such file|not found|os error 2/i.test(String(e)) ? t(CAT_OS_KEYS[OS].nohamlib) : String(e); }
   }
   try { catPorts = await api("cat_ports"); } catch (e) { catPorts = []; }
   // w miejscu, bez przebudowy działu — niezapisane zmiany w polach (np. źródło przełączone na USB) zostają
@@ -342,8 +343,16 @@ async function catLists(force = false) {
   $("catports").innerHTML = catPorts.map(p => `<option value="${esc(p.port)}" label="${esc(p.name || p.port)}">`).join("");
   $("catportsnote").textContent = catPortsNote(); $("catusbnote").textContent = catUsbNote();
 }
-const catPortsNote = () => catPorts.length ? t("settings.cat.serial.list", { list: catPorts.map(p => p.name ? `${p.port} — ${p.name}` : p.port).join("; ") }) : t("settings.cat.serial.none");
-const catUsbNote = () => t("settings.cat.usb.note", { port: catRigPort || 4532 }) + (catModels.error ? " · " + catModels.error : "");
+// teksty radia przez USB zależne od systemu (1.12, Marek: zrzut z Linuksa — „COM5”, „sterownik Windows”): porty, uprawnienia,
+// skąd rigctld (Windows — w instalatorze; Linux / macOS — Hamlib z systemu)
+const OS = /Windows/i.test(navigator.userAgent) ? "win" : /Mac OS X|Macintosh/i.test(navigator.userAgent) ? "mac" : "linux";
+const CAT_OS_KEYS = {
+  win: { none: "settings.cat.serial.none", note: "settings.cat.usb.note", ph: "COM5" },
+  linux: { none: "settings.cat.serial.none.linux", note: "settings.cat.usb.note.linux", nohamlib: "settings.cat.nohamlib.linux", ph: "/dev/ttyUSB0" },
+  mac: { none: "settings.cat.serial.none.mac", note: "settings.cat.usb.note.mac", nohamlib: "settings.cat.nohamlib.mac", ph: "/dev/cu.SLAB_USBtoUART" },
+};
+const catPortsNote = () => catPorts.length ? t("settings.cat.serial.list", { list: catPorts.map(p => p.name ? `${p.port} — ${p.name}` : p.port).join("; ") }) : t(CAT_OS_KEYS[OS].none);
+const catUsbNote = () => t(CAT_OS_KEYS[OS].note, { port: catRigPort || 4532 }) + (catModels.error ? " · " + catModels.error : "");
 let catRigPort = 0;   // port własnego rigctld (zdarzenie „state” → rig_port), do podpowiedzi dla WSJT-X
 function applyCat() {
   localStorage.setItem("makieta-cat", JSON.stringify(catCfg));
@@ -2293,7 +2302,7 @@ function showSettings() {
       <div class="row2" id="catnet"${catSrc() === "usb" ? " hidden" : ""}>${fld("settings.cat.host", `<input id="cathost" value="${esc(catCfg.host)}" spellcheck="false">`)}${fld("settings.cat.port", `<input id="catport" value="${esc(catCfg.port)}">`)}</div>
       <div id="catusb"${catSrc() === "usb" ? "" : " hidden"}>
         ${fld("settings.cat.model", `<input id="catmodel" list="catmodels" value="${esc(catModelLabel(catCfg.model))}" placeholder="${esc(t("settings.cat.model.ph"))}" spellcheck="false"><datalist id="catmodels">${catModels.list.map(m => `<option value="${esc(catModelLabel(m.id))}">`).join("")}</datalist>`)}
-        <div class="row2">${fld("settings.cat.serial", `<span style="display:flex;gap:4px"><input id="catserial" list="catports" value="${esc(catCfg.serial)}" placeholder="COM5" spellcheck="false" style="font-family:var(--font-mono)"><button id="catportsref" title="${esc(t("settings.cat.serial.refresh"))}">↻</button></span><datalist id="catports">${catPorts.map(p => `<option value="${esc(p.port)}" label="${esc(p.name || p.port)}">`).join("")}</datalist>`)}
+        <div class="row2">${fld("settings.cat.serial", `<span style="display:flex;gap:4px"><input id="catserial" list="catports" value="${esc(catCfg.serial)}" placeholder="${esc(CAT_OS_KEYS[OS].ph)}" spellcheck="false" style="font-family:var(--font-mono)"><button id="catportsref" title="${esc(t("settings.cat.serial.refresh"))}">↻</button></span><datalist id="catports">${catPorts.map(p => `<option value="${esc(p.port)}" label="${esc(p.name || p.port)}">`).join("")}</datalist>`)}
         ${fld("settings.cat.baud", `<select id="catbaud">${[0, 4800, 9600, 19200, 38400, 57600, 115200].map(b => `<option value="${b}"${(catCfg.baud || 0) === b ? " selected" : ""}>${b ? b : esc(t("settings.cat.baud.default"))}</option>`).join("")}</select>`)}</div>
         <div class="note" id="catportsnote">${esc(catPortsNote())}</div>
         <div class="note" id="catusbnote">${esc(catUsbNote())}</div></div>
