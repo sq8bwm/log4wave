@@ -15,7 +15,8 @@ Polski i angielski interfejs.
 - **Wavelog (API v2)**: dwustronna synchronizacja z rozwiązywaniem konfliktów, wysyłka zaraz po zapisie (bez sieci —
   później), konta osobiste i klubowe, lokalizacje (stacje) zakładane i zmieniane z loggera, przenoszenie łączności
   między lokalizacjami.
-- **Radio (CAT)** przez rigctld (Hamlib NET; także wfweb / wfview): częstotliwość, emisja, moc, strojenie kółkiem
+- **Radio (CAT)** przez rigctld (Hamlib NET; także wfweb / wfview) albo radio przez USB / port COM — Log4Wave sam uruchamia
+  rigctld z Hamliba (Windows: w instalatorze): częstotliwość, emisja, moc, strojenie kółkiem
   i pokrętłem, nadawanie (PTT), zegar radia, zasilanie.
 - **WSJT-X** (UDP): łączności z WSJT-X / JTDX / MSHV do logu; wysyłka łączności przez UDP (ADIF i „Logged ADIF”).
 - **DX Cluster**: lista spotów z kolorami (nowy kraj / nowe pasmo), strojenie kliknięciem, wysyłanie spotów.
@@ -30,6 +31,11 @@ Polski i angielski interfejs.
 - Linux z WebKitGTK 4.1 (Ubuntu 22.04+, Mint 21+, Debian 12+), Windows 10/11 (WebView2) albo macOS.
 - Wavelog z API v2 (gałąź `dev`) — do synchronizacji; bez niego logger działa lokalnie.
 - Opcjonalnie: rigctld / wfweb (CAT), WSJT-X, internet (Wavelog, cluster, mapa).
+
+## Pierwsze uruchomienie na Windows
+
+Instalacja, konto Waveloga, radio przez USB (Log4Wave sam uruchamia rigctld z Hamliba — w instalatorze), WSJT-X razem
+z Log4Wave: [docs/pierwsze-uruchomienie-windows.md](docs/pierwsze-uruchomienie-windows.md).
 
 ## WSJT-X i zapora Windows
 
