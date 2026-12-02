@@ -18,7 +18,7 @@ wersji).
 
 Windows 10 albo 11, 64-bitowy (Windows 7 i 8 nie są obsługiwane).
 
-1. Pobierz i uruchom `Log4Wave_0.1.1_x64-setup.exe`.
+1. Pobierz i uruchom `Log4Wave_0.1.2_x64-setup.exe`.
 2. Windows może pokazać okno „System Windows chronił ten komputer” (program nie ma jeszcze podpisu cyfrowego):
    kliknij „Więcej informacji”, potem „Uruchom mimo to”.
 3. Instalator nie pyta o nic więcej; skrót „Log4Wave” pojawi się w menu Start i na pulpicie.
@@ -27,26 +27,26 @@ Windows 10 albo 11, 64-bitowy (Windows 7 i 8 nie są obsługiwane).
 
 Potrzebny WebKitGTK 4.1 — jest w Ubuntu 22.04 i nowszych, Mint 21+, Debianie 12+, Fedorze, Archu.
 
-- **Ubuntu, Mint, Debian:** pobierz `log4wave_0.1.1_amd64.deb` i zainstaluj (brakujące biblioteki doinstaluje apt):
+- **Ubuntu, Mint, Debian:** pobierz `log4wave_0.1.2_amd64.deb` i zainstaluj (brakujące biblioteki doinstaluje apt):
 
   ```sh
-  sudo apt install ./log4wave_0.1.1_amd64.deb
+  sudo apt install ./log4wave_0.1.2_amd64.deb
   ```
 
-- **Fedora, openSUSE:** `log4wave-0.1.1-1.x86_64.rpm`:
+- **Fedora, openSUSE:** `log4wave-0.1.2-1.x86_64.rpm`:
 
   ```sh
-  sudo dnf install ./log4wave-0.1.1-1.x86_64.rpm
+  sudo dnf install ./log4wave-0.1.2-1.x86_64.rpm
   ```
 
 - **Arch Linux:** pakiet `log4wave-bin` w AUR jest w przygotowaniu; do tego czasu AppImage.
-- **Inne dystrybucje — AppImage** (bez instalacji, biblioteki w środku): pobierz `log4wave_0.1.1_amd64.AppImage`, nadaj
+- **Inne dystrybucje — AppImage** (bez instalacji, biblioteki w środku): pobierz `log4wave_0.1.2_amd64.AppImage`, nadaj
   prawo uruchamiania i uruchom. AppImage potrzebuje FUSE 2 (Ubuntu 22.04: `sudo apt install libfuse2`, Ubuntu 24.04:
   `libfuse2t64`).
 
   ```sh
-  chmod +x log4wave_0.1.1_amd64.AppImage
-  ./log4wave_0.1.1_amd64.AppImage
+  chmod +x log4wave_0.1.2_amd64.AppImage
+  ./log4wave_0.1.2_amd64.AppImage
   ```
 
 Po instalacji z `.deb` lub `.rpm` program jest w menu (Akcesoria / Narzędzia) i w terminalu jako `log4wave`
@@ -54,8 +54,8 @@ Po instalacji z `.deb` lub `.rpm` program jest w menu (Akcesoria / Narzędzia) i
 
 ### Instalacja na macOS
 
-Są dwie wersje: `Log4Wave_0.1.1_aarch64.dmg` dla Maków z procesorem Apple (M1 i nowsze)
-i `Log4Wave_0.1.1_x64.dmg` dla Maków z procesorem Intel. **Wersja na macOS nie była jeszcze sprawdzona na prawdziwym
+Są dwie wersje: `Log4Wave_0.1.2_aarch64.dmg` dla Maków z procesorem Apple (M1 i nowsze)
+i `Log4Wave_0.1.2_x64.dmg` dla Maków z procesorem Intel. **Wersja na macOS nie była jeszcze sprawdzona na prawdziwym
 Macu** — każda uwaga się przyda.
 
 1. Otwórz plik `.dmg` i przeciągnij Log4Wave do katalogu Programy (Applications).
