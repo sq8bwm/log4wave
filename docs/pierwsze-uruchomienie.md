@@ -88,7 +88,7 @@ Kopia bazy robi się sama raz dziennie i przed każdą zmianą budowy bazy przy 
 
 ## 3. Konto Waveloga
 
-Synchronizacja wymaga Waveloga z API v2 (na razie gałąź `dev`). Bez Waveloga logger działa lokalnie.
+Synchronizacja wymaga Waveloga 3.2.5 lub nowszego (API v2). Bez Waveloga logger działa lokalnie.
 
 1. W Wavelogu: menu konta → **API** → sekcja **„API Tokens (API v2)”** → **„+ Create…”**.
 2. Zaznacz uprawnienia: `qso:read`, `qso:write`, `qso:delete`, `station:read` i `station:write`.

@@ -41,7 +41,7 @@ Polski i angielski interfejs.
 
 - Linux z WebKitGTK 4.1 (Ubuntu 22.04+, Mint 21+, Debian 12+, Arch), Windows 10/11 (WebView2) albo macOS.
   Windows 7 i 8 nie są obsługiwane.
-- Wavelog z API v2 (na razie gałąź `dev`) — do synchronizacji; bez niego logger działa lokalnie.
+- Wavelog 3.2.5 lub nowszy (API v2) — do synchronizacji; bez niego logger działa lokalnie.
 - Opcjonalnie: rigctld / wfweb (CAT), WSJT-X, internet (Wavelog, cluster, mapa, katalogi).
 
 ## Instalacja

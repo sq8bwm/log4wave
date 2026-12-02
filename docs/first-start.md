@@ -87,7 +87,7 @@ The database is backed up automatically once a day and before every database str
 
 ## 3. Wavelog account
 
-Sync needs Wavelog with API v2 (currently the `dev` branch). Without Wavelog the logger works locally.
+Sync needs Wavelog 3.2.5 or later (API v2). Without Wavelog the logger works locally.
 
 1. In Wavelog: account menu → **API** → section **„API Tokens (API v2)”** → **„+ Create…”**.
 2. Tick the permissions `qso:read`, `qso:write`, `qso:delete`, `station:read` and `station:write`.
