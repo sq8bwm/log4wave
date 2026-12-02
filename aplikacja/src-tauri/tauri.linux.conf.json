@@ -1,0 +1,9 @@
+{
+  "productName": "log4wave",
+  "bundle": {
+    "linux": {
+      "deb": { "desktopTemplate": "log4wave.desktop" },
+      "rpm": { "desktopTemplate": "log4wave.desktop" }
+    }
+  }
+}

@@ -8,7 +8,7 @@ ver=${1:?podaj wersję, np. 0.2.0}
 dir=$(cd "$(dirname "$0")/log4wave-bin" && pwd)
 url=https://github.com/sq8bwm/log4wave
 tmp=$(mktemp -d)
-curl -fsSL -o "$tmp/deb" "$url/releases/download/v$ver/Log4Wave_${ver}_amd64.deb"
+curl -fsSL -o "$tmp/deb" "$url/releases/download/v$ver/log4wave_${ver}_amd64.deb"
 curl -fsSL -o "$tmp/lic" "https://raw.githubusercontent.com/sq8bwm/log4wave/v$ver/LICENSE"
 deb=$(sha256sum "$tmp/deb" | cut -d' ' -f1)
 lic=$(sha256sum "$tmp/lic" | cut -d' ' -f1)

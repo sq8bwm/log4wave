@@ -15,7 +15,7 @@ optdepends=('hamlib: radio CAT over USB/serial (rigctld)'
 provides=("${_appname}")
 conflicts=("${_appname}")
 options=('!strip' '!debug')
-source_x86_64=("Log4Wave_${pkgver}_amd64.deb::${url}/releases/download/v${pkgver}/Log4Wave_${pkgver}_amd64.deb"
+source_x86_64=("log4wave_${pkgver}_amd64.deb::${url}/releases/download/v${pkgver}/log4wave_${pkgver}_amd64.deb"
                "LICENSE-${pkgver}::https://raw.githubusercontent.com/sq8bwm/log4wave/v${pkgver}/LICENSE")
 sha256sums_x86_64=('SKIP'
                    'SKIP')

@@ -27,26 +27,26 @@ Windows 10 albo 11, 64-bitowy (Windows 7 i 8 nie są obsługiwane).
 
 Potrzebny WebKitGTK 4.1 — jest w Ubuntu 22.04 i nowszych, Mint 21+, Debianie 12+, Fedorze, Archu.
 
-- **Ubuntu, Mint, Debian:** pobierz `Log4Wave_0.1.0_amd64.deb` i zainstaluj (brakujące biblioteki doinstaluje apt):
+- **Ubuntu, Mint, Debian:** pobierz `log4wave_0.1.0_amd64.deb` i zainstaluj (brakujące biblioteki doinstaluje apt):
 
   ```sh
-  sudo apt install ./Log4Wave_0.1.0_amd64.deb
+  sudo apt install ./log4wave_0.1.0_amd64.deb
   ```
 
-- **Fedora, openSUSE:** `Log4Wave-0.1.0-1.x86_64.rpm`:
+- **Fedora, openSUSE:** `log4wave-0.1.0-1.x86_64.rpm`:
 
   ```sh
-  sudo dnf install ./Log4Wave-0.1.0-1.x86_64.rpm
+  sudo dnf install ./log4wave-0.1.0-1.x86_64.rpm
   ```
 
 - **Arch Linux:** pakiet `log4wave-bin` w AUR jest w przygotowaniu; do tego czasu AppImage.
-- **Inne dystrybucje — AppImage** (bez instalacji, biblioteki w środku): pobierz `Log4Wave_0.1.0_amd64.AppImage`, nadaj
+- **Inne dystrybucje — AppImage** (bez instalacji, biblioteki w środku): pobierz `log4wave_0.1.0_amd64.AppImage`, nadaj
   prawo uruchamiania i uruchom. AppImage potrzebuje FUSE 2 (Ubuntu 22.04: `sudo apt install libfuse2`, Ubuntu 24.04:
   `libfuse2t64`).
 
   ```sh
-  chmod +x Log4Wave_0.1.0_amd64.AppImage
-  ./Log4Wave_0.1.0_amd64.AppImage
+  chmod +x log4wave_0.1.0_amd64.AppImage
+  ./log4wave_0.1.0_amd64.AppImage
   ```
 
 Po instalacji z `.deb` lub `.rpm` program jest w menu (Akcesoria / Narzędzia) i w terminalu jako `log4wave`
