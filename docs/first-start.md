@@ -170,6 +170,10 @@ the programs' websites** (pota.app, wwff.co, llota.app; read every minute). Quic
 „Spots from POTA / WWFF / LLOTA”. Such a spot has a source letter next to the callsign (P, W, L); clicking it puts the
 reference into the form.
 
+The same menu turns off just the DX Cluster connection (spots from the websites stay) or the whole spots window; the
+same switches are in **⚙ → DX Cluster** and both places show the same state. Hovering over a spot shows the names of
+parks, areas and summits from the catalogs when the reference is in the spot's comment.
+
 ## 7. Program references
 
 The references field in the form takes several at once, e.g. `PL-0371 SPFF-0049 LLPL-0137` — POTA, WWFF, SOTA, IOTA

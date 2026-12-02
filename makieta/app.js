@@ -1685,7 +1685,7 @@ function mapDraw(cv, me, dx) {
     }
   };
   if (mapLayers.qsos) for (const p of mapQsos()) dot(p.ll, css("--accent"), 3, p.approx, { label: p.label + (p.approx ? " " + t("map.approx") : "") });
-  if (mapLayers.spots && typeof dxcOn === "function" && dxcOn()) {
+  if (mapLayers.spots && typeof spotsOn === "function" && spotsOn()) {
     const col = { new: css("--bad"), band: css("--warn"), ok: css("--dim") };
     for (const s of visibleSpots()) {
       const pos = spotPos(s); if (!pos) continue;
@@ -1905,7 +1905,7 @@ function applyMapPanel() {
   if (!mapOn() && $("infowrap").classList.contains("tab-map")) setInfoTab("info");
 }
 function setInfoTab(tab) {
-  if (tab === "spots" && (!dxcOn() || dxcCfg.place !== "tab")) tab = "map";
+  if (tab === "spots" && (!spotsOn() || dxcCfg.place !== "tab")) tab = "map";
   if (tab === "map" && !mapOn()) tab = "info";
   $("infowrap").classList.toggle("tab-map", tab === "map");
   $("infowrap").classList.toggle("tab-spots", tab === "spots");
@@ -2263,8 +2263,10 @@ document.addEventListener("contextmenu", e => {
   if (e.target.closest("#map.osm")) { e.preventDefault(); openMapMenu(e.clientX, e.clientY); return; }
   if (e.target.closest("#spots")) {   // lista spotów: źródła (1.12, Marek: „do wyboru w menu i w menu pod prawym myszki”)
     e.preventDefault();
-    ctxMenu(e.clientX, e.clientY, [...SPOT_SOURCES.map(([k, n]) => [(dxcCfg.sources[k] ? "✓ " : "   ") + t("dxc.src.menu", { src: n }), () => setSpotSource(k, !dxcCfg.sources[k])]),
-      "-", [t("dxc.src.settings"), () => { setSec = "dxc"; openSettings(); }]]);
+    const cl = dxcCfg.host ? [(dxcCfg.enabled ? "✓ " : "   ") + t("dxc.menu.cluster", { server: `${dxcCfg.host}:${dxcCfg.port}` }), () => setCluster(!dxcCfg.enabled)]
+      : ["   " + t("dxc.menu.cluster.setup"), () => { setSec = "dxc"; openSettings(); }];   // bez serwera — przełącznik nic by nie zrobił
+    ctxMenu(e.clientX, e.clientY, [cl, ...SPOT_SOURCES.map(([k, n]) => [(dxcCfg.sources[k] ? "✓ " : "   ") + t("dxc.src.menu", { src: n }), () => setSpotSource(k, !dxcCfg.sources[k])]),
+      "-", [t("dxc.menu.hide"), () => setSpotsWindow(false)], [t("dxc.src.settings"), () => { setSec = "dxc"; openSettings(); }]]);
     return;
   }
   const tr = e.target.closest("#rows tr");
@@ -2586,7 +2588,11 @@ $("setmenu").addEventListener("change", e => {
   if (e.target.id === "lkskiplog") saveLookupCfg({ ...lookupCfg(), skipLog: e.target.checked });
   if (e.target.id === "lklogstops") { saveLookupCfg({ ...lookupCfg(), logStops: e.target.checked }); showSettings(); }
   // filtr spotów (tylko widok — bez „Zastosuj”, jak reszta ustawień, które nie łączą się z niczym)
-  if (e.target.dataset.dxsrc) { setSpotSource(e.target.dataset.dxsrc, e.target.checked); return; }
+  if (e.target.dataset.dxsrc) { setSpotSource(e.target.dataset.dxsrc, e.target.checked); dxcSettingsMsg(); return; }
+  // okno spotów i połączenie z clusterem — od razu, jak źródła (te same przełączniki są w menu listy); serwer, znak i polecenia
+  // nadal przez „Zastosuj”
+  if (e.target.id === "spotson") { setSpotsWindow(e.target.checked); return; }
+  if (e.target.id === "dxcon") { setCluster(e.target.checked); return; }
   if (e.target.dataset.dxband || e.target.dataset.dxcat) {
     const k = e.target.dataset.dxband ? "bands" : "cats", v = e.target.dataset.dxband || e.target.dataset.dxcat;
     const set = new Set(dxcCfg[k]); if (e.target.checked) set.add(v); else set.delete(v);
@@ -3289,16 +3295,32 @@ const SPOT_SOURCES = [["pota", "POTA"], ["wwff", "WWFF"], ["llota", "LLOTA"]];
 let dxcCfg = Object.assign({}, DXC_DEFAULT, JSON.parse(localStorage.getItem("makieta-dxc") || "{}"));
 var dxc = { spots: [], connected: false, server: "", error: "", lines: [], mine: null, timer: null, suggest: "", src: {} };
 dxcCfg.sources = { ...DXC_DEFAULT.sources, ...(dxcCfg.sources || {}) };
+// włącznik całego okna spotów (2.12, Marek: „włącznik na całe okno oraz włączanie źródeł w ustawieniach oraz w menu — niech
+// się te ustawienia synchronizują”): `on` — okno i wszystkie źródła, `enabled` — samo połączenie z DX Clusterem (jedno ze
+// źródeł, obok POTA / WWFF / LLOTA). Dawniej `enabled: false` wyłączało wszystko — to teraz wyłączone okno.
+function dxcMigrate(c) { if (c.on === undefined) { c.on = c.enabled !== false; if (!c.on) c.enabled = true; } return c; }
+dxcMigrate(dxcCfg);
+// jedno miejsce zmiany dla ustawień i menu pod prawym przyciskiem — obie strony czytają dxcCfg, więc są zgodne
+function setSpotsWindow(on) {
+  dxcCfg = { ...dxcCfg, on }; if (!on) { dxc.spots = []; dxc.src = {}; }
+  applyDxc(); dxcSettingsMsg();
+}
+function setCluster(on) {
+  dxcCfg = { ...dxcCfg, enabled: on }; if (!on) dxc.spots = dxc.spots.filter(s => s.source);   // spoty z clustera — bez źródła
+  applyDxc(); dxcSettingsMsg();
+}
 // włączanie / wyłączanie źródła (ustawienia, menu pod prawym przyciskiem na liście spotów)
 function setSpotSource(k, on) {
   dxcCfg = { ...dxcCfg, sources: { ...dxcCfg.sources, [k]: on } }; localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg));
   if (!on) { const name = SPOT_SOURCES.find(x => x[0] === k)[1]; dxc.spots = dxc.spots.filter(s => s.source !== name); delete dxc.src[name]; }
-  sendSpotSources(); renderSpots();
+  sendSpotSources(); renderSpots(); dxcSuggest();
 }
 function sendSpotSources() {
-  if (APP) api("spot_sources", { cfg: dxcOn() ? dxcCfg.sources : { pota: false, wwff: false, llota: false } }).catch(() => {});
+  if (APP) api("spot_sources", { cfg: spotsOn() ? dxcCfg.sources : { pota: false, wwff: false, llota: false } }).catch(() => {});
 }
-const dxcOn = () => APP && dxcCfg.enabled && !!dxcCfg.host;
+const spotsOn = () => APP && dxcCfg.on !== false;   // okno spotów (lista, podpowiedź znaku, spoty na mapie)
+const dxcOn = () => spotsOn() && dxcCfg.enabled && !!dxcCfg.host;   // połączenie z DX Clusterem
+const spotSrcOn = () => SPOT_SOURCES.filter(([k]) => dxcCfg.sources[k]).map(([, n]) => n);
 // znak do logowania: domyślnie pierwszy profil z „-2” — węzeł wyrzuca wcześniejsze połączenie tym samym znakiem, więc logger
 // i QLog (oba SQ8BWM) rozłączały się nawzajem co kilkanaście sekund (23.11); znak z „-N” to osobne połączenie
 const dxcLogin = () => (dxcCfg.call || (PROFILES[0] ? PROFILES[0] + "-2" : "")).toUpperCase();
@@ -3493,21 +3515,30 @@ function visibleSpots() {
 }
 // lista w pasie po prawej albo w zakładce — ten sam element przenoszony między miejscami
 function placeSpots() {
-  const side = dxcOn() && dxcCfg.place === "side", el = $("spots");
+  const side = spotsOn() && dxcCfg.place === "side", el = $("spots");
   if (side && el.parentElement.id !== "spotside") $("spotside").appendChild(el);
   if (!side && el.parentElement.id !== "infowrap") $("infowrap").appendChild(el);
   $("spotside").hidden = !side;
-  const tab = dxcOn() && dxcCfg.place === "tab";
+  const tab = spotsOn() && dxcCfg.place === "tab";
   $("spotstab").hidden = !tab; $("infotabs").classList.toggle("has-spots", tab); $("infowrap").classList.toggle("spots-tab", tab);
   if (!tab && $("infowrap").classList.contains("tab-spots")) setInfoTab("map");
   return side || tab;
+}
+// nagłówek listy: stan clustera, a bez clustera — źródła z serwisów (kolor kropki: działa / błąd / czeka)
+function spotsHead() {
+  if (dxcOn()) return [dxc.connected ? "ok" : dxc.error || dxcNoCall() ? "bad" : "", dxcStateText()];
+  const on = spotSrcOn();
+  if (!on.length) return ["", t("dxc.nosrc")];
+  const st = on.map(n => dxc.src[n]);
+  return [st.some(x => x && x.ok) ? "ok" : st.some(x => x && !x.ok) ? "bad" : "", t("dxc.nocluster", { src: on.join(" · ") })];
 }
 function renderSpots() {
   if (mapLayers.spots && $("map").classList.contains("osm")) { setTimeout(osmMap, 0); clearTimeout(renderSpots.ask); renderSpots.ask = setTimeout(askSpotGrids, 500); }
   const el = $("spots"); if (!el) return;
   if (!placeSpots()) return;   // lista niepokazywana (wyłączony cluster albo „nie pokazuj”) — nic do rysowania
   const all = visibleSpots(), fk = freq * 1000, sq = spotQuery(), vis = sq.pos.length || sq.neg.length ? all.filter(s => spotMatch(s, sq)) : all;
-  const head = `<div class="head"><span class="${dxc.connected ? "ok" : dxc.error || dxcNoCall() ? "bad" : ""}">●</span><span class="srv" title="${esc(dxcStateText())}">${esc(dxcStateText())}</span>
+  const [hc, ht] = spotsHead();
+  const head = `<div class="head"><span class="${hc}">●</span><span class="srv" title="${esc(ht)}">${esc(ht)}</span>
     <span style="margin-left:auto">${esc(t("dxc.count", { n: vis.length }))}${vis.length !== all.length ? esc(" / " + all.length) : ""}</span>
     <button id="spotfind" class="${spotFindOpen ? "on" : ""}" title="${esc(t("dxc.search.btn"))}">🔍</button>${dxc.connected && log.length ? `<button id="spotlast" title="${esc(t("dxc.spot.last.title", { call: log[0].callsign }))}">${esc(t("dxc.spot.last"))}</button>` : ""}</div>`;
   const need = [];   // referencje z komentarzy bez nazwy jeszcze — jedno zapytanie po narysowaniu
@@ -3539,7 +3570,7 @@ function renderSpots() {
     if (tr) anchor = { key: tr.dataset.spot, off: tr.getBoundingClientRect().top - top };
   }
   el.innerHTML = head + `<div class="sq"${spotFindOpen ? "" : " hidden"}></div><div class="list">${rows ? `<table>${rows}</table>`
-    : dxcNoCall() ? "" : `<div class="note">${esc(t(sq.pos.length || sq.neg.length ? "dxc.search.none" : dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;   // bez znaku — co zrobić, mówi nagłówek
+    : dxcNoCall() ? "" : `<div class="note">${esc(t(!dxcOn() && !spotSrcOn().length ? "dxc.nosrc.note" : sq.pos.length || sq.neg.length ? "dxc.search.none" : !dxcOn() || dxc.connected ? "dxc.none" : "dxc.wait"))}</div>`}</div>`;   // bez znaku — co zrobić, mówi nagłówek
   el.querySelector(".sq").appendChild(inp);
   if (had) { inp.focus(); try { inp.setSelectionRange(a, b); } catch (e) { /* bez zaznaczenia */ } }
   const list = el.querySelector(".list");
@@ -3639,7 +3670,7 @@ function spotRefs(comment) {
 function dxcSuggest() {
   const inp = $("call");
   let best = null;   // najbliższa stacja — znacznik na liście zawsze, podpowiedź w polu tylko przy pustym
-  if (dxcOn()) {
+  if (spotsOn()) {
     const fk = freq * 1000, now = Date.now();
     for (const s of dxc.spots) {
       if (now - s.at > 15 * 60000 || s.cat === "DIGI") continue;
@@ -3661,7 +3692,8 @@ $("call").addEventListener("keydown", e => {
 $("call").addEventListener("input", () => dxcSuggest());
 function applyDxc() {
   localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg));
-  if (!dxcOn()) { dxc.connected = false; if ($("infowrap").classList.contains("tab-spots")) setInfoTab("map"); }
+  if (!dxcOn()) dxc.connected = false;
+  if (!spotsOn() && $("infowrap").classList.contains("tab-spots")) setInfoTab("map");
   applyDxc.login = dxcLogin();
   if (APP) api("dxc_config", { cfg: { enabled: dxcOn(), host: dxcCfg.host, port: Number(dxcCfg.port) || 7300,
     call: applyDxc.login, commands: dxcCfg.commands } }).catch(() => {});
@@ -3677,17 +3709,28 @@ if (APP) {
 // login domyślny (pierwszy znak z bazy + „-2”) zmienia się, gdy znaki dojdą (pierwsza synchronizacja) — wtedy połączyć od nowa
 function dxcLoginCheck() { if (APP && applyDxc.login !== undefined && dxcLogin() !== applyDxc.login) applyDxc(); }
 function spotSrcMsg() {
-  const on = SPOT_SOURCES.filter(([k]) => dxcCfg.sources[k]).map(([, n]) => n);
-  if (!on.length) return t("settings.dxc.src.none");
+  const on = spotSrcOn();
+  if (!on.length) return t(dxcOn() ? "settings.dxc.src.none" : "settings.dxc.src.nothing");
   return on.map(n => { const st = dxc.src[n]; return !st ? `${n}: …` : st.ok ? t("settings.dxc.src.ok", { src: n, n: st.n }) : t("settings.dxc.src.err", { src: n, err: st.error }); }).join(" · ");
+}
+// otwarte ustawienia: stan połączenia i źródeł po zmianie przełącznika (bez przerysowania — pola serwera mogą być w edycji)
+function dxcSettingsMsg() {
+  if ($("setbg").hidden || !$("dxcmsg")) return;
+  const [c, txt] = dxcMsg(); $("dxcmsg").style.color = `var(${c})`; $("dxcmsg").textContent = txt;
+  if ($("dxcsrcmsg")) $("dxcsrcmsg").textContent = spotSrcMsg();
+  if ($("spotson")) $("spotson").checked = dxcCfg.on !== false;
+  if ($("dxcon")) $("dxcon").checked = !!dxcCfg.enabled;
+  for (const el of document.querySelectorAll("[data-dxsrc]")) el.checked = !!dxcCfg.sources[el.dataset.dxsrc];
 }
 function dxcMsg() {
   return [!APP ? "--dim" : dxc.connected ? "--ok" : dxc.error || dxcNoCall() ? "--bad" : "--dim", !APP ? t("settings.dxc.mock")
-    : !dxcOn() ? t("settings.dxc.off") : dxc.connected ? t("settings.dxc.ok", { server: dxc.server }) : dxcStateText()];
+    : !spotsOn() ? t("settings.dxc.window.off") : !dxcOn() ? t("settings.dxc.off") : dxc.connected ? t("settings.dxc.ok", { server: dxc.server }) : dxcStateText()];
 }
 function dxcSettingsHtml() {
   const cb = (k, on, label) => `<label><input type="checkbox" ${k}${on ? " checked" : ""}> ${esc(label)}</label>`;
-  return `<h4>${esc(t("settings.sec.dxc"))}</h4><fieldset${APP ? "" : " disabled"}><legend>${esc(t("settings.dxc.conn"))}</legend>
+  return `<h4>${esc(t("settings.sec.dxc"))}</h4>
+    <label style="flex-direction:row;gap:6px;color:var(--text);margin-bottom:6px"><input type="checkbox" id="spotson" style="width:auto"${dxcCfg.on !== false ? " checked" : ""}${APP ? "" : " disabled"}> ${esc(t("settings.dxc.window"))}</label>
+    <fieldset${APP ? "" : " disabled"}><legend>${esc(t("settings.dxc.conn"))}</legend>
     <label style="flex-direction:row;gap:6px;color:var(--text)"><input type="checkbox" id="dxcon" style="width:auto"${dxcCfg.enabled ? " checked" : ""}> ${esc(t("settings.dxc.enabled"))}</label>
     <div class="row2">${fld("settings.dxc.server", `<input id="dxchost" value="${esc(dxcCfg.host ? `${dxcCfg.host}:${dxcCfg.port}` : "")}" placeholder="${esc(t("settings.dxc.server.ph"))}" spellcheck="false" list="dxcservers"><datalist id="dxcservers">${DXC_SERVERS.map(x => `<option value="${esc(x)}">`).join("")}</datalist>`)}
       ${fld("settings.dxc.call", `<input id="dxccall" value="${esc(dxcCfg.call)}" placeholder="${esc(PROFILES[0] ? PROFILES[0] + "-2" : "")}" title="${esc(t("settings.dxc.call.title"))}" spellcheck="false" style="text-transform:uppercase">`)}</div>

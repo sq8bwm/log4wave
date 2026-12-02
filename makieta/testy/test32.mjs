@@ -999,10 +999,43 @@ console.log("DX Cluster:");
   await p.click("#setbtn"); await p.click('#setnav button[data-sec="map"]'); await sleep(100);
   await p.click("#mappanel"); await sleep(50); await p.keyboard.press("Escape"); await sleep(100);
   ok(await p.evaluate(() => !$("infowrap").classList.contains("nomap") && getComputedStyle($("map")).display !== "none"), "mapa z powrotem");
+  // okno spotów, DX Cluster i serwisy — osobne przełączniki, w ustawieniach i w menu listy, zgodne ze sobą (2.12, Marek:
+  // „włącznik na całe okno oraz włączanie źródeł w ustawieniach oraz w menu — niech się te ustawienia synchronizują”)
   await p.click("#setbtn"); await p.click('#setnav button[data-sec="dxc"]'); await sleep(100);
-  await p.click("#dxcon"); await p.click("#dxcapply"); await sleep(100); await p.keyboard.press("Escape"); await sleep(50);
-  ok((await calls(p, "dxc_config")).at(-1).cfg.enabled === false && await p.$eval("#spotstab", e => e.hidden) && await p.$eval("#spotside", e => e.hidden) && await p.evaluate(() => !$("infowrap").classList.contains("tab-spots")),
-     "wyłączony → bez zakładki i pasa, panel wraca do mapy");
+  await p.select("#dxcplace", "side"); await p.click('[data-dxsrc="pota"]'); await sleep(50);
+  await p.evaluate(() => window.FAKE.emitEv("dxc", { type: "spot", freq_khz: 7064.9, call: "TE5POTA", spotter: "WB3DDJ", comment: "POTA US-0619 · CW", time: null, date: null, grid: null, live: true, source: "POTA" }));
+  await sleep(300);
+  await p.click("#dxcon"); await sleep(100);   // bez „Zastosuj” — od razu
+  const nc1 = await p.evaluate(() => ({ cfg: window.FAKE.calls.filter(c => c[0] === "dxc_config").at(-1)[1].cfg.enabled, src: window.FAKE.calls.filter(c => c[0] === "spot_sources").at(-1)[1].cfg,
+    msg: $("dxcmsg").textContent, calls: dxc.spots.map(s => s.call) }));
+  ok(nc1.cfg === false && nc1.src.pota === true && nc1.calls.join() === "TE5POTA" && /Wyłączony/.test(nc1.msg),
+     `„Łącz z DX Clusterem” odznaczone → cluster rozłączony, POTA zostaje, spoty z clustera znikają (${JSON.stringify(nc1)})`);
+  await p.keyboard.press("Escape"); await sleep(100);
+  const nc2 = await p.evaluate(() => ({ side: $("spotside").hidden, head: $("spots").querySelector(".head .srv").textContent, rows: [...document.querySelectorAll("#spots tr[data-spot]")].map(r => r.dataset.spot) }));
+  ok(!nc2.side && nc2.head === "Spoty z POTA (bez DX Clustera)" && nc2.rows.join() === "TE5POTA|7064.9", `lista bez clustera — same spoty z POTA (${JSON.stringify(nc2)})`);
+  const rmenu = async () => { const b = await (await p.$("#spots")).boundingBox(); await p.mouse.click(b.x + 40, b.y + 60, { button: "right" }); await sleep(100);
+    return p.evaluate(() => [...document.querySelectorAll("#ctxmenu div")].map(d => d.textContent)); };
+  let m2 = await rmenu();
+  ok(m2[0] === "   DX Cluster (dxc.test:7300)" && m2[1] === "✓ Spoty z POTA" && m2.includes("Wyłącz okno spotów (włączysz w ⚙ → DX Cluster)"), `menu: cluster odznaczony, POTA zaznaczone (${JSON.stringify(m2)})`);
+  await p.evaluate(() => document.querySelector('#ctxmenu div[data-i="0"]').click()); await sleep(100);
+  ok((await calls(p, "dxc_config")).at(-1).cfg.enabled === true, "menu → DX Cluster włączony");
+  await p.click("#setbtn"); await p.click('#setnav button[data-sec="dxc"]'); await sleep(100);
+  ok(await p.evaluate(() => $("dxcon").checked && $("spotson").checked && document.querySelector('[data-dxsrc="pota"]').checked), "ustawienia zgodne z menu: cluster, okno, POTA zaznaczone");
+  await p.keyboard.press("Escape"); await sleep(50);
+  m2 = await rmenu();
+  await p.evaluate(() => [...document.querySelectorAll("#ctxmenu div")].find(d => /Wyłącz okno/.test(d.textContent)).click()); await sleep(100);
+  ok((await calls(p, "dxc_config")).at(-1).cfg.enabled === false && JSON.stringify((await calls(p, "spot_sources")).at(-1).cfg) === '{"pota":false,"wwff":false,"llota":false}'
+     && await p.$eval("#spotstab", e => e.hidden) && await p.$eval("#spotside", e => e.hidden) && await p.evaluate(() => !$("infowrap").classList.contains("tab-spots")),
+     "menu „Wyłącz okno spotów” → bez clustera i serwisów, bez pasa i zakładki");
+  await p.click("#setbtn"); await p.click('#setnav button[data-sec="dxc"]'); await sleep(100);
+  ok(await p.evaluate(() => !$("spotson").checked && /Okno spotów wyłączone/.test($("dxcmsg").textContent)), "ustawienia: „Okno spotów” odznaczone");
+  await p.click("#spotson"); await sleep(100);
+  ok((await calls(p, "dxc_config")).at(-1).cfg.enabled === true && (await calls(p, "spot_sources")).at(-1).cfg.pota === true && await p.evaluate(() => !$("spotside").hidden && $("dxcon").checked),
+     "„Okno spotów” zaznaczone → cluster i POTA wracają, pas widoczny");
+  // dawne „enabled: false” (wyłączało wszystko) → wyłączone okno, a po jego włączeniu cluster od razu
+  const mig = await p.evaluate(() => [dxcMigrate({ enabled: false }), dxcMigrate({ enabled: true }), dxcMigrate({}), dxcMigrate({ on: true, enabled: false })]);
+  ok(JSON.stringify(mig) === '[{"enabled":true,"on":false},{"enabled":true,"on":true},{"on":true},{"on":true,"enabled":false}]', `przejście ze starego zapisu: ${JSON.stringify(mig)}`);
+  await p.keyboard.press("Escape"); await sleep(50);
   await p.evaluate(() => { localStorage.removeItem("makieta-dxc"); $("call").value = ""; });
 }
 

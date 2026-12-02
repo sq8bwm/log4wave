@@ -170,6 +170,10 @@ programów** (pota.app, wwff.co, llota.app; odczyt co minutę). Najszybciej: pra
 „Spoty z POTA / WWFF / LLOTA”. Taki spot ma przy znaku literkę źródła (P, W, L); kliknięcie wpisuje referencję
 do formularza.
 
+W tym samym menu da się wyłączyć samo połączenie z DX Clusterem (zostają spoty z serwisów) albo całe okno spotów;
+te same przełączniki są w **⚙ → DX Cluster** i oba miejsca pokazują ten sam stan. Najechanie na spot pokazuje nazwy
+parków, obszarów i szczytów z katalogów, jeśli referencja jest w komentarzu spotu.
+
 ## 7. Referencje programów
 
 Pole referencji w formularzu przyjmuje kilka naraz, np. `PL-0371 SPFF-0049 LLPL-0137` — POTA, WWFF, SOTA, IOTA
