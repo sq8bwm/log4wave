@@ -3770,10 +3770,21 @@ function refCatalogsMsg() {
   const part = p => { const c = refCatalogs[p]; return c && c.n ? t("settings.refcat.one", { p, n: c.n, date: c.date }) : t("settings.refcat.none", { p }); };
   return [t("settings.refcat.head"), ["PGA", ...CAT_PROGS].map(part).join(" · "), refCatMsg].filter(Boolean).join(" ");
 }
+// autorstwo, licencja i źródło (2.12.2026, Marek: „w log4wave nie ma żadnej informacji o autorstwie i źródle programu,
+// nawet licencji”) — GPL-3.0 §0 „Appropriate Legal Notices”: prawa autorskie, brak gwarancji, warunki, gdzie licencja
+const REPO_URL = "https://github.com/sq8bwm/log4wave", LICENSE_URL = REPO_URL + "/blob/main/LICENSE";
+function legalHtml() {
+  return `<div class="note">${esc(t("settings.about.legal"))}</div>
+    <div class="note"><a href="#" data-url="${REPO_URL}">${esc(t("settings.about.source"))}: github.com/sq8bwm/log4wave</a> ·
+      <a href="#" data-url="${LICENSE_URL}">${esc(t("settings.about.license"))}</a></div>
+    <div class="note">${esc(t("settings.about.credits"))}</div>`;
+}
+// linki do stron w oknach programu: przeglądarka systemu (openUrl), nie okno loggera
+document.addEventListener("click", e => { const a = e.target.closest("a[data-url]"); if (a) { e.preventDefault(); openUrl(a.dataset.url); } });
 function aboutHtml() {
   const head = `<div style="margin-top:10px"><b>${esc(t("settings.about.head"))}</b></div>`;
-  if (!APP) return head + `<div class="note">${esc(t("settings.about.mock"))}</div>`;
-  return head + `<div class="meta">${esc(t("app.version", { v: appInfo ? appInfo.version : "…" }))}</div>
+  if (!APP) return head + `<div class="note">${esc(t("settings.about.mock"))}</div>` + legalHtml();
+  return head + `<div class="meta">${esc(t("app.version", { v: appInfo ? appInfo.version : "…" }))}</div>` + legalHtml() + `
     <div style="margin-top:6px"><button id="opendata">📂 ${esc(t("settings.about.open"))}</button></div>
     <div class="note">${esc(t("settings.about.note", { dir: appInfo ? appInfo.data_dir : "…" }))}</div>`;
 }

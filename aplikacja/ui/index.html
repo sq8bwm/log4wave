@@ -260,6 +260,7 @@
   #helpbox table { border-collapse: collapse; width: 100%; }
   #helpbox td { padding: 3px 8px 3px 0; vertical-align: top; } #helpbox td:first-child { width: 210px; }
   #helpbox .close { float: right; }
+  a[data-url] { color: var(--accent); } a[data-url]:hover { text-decoration: none; }   /* linki do stron (przeglądarka systemu) — kolor skórki */
 
   .tag { display: inline-block; border-radius: 3px; padding: 0 5px; font-style: normal; font-weight: 600; font-size: 11px; line-height: 17px; font-family: var(--font-mono); white-space: nowrap; }
   .tag i { font-style: normal; opacity: .75; margin-right: 4px; }
@@ -604,6 +605,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <tr><td>🎨</td><td data-i18n="help.general.skin">skórki kolorystyczne i ich edycja</td></tr>
     <tr><td>⚙</td><td data-i18n-html="help.general.settings_html">ustawienia: język, format daty i czasu (z systemu, gotowe, własny wzorzec jak w <kbd>date +FORMAT</kbd>, Unix)</td></tr>
   </table>
+  <div class="note" id="helplegal" data-i18n-html="help.legal_html" style="margin-top:14px;color:var(--dim);font-size:12px"></div>
 </div></div>
 
 <div id="bulkbg" hidden><div class="box" id="bulkbox">

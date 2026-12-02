@@ -28,7 +28,10 @@
     "targets": "all",
     "category": "Utility",
     "shortDescription": "Log4Wave — amateur radio logger, offline companion for Wavelog",
-    "copyright": "SQ8BWM, GPL-3.0",
+    "copyright": "© 2026 SQ8BWM, GPL-3.0-or-later",
+    "publisher": "SQ8BWM",
+    "homepage": "https://github.com/sq8bwm/log4wave",
+    "license": "GPL-3.0-or-later",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

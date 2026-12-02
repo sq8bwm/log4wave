@@ -1073,6 +1073,20 @@ ok(/Log4Wave 0\.1\.0 · abc1234 · 2026-12-01/.test(bk) && /Katalog danych: \/do
 await p.click("#opendata"); await sleep(100);
 ok((await calls(p, "open_data_dir")).length === 1, "„Pokaż dziennik i dane” → open_data_dir");
 ok(await p.evaluate(() => $("helpver").textContent === "Log4Wave 0.1.0 · abc1234 · 2026-12-01"), "wersja także w oknie pomocy (F1)");
+// autorstwo, licencja i źródło (2.12, Marek: „nie ma żadnej informacji o autorstwie i źródle programu, nawet licencji”)
+ok(/© 2026 SQ8BWM/.test(bk) && /GNU GPL w wersji 3 lub nowszej/.test(bk) && /bez jakiejkolwiek gwarancji/.test(bk) && /Kod źródłowy: github\.com\/sq8bwm\/log4wave/.test(bk)
+   && /Licencja \(GPL-3\.0\)/.test(bk) && /Hamlib/.test(bk) && /OpenStreetMap/.test(bk) && /country-files\.com/.test(bk), "Ogólne → Program: autor, licencja, brak gwarancji, źródło, z czego korzysta");
+const urlsBefore = (await calls(p, "open_url")).length;
+await p.evaluate(() => [...$("setmenu").querySelectorAll("a[data-url]")].find(a => /Kod źródłowy/.test(a.textContent)).click()); await sleep(50);
+await p.evaluate(() => [...$("setmenu").querySelectorAll("a[data-url]")].find(a => /Licencja/.test(a.textContent)).click()); await sleep(50);
+ok(JSON.stringify((await calls(p, "open_url")).slice(urlsBefore).map(c => c.url)) === '["https://github.com/sq8bwm/log4wave","https://github.com/sq8bwm/log4wave/blob/main/LICENSE"]',
+   "linki „Kod źródłowy” i „Licencja” → open_url (przeglądarka systemu)");
+await p.keyboard.press("Escape"); await sleep(50);
+await p.click("#helpbtn"); await sleep(100);
+const hl = await p.evaluate(() => ({ txt: $("helplegal").innerText, vis: !!$("helplegal").offsetParent }));
+ok(hl.vis && /© 2026 SQ8BWM/.test(hl.txt) && /licencja GNU GPL 3\.0 lub nowsza/.test(hl.txt) && /github\.com\/sq8bwm\/log4wave/.test(hl.txt), `stopka okna pomocy: ${hl.txt}`);
+await p.evaluate(() => $("helplegal").querySelector("a[data-url]").click()); await sleep(50);
+ok((await calls(p, "open_url")).at(-1).url === "https://github.com/sq8bwm/log4wave/blob/main/LICENSE" && !(await p.evaluate(() => $("helpbg").hidden)), "link w stopce pomocy → open_url, okno pomocy zostaje");
 await p.keyboard.press("Escape"); await sleep(50);
 
 console.log("znak stacji łączności w Wavelogu (29.11):");

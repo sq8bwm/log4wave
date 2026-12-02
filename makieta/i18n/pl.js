@@ -597,6 +597,10 @@
   "settings.about.open": "Pokaż dziennik i dane",
   "settings.about.note": "Katalog danych: {dir} — baza, kopie i dziennik log4wave.log (przy zgłaszaniu uwag dołącz dziennik; nie ma w nim tokenów).",
   "settings.about.mock": "W makiecie — bez wersji i katalogu danych.",
+  "settings.about.legal": "© 2026 SQ8BWM. Wolne oprogramowanie na licencji GNU GPL w wersji 3 lub nowszej — możesz je rozpowszechniać i zmieniać na jej warunkach. Program jest dostarczany bez jakiejkolwiek gwarancji.",
+  "settings.about.source": "Kod źródłowy",
+  "settings.about.license": "Licencja (GPL-3.0)",
+  "settings.about.credits": "Korzysta z: Tauri, Hamlib (rigctld), mapy © OpenStreetMap, tabeli krajów DXCC z country-files.com (AD1C), katalogów referencji z pota.app, wwff.co, sota.org.uk, iota-world.org, llota.app i spga.pl.",
   "settings.refcat.head": "Katalogi referencji:",
   "settings.refcat.one": "{p} {n} ({date})",
   "settings.refcat.none": "{p} — jeszcze nie pobrany",
@@ -937,5 +941,6 @@
   "help.general": "Ogólne",
   "help.general.f1": "ta pomoc",
   "help.general.skin": "skórki kolorystyczne i ich edycja",
-  "help.general.settings_html": "ustawienia: język, format daty i czasu (z systemu, gotowe, własny wzorzec jak w <kbd>date +FORMAT</kbd>, Unix)"
+  "help.general.settings_html": "ustawienia: język, format daty i czasu (z systemu, gotowe, własny wzorzec jak w <kbd>date +FORMAT</kbd>, Unix)",
+  "help.legal_html": "© 2026 SQ8BWM · <a href=\"#\" data-url=\"https://github.com/sq8bwm/log4wave/blob/main/LICENSE\">licencja GNU GPL 3.0 lub nowsza</a>, bez gwarancji · kod źródłowy: <a href=\"#\" data-url=\"https://github.com/sq8bwm/log4wave\">github.com/sq8bwm/log4wave</a>",
 };

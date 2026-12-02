@@ -1,7 +1,11 @@
 [package]
 name = "log4wave"
 version = "0.1.0"
-description = "Logger stacji SQ8BWM — prototyp (krok 1: baza SQLite i import z QLoga)"
+description = "Log4Wave — amateur radio logger, offline companion for Wavelog"
+authors = ["SQ8BWM"]
+license = "GPL-3.0-or-later"
+homepage = "https://github.com/sq8bwm/log4wave"
+repository = "https://github.com/sq8bwm/log4wave"
 edition = "2021"
 
 [build-dependencies]
