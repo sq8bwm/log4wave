@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Test kafelków mapy (tiles.rs, 25.11) bez OpenStreetMap: lokalny serwer HTTP zamiast tile.openstreetmap.org
-(LOGGER_TILE_URL), baza i pamięć kafelków w nowym katalogu.
+"""Map tile test (tiles.rs) without OpenStreetMap: a local HTTP server instead of tile.openstreetmap.org
+(LOGGER_TILE_URL), database and tile cache in a new directory.
 
-Sprawdza: pobranie i zapis w pamięci, drugi raz bez sieci (z pamięci), stary kafelek odświeżany, bez serwera — stara
-kopia zamiast błędu, bez serwera i bez kopii — błąd, zły numer kafelka — błąd bez zapytania, User-Agent programu.
+Checks: download and store in the cache, second time without network (from the cache), an old tile is refreshed, no
+server — the old copy instead of an error, no server and no copy — an error, a bad tile number — an error without a
+request, the program's User-Agent.
 """
 import os, socket, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
-# katalog danych programu tymczasowy — test nigdy nie sięga do prawdziwego ~/.local/share (26.11: test bez --db przeniósł
-# prawdziwy katalog danych przy zmianie nazwy na Log4Wave)
-os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-dane.")
-T = tempfile.mkdtemp(prefix="logger-test-kafelki.")
+# backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
+os.environ["LOG4WAVE_LANG"] = "pl"
+# temporary program data directory — the test never touches the real ~/.local/share (a test without --db once moved
+# the real data directory during the rename to Log4Wave)
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-data.")
+T = tempfile.mkdtemp(prefix="logger-test-tiles.")
 DB = os.path.join(T, "log.sqlite")
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082")
@@ -49,23 +52,23 @@ def tile(t, env=ENV):
 
 r = tile("5/17/10")
 path = os.path.join(T, "kafelki", "5", "17", "10.png")
-ok(r.returncode == 0 and r.stdout.startswith("ok ") and hits == ["/5/17/10.png"], f"pobrany: {r.stdout.strip()} {hits}")
-ok(os.path.exists(path) and open(path, "rb").read() == PNG, "zapisany w pamięci kafelki/5/17/10.png")
-ok(agents and agents[0].startswith("Log4Wave/") and "SQ8" not in agents[0], f"User-Agent programu, bez danych użytkownika: {agents[0] if agents else ''}")
+ok(r.returncode == 0 and r.stdout.startswith("ok ") and hits == ["/5/17/10.png"], f"downloaded: {r.stdout.strip()} {hits}")
+ok(os.path.exists(path) and open(path, "rb").read() == PNG, "stored in the cache kafelki/5/17/10.png")
+ok(agents and agents[0].startswith("Log4Wave/") and "SQ8" not in agents[0], f"the program's User-Agent, without user data: {agents[0] if agents else ''}")
 r = tile("5/17/10")
-ok(r.returncode == 0 and len(hits) == 1, "drugi raz — z pamięci, bez zapytania")
+ok(r.returncode == 0 and len(hits) == 1, "second time — from the cache, no request")
 old = time.time() - 20 * 24 * 3600
 os.utime(path, (old, old))
 r = tile("5/17/10")
-ok(r.returncode == 0 and len(hits) == 2, "starszy niż 14 dni — odświeżony")
+ok(r.returncode == 0 and len(hits) == 2, "older than 14 days — refreshed")
 srv.shutdown(); srv.server_close()
 os.utime(path, (old, old))
 r = tile("5/17/10")
-ok(r.returncode == 0 and r.stdout.startswith("ok "), f"bez serwera — stara kopia ({r.stdout.strip() or r.stderr.strip()})")
+ok(r.returncode == 0 and r.stdout.startswith("ok "), f"no server — the old copy ({r.stdout.strip() or r.stderr.strip()})")
 r = tile("5/18/10")
-ok(r.returncode != 0 and "kafelek 5/18/10" in r.stderr, f"bez serwera i bez kopii — błąd ({r.stderr.strip()[:80]})")
+ok(r.returncode != 0 and "kafelek 5/18/10" in r.stderr, f"no server and no copy — an error ({r.stderr.strip()[:80]})")
 r = tile("3/8/1")
-ok(r.returncode != 0 and "zły kafelek" in r.stderr, "zły numer (x ≥ 2^z) — błąd bez zapytania")
-print(f"katalog {T}")
-print(f"NIEUDANE: {fails}" if fails else "wszystko OK")
+ok(r.returncode != 0 and "zły kafelek" in r.stderr, "bad number (x ≥ 2^z) — an error without a request")
+print(f"directory {T}")
+print(f"FAILED: {fails}" if fails else "all OK")
 sys.exit(1 if fails else 0)

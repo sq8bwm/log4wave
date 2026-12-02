@@ -1,40 +1,40 @@
-//! Baza logu: jeden plik SQLite (decyzje w WIZJA.md, sekcja „Baza lokalna”).
+//! Log database: a single SQLite file (decisions in WIZJA.md, section "Baza lokalna").
 //!
-//! - tryb WAL + synchronous=FULL: zapisana łączność przetrwa nagłe wyłączenie zasilania,
-//! - każda zmiana we własnej transakcji,
-//! - `quick_check` przy otwarciu: uszkodzona baza zatrzymuje program, zamiast po cichu pracować dalej,
-//! - główne pola jako kolumny, wszystkie pozostałe pola ADIF w `adif_extra` (JSON) — nic nie ginie,
-//! - czas zawsze UTC, tekst ISO 8601 z `Z` (format wyświetlania to sprawa interfejsu).
+//! - WAL mode + synchronous=FULL: a saved QSO survives a sudden power loss,
+//! - every change in its own transaction,
+//! - `quick_check` on open: a damaged database stops the program instead of silently carrying on,
+//! - main fields as columns, all other ADIF fields in `adif_extra` (JSON) — nothing is lost,
+//! - time always UTC, ISO 8601 text with `Z` (display format is the UI's business).
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::path::{Path, PathBuf};
 
 pub const SCHEMA_VERSION: i64 = 12;
 
-/// Identyfikator programu (Tauri: katalog danych okna; tu: katalog bazy). Do 26.11.2026 „pl.sq8bwm.logger” (nazwa robocza
-/// „logger”) — przy pierwszym starcie Log4Wave katalog przenoszony (`migrate_data_dir`).
+/// Program identifier (Tauri: the window's data directory; here: the database directory). Formerly "pl.sq8bwm.logger"
+/// (working name "logger") — on the first Log4Wave start the directory is moved (`migrate_data_dir`).
 pub const APP_ID: &str = "pl.sq8bwm.log4wave";
 pub const OLD_APP_ID: &str = "pl.sq8bwm.logger";
-/// Dziennik programu obok bazy (do 26.11 „logger.log”).
+/// Program log next to the database (formerly "logger.log").
 pub const LOG_FILE: &str = "log4wave.log";
 
-/// Domyślne miejsce bazy: ~/.local/share/pl.sq8bwm.log4wave/log.sqlite (XDG).
+/// Default database location: ~/.local/share/pl.sq8bwm.log4wave/log.sqlite (XDG).
 pub fn default_path() -> PathBuf {
     dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_ID).join("log.sqlite")
 }
 
-/// Nazwa programu zmieniona 26.11.2026 (logger → Log4Wave, Marek): stary katalog danych (baza, kopie, kafelki, zdjęcia, cty.csv
-/// i ustawienia okna — WebKit trzyma je w tym samym katalogu) przenoszony w całości, gdy nowego jeszcze nie ma; w starym miejscu
-/// dowiązanie do nowego (inne narzędzia i notatki ze starą ścieżką działają dalej); `logger.log` → `log4wave.log`.
-/// Zwraca opis zrobionej zmiany (do dziennika) albo None, gdy nic do zrobienia.
+/// The program was renamed (logger → Log4Wave): the old data directory (database, backups, tiles, photos, cty.csv and
+/// window settings — WebKit keeps them in the same directory) is moved as a whole when the new one does not exist yet; a
+/// symlink to the new one stays in the old place (other tools and notes with the old path keep working);
+/// `logger.log` → `log4wave.log`. Returns a description of the change (for the log) or None when there was nothing to do.
 pub fn migrate_data_dir() -> Result<Option<String>, String> {
     let Some(base) = dirs::data_dir() else { return Ok(None) };
     let (old, new) = (base.join(OLD_APP_ID), base.join(APP_ID));
-    let old_is_dir = std::fs::symlink_metadata(&old).map(|m| m.is_dir()).unwrap_or(false);   // dowiązanie — już przeniesione
+    let old_is_dir = std::fs::symlink_metadata(&old).map(|m| m.is_dir()).unwrap_or(false);   // symlink — already moved
     if new.exists() || !old_is_dir {
         return Ok(None);
     }
-    std::fs::rename(&old, &new).map_err(|e| format!("przeniesienie {} → {}: {e}", old.display(), new.display()))?;
+    std::fs::rename(&old, &new).map_err(|e| format!("moving {} → {}: {e}", old.display(), new.display()))?;
     let log_old = new.join("logger.log");
     if log_old.exists() && !new.join(LOG_FILE).exists() {
         let _ = std::fs::rename(&log_old, new.join(LOG_FILE));
@@ -46,8 +46,8 @@ pub fn migrate_data_dir() -> Result<Option<String>, String> {
     Ok(Some(format!("katalog danych przeniesiony: {} → {}{link}", old.display(), new.display())))
 }
 
-/// Etap przygotowania bazy przy otwarciu — okno pokazuje go w pasku stanu (26.11, Marek: „program zastyga” przy zmianie
-/// schematu; kopia przed zmianą to kilka sekund przy 50 tys. łączności).
+/// Database preparation stage on open — the window shows it in the status bar (the program looked frozen during a schema
+/// change; the backup before the change takes several seconds with 50k QSOs).
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(tag = "stage", rename_all = "snake_case")]
 pub enum Prep {
@@ -56,8 +56,8 @@ pub enum Prep {
     Migrate { from: i64, to: i64 },
 }
 
-/// Przygotowanie bazy (sprawdzenie, kopia, zmiana schematu) — jedno naraz w całym programie: inne wątki otwierające bazę
-/// (UDP WSJT-X, synchronizacja) czekają, aż start skończy, zamiast drugi raz robić kopię i zmieniać schemat równolegle.
+/// Database preparation (check, backup, schema change) — one at a time in the whole program: other threads opening the
+/// database (WSJT-X UDP, sync) wait for startup to finish instead of making a second backup and migrating in parallel.
 static PREPARE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub fn open(path: &Path) -> Result<Connection, String> {
@@ -66,42 +66,42 @@ pub fn open(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
-/// Samo połączenie (katalog, plik, ustawienia) — szybkie; bez sprawdzenia i zmiany schematu (to `prepare`).
+/// Just the connection (directory, file, settings) — fast; no check and no schema change (that is `prepare`).
 pub fn connect(path: &Path) -> Result<Connection, String> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("nie mogę utworzyć {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| tr!("cannot create {}: {e}", "nie mogę utworzyć {}: {e}", dir.display()))?;
     }
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|e| format!("nie mogę otworzyć bazy {}: {e}", path.display()))?;
+    .map_err(|e| tr!("cannot open database {}: {e}", "nie mogę otworzyć bazy {}: {e}", path.display()))?;
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = FULL;
          PRAGMA foreign_keys = ON;
          PRAGMA busy_timeout = 5000;",
     )
-    .map_err(|e| format!("ustawienia bazy: {e}"))?;
+    .map_err(|e| tr!("database settings: {e}", "ustawienia bazy: {e}"))?;
     Ok(conn)
 }
 
-/// Sprawdzenie spójności, kopia przed zmianą schematu i sama zmiana; `progress` dostaje bieżący etap.
+/// Integrity check, backup before a schema change and the change itself; `progress` receives the current stage.
 pub fn prepare(conn: &Connection, path: &Path, progress: &dyn Fn(Prep)) -> Result<(), String> {
     let _one = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
     progress(Prep::Check);
     let check: String = conn
         .query_row("PRAGMA quick_check", [], |r| r.get(0))
-        .map_err(|e| format!("sprawdzenie spójności: {e}"))?;
+        .map_err(|e| tr!("integrity check: {e}", "sprawdzenie spójności: {e}"))?;
     if check != "ok" {
-        return Err(format!("baza {} jest uszkodzona: {check}", path.display()));
+        return Err(tr!("database {} is damaged: {check}", "baza {} jest uszkodzona: {check}", path.display()));
     }
-    // przed zmianą schematu istniejącej bazy — kopia (backups.rs)
+    // before a schema change of an existing database — backup (backups.rs)
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if version > 0 && version < SCHEMA_VERSION {
         progress(Prep::Backup { from: version, to: SCHEMA_VERSION });
         let k = crate::backups::make(conn, path, &format!("przed-schematem-{SCHEMA_VERSION}"))?;
-        eprintln!("kopia przed zmianą schematu {version} → {SCHEMA_VERSION}: {}", k.path);
+        eprintln!("backup before schema change {version} → {SCHEMA_VERSION}: {}", k.path);
     }
     if version < SCHEMA_VERSION {
         progress(Prep::Migrate { from: version, to: SCHEMA_VERSION });
@@ -134,31 +134,31 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     if version < 6 {
         conn.execute_batch(
             "BEGIN;
-            -- operator łączności na stacjach tego konta (token klubowy: Wavelog nie podaje twórcy tokenu, a oficerowi
-            -- zostawia OPERATOR z programu — 23.11, sesja krotkofalowcy.pulawy.pl); NULL = konto osobiste
+            -- QSO operator on this account's stations (club token: Wavelog does not report the token's creator and keeps
+            -- the OPERATOR sent by the program); NULL = personal account
             ALTER TABLE account ADD COLUMN operator TEXT;
             PRAGMA user_version = 6;
             COMMIT;",
         )
-        .map_err(|e| format!("operator konta (schemat 6): {e}"))?;
+        .map_err(|e| tr!("account operator (schema 6): {e}", "operator konta (schemat 6): {e}"))?;
     }
     if version < 7 {
         conn.execute_batch(
             "BEGIN;
-            -- wybór stacji Waveloga konta: tablica JSON identyfikatorów stacji; NULL = domyślnie (konto osobiste: wszystkie;
-            -- token klubowy: tylko stacje odpowiadające lokalizacjom loggera) — 23.11: token klubowy oficera widzi cały
-            -- log klubu (SN0LPU: 7 stacji, 5755 QSO, z czego 464 nasze)
+            -- the account's chosen Wavelog stations: JSON array of station ids; NULL = default (personal account: all;
+            -- club token: only stations matching logger locations) — an officer's club token sees the whole club log
+            -- (SN0LPU: 7 stations, 5755 QSOs, of which 464 ours)
             ALTER TABLE account ADD COLUMN stations TEXT;
             PRAGMA user_version = 7;
             COMMIT;",
         )
-        .map_err(|e| format!("wybór stacji konta (schemat 7): {e}"))?;
+        .map_err(|e| tr!("account station choice (schema 7): {e}", "wybór stacji konta (schemat 7): {e}"))?;
     }
     if version < 8 {
         conn.execute_batch(
             "BEGIN;
-            -- dane o korespondencie z wyszukiwania (Wavelog /lookup: DXCC, strefy, LoTW, callbook serwera ze zdjęciem);
-            -- found = 0: callbook nie zna znaku (pamiętane krócej — każde pytanie Waveloga idzie wtedy do HamQTH i QRZ)
+            -- contacted-station data from lookups (Wavelog /lookup: DXCC, zones, LoTW, the server's callbook with photo);
+            -- found = 0: the callbook does not know the call (kept shorter — each such Wavelog query goes to HamQTH and QRZ)
             CREATE TABLE IF NOT EXISTS lookup_cache (
                 call       TEXT NOT NULL,
                 source     TEXT NOT NULL,
@@ -170,25 +170,25 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             PRAGMA user_version = 8;
             COMMIT;",
         )
-        .map_err(|e| format!("pamięć wyszukiwań (schemat 8): {e}"))?;
+        .map_err(|e| tr!("lookup cache (schema 8): {e}", "pamięć wyszukiwań (schemat 8): {e}"))?;
     }
     if version < 9 {
         conn.execute_batch(
             "BEGIN;
-            -- usunięcie konta tylko je ukrywa (token kasowany); powiązania łączności i lokalizacji zostają, a ponowne dodanie
-            -- tego samego konta (adres + user_id) je przywraca — 23.11: wymiana tokenu przez usuń/dodaj zerwała 28 442
-            -- powiązania SQ8BWM (Marek: „nie powinno zrywać przy odnawianiu klucza API”)
+            -- removing an account only hides it (token deleted); QSO and location links stay, and re-adding the same
+            -- account (address + user_id) restores them — replacing a token by remove/add once broke 28 442 links;
+            -- renewing an API key must not break them
             ALTER TABLE account ADD COLUMN removed_at TEXT;
             PRAGMA user_version = 9;
             COMMIT;",
         )
-        .map_err(|e| format!("usuwanie kont bez zrywania powiązań (schemat 9): {e}"))?;
+        .map_err(|e| tr!("removing accounts without breaking links (schema 9): {e}", "usuwanie kont bez zrywania powiązań (schemat 9): {e}"))?;
     }
     if version < 10 {
         conn.execute_batch(
             "BEGIN;
-            -- lokalizacje zakładane w loggerze (24.11, Marek: „zajmij się tworzeniem lokalizacji”): kraj i strefy do stacji
-            -- Waveloga (wymagane przez POST /station), „do założenia w Wavelogu” i ostatnia uwaga (odmowa, logbook)
+            -- locations created in the logger: country and zones for the Wavelog station (required by POST /station),
+            -- the to-be-created-in-Wavelog flag and the last note (refusal, logbook)
             ALTER TABLE location ADD COLUMN dxcc INTEGER;
             ALTER TABLE location ADD COLUMN cqz INTEGER;
             ALTER TABLE location ADD COLUMN ituz INTEGER;
@@ -197,17 +197,17 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             PRAGMA user_version = 10;
             COMMIT;",
         )
-        .map_err(|e| format!("lokalizacje zakładane w loggerze (schemat 10): {e}"))?;
+        .map_err(|e| tr!("locations created in the logger (schema 10): {e}", "lokalizacje zakładane w loggerze (schemat 10): {e}"))?;
     }
     if version < 11 {
         conn.execute_batch(
             "BEGIN;
-            -- nazwa / QTH lokalizacji zmienione w oknie — do wysłania do stacji Waveloga (PATCH /station), 24.11
+            -- location name / QTH changed in the window — to be sent to the Wavelog station (PATCH /station)
             ALTER TABLE location ADD COLUMN wavelog_patch INTEGER NOT NULL DEFAULT 0;
             PRAGMA user_version = 11;
             COMMIT;",
         )
-        .map_err(|e| format!("zmiany lokalizacji do Waveloga (schemat 11): {e}"))?;
+        .map_err(|e| tr!("location changes for Wavelog (schema 11): {e}", "zmiany lokalizacji do Waveloga (schemat 11): {e}"))?;
     }
     if version < 12 {
         migrate_v12(conn)?;
@@ -215,13 +215,13 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-/// v12 (26.11, Marek: „oba konta mogą mieć i będą mieć token SN0LPU”): kilka tokenów jednego klubu. Konto = serwer +
-/// właściciel tokenu + operator (dotąd UNIQUE (base_url, user_id) — drugi token klubu nadpisałby pierwszy); lokalizacja
-/// (stacja Waveloga) może należeć do kilku kont — `location_account`; `location.account_id` zostaje kontem, które stację
-/// zakłada i zmienia (pierwsze powiązane, zwykle oficer). Przebudowa tabeli kont przy wyłączonych kluczach obcych
-/// (SQLite nie usuwa ograniczenia UNIQUE inaczej).
+/// v12: several tokens of one club (two accounts can both hold the club's token). Account = server + token owner +
+/// operator (before: UNIQUE (base_url, user_id) — a second club token would overwrite the first); a location (Wavelog
+/// station) can belong to several accounts — `location_account`; `location.account_id` stays the account that creates
+/// and changes the station (the first linked one, usually the officer). The account table is rebuilt with foreign keys
+/// off (SQLite cannot drop a UNIQUE constraint otherwise).
 fn migrate_v12(conn: &Connection) -> Result<(), String> {
-    conn.execute_batch("PRAGMA foreign_keys = OFF;").map_err(|e| format!("schemat 12: {e}"))?;
+    conn.execute_batch("PRAGMA foreign_keys = OFF;").map_err(|e| tr!("schema 12: {e}", "schemat 12: {e}"))?;
     let r = conn.execute_batch(
         "BEGIN;
         CREATE TABLE account_v12 (
@@ -250,7 +250,7 @@ fn migrate_v12(conn: &Connection) -> Result<(), String> {
             PRIMARY KEY (location_id, account_id)
         );
         INSERT INTO location_account (location_id, account_id) SELECT id, account_id FROM location WHERE account_id IS NOT NULL;
-        -- łączność rozpoznawana po numerze w Wavelogu niezależnie od konta (kilka tokenów widzi tę samą)
+        -- a QSO is recognised by its Wavelog id regardless of account (several tokens see the same one)
         CREATE INDEX IF NOT EXISTS qso_wavelog_id ON qso(wavelog_id) WHERE wavelog_id IS NOT NULL;
         PRAGMA user_version = 12;
         COMMIT;",
@@ -259,28 +259,28 @@ fn migrate_v12(conn: &Connection) -> Result<(), String> {
         let _ = conn.execute_batch("ROLLBACK;");
     }
     let bad: i64 = conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap_or(0);
-    conn.execute_batch("PRAGMA foreign_keys = ON;").map_err(|e| format!("schemat 12: {e}"))?;
-    r.map_err(|e| format!("kilka tokenów jednego klubu (schemat 12): {e}"))?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;").map_err(|e| tr!("schema 12: {e}", "schemat 12: {e}"))?;
+    r.map_err(|e| tr!("several tokens of one club (schema 12): {e}", "kilka tokenów jednego klubu (schemat 12): {e}"))?;
     if bad > 0 {
-        eprintln!("schemat 12: UWAGA — {bad} naruszeń kluczy obcych po przebudowie tabeli kont");
+        eprintln!("schema 12: WARNING — {bad} foreign key violations after rebuilding the account table");
     }
     Ok(())
 }
 
-/// v4: synchronizacja w oknie. Stany wysyłki (`qso.sync_state`), pełna lista:
-///   local   — nowa z tego programu, pójdzie przy synchronizacji (z importu: nie pójdzie bez decyzji)
-///   off     — nie wysyłać (wyłączone przy zapisie albo decyzja „nie wysyłaj”)
-///   send    — decyzja „wyślij” (np. łączność z QLoga, której QLog nie wysłał)
-///   hold    — z importu, nigdy niewysłana, stacja jest w Wavelogu — czeka na decyzję
-///   missing — według QLoga wysłana, a w Wavelogu jej nie ma — czeka na decyzję
-///   queued  — zmieniona albo usunięta tutaj, zmiana pójdzie do Waveloga
-///   synced  — zgodna z Wavelogiem
-///   conflict — do decyzji: szczegóły w `sync_conflict` (JSON)
-///   error   — wysyłka się nie udała, ponawiana przy następnej synchronizacji (opis w `sync_error`)
-/// `account.last_result` — liczby z ostatniego przebiegu (do stanu kont w ustawieniach).
-/// v5: dwie wersje pól tekstowych jak w QLogu (21.11, Marek). Kolumny `name`, `qth`, `comment`, `notes` — wersja
-/// z polskimi literami (wyświetlana i wysyłana do Waveloga, który pokazuje zwykłe pola), obok `*_ascii` — wersja
-/// ASCII (eksport ADIF, UDP; NULL = tekst już jest ASCII). Wersja ASCII z importu QLoga przechodzi z `adif_extra`.
+/// v4: sync in the window. Upload states (`qso.sync_state`), full list:
+///   local   — new from this program, goes out on sync (from an import: not without a decision)
+///   off     — do not send (switched off when saving, or a "don't send" decision)
+///   send    — "send" decision (e.g. a QSO from QLog that QLog never uploaded)
+///   hold    — from an import, never sent, the station is in Wavelog — waits for a decision
+///   missing — sent according to QLog, but missing in Wavelog — waits for a decision
+///   queued  — changed or deleted here, the change goes to Wavelog
+///   synced  — matches Wavelog
+///   conflict — to decide: details in `sync_conflict` (JSON)
+///   error   — upload failed, retried on the next sync (description in `sync_error`)
+/// `account.last_result` — numbers from the last run (for the account status in settings).
+/// v5: two versions of text fields as in QLog. Columns `name`, `qth`, `comment`, `notes` — the version with Polish
+/// letters (displayed and sent to Wavelog, which shows the plain fields), next to `*_ascii` — the ASCII version (ADIF
+/// export, UDP; NULL = the text is already ASCII). The ASCII version from a QLog import is taken from `adif_extra`.
 fn migrate_v5(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "BEGIN;
@@ -288,23 +288,23 @@ fn migrate_v5(conn: &Connection) -> Result<(), String> {
         ALTER TABLE qso ADD COLUMN qth_ascii TEXT;
         ALTER TABLE qso ADD COLUMN comment_ascii TEXT;
         ALTER TABLE qso ADD COLUMN notes_ascii TEXT;
-        -- pola do wysłania z polskimi literami mimo wersji ASCII w Wavelogu (wyrównanie; lista JSON nazw pól),
-        -- czyszczone po udanej wysyłce
+        -- fields to send with Polish letters despite the ASCII version in Wavelog (alignment; JSON list of field
+        -- names), cleared after a successful upload
         ALTER TABLE qso ADD COLUMN wavelog_force TEXT;
         PRAGMA user_version = 5;
         COMMIT;",
     )
-    .map_err(|e| format!("wersje ASCII pól tekstowych (schemat 5): {e}"))?;
+    .map_err(|e| tr!("ASCII versions of text fields (schema 5): {e}", "wersje ASCII pól tekstowych (schemat 5): {e}"))?;
     fill_ascii(conn)
 }
 
-/// Pola z dwiema wersjami (tekst / ASCII).
+/// Fields with two versions (text / ASCII).
 pub const ASCII_FIELDS: [&str; 4] = ["name", "qth", "comment", "notes"];
 
-/// Wersje ASCII: z `adif_extra` (QLog: zwykłe pole różne od `*_intl`) do kolumn, brakujące — wyliczone. Po migracji
-/// i po imporcie z QLoga.
+/// ASCII versions: from `adif_extra` (QLog: the plain field differs from `*_intl`) into the columns, missing ones are
+/// computed. After the migration and after a QLog import.
 pub fn fill_ascii(conn: &Connection) -> Result<(), String> {
-    let e = |x: rusqlite::Error| format!("wersje ASCII: {x}");
+    let e = |x: rusqlite::Error| tr!("ASCII versions: {x}", "wersje ASCII: {x}");
     conn.execute_batch("BEGIN").map_err(e)?;
     let r = (|| -> Result<(), String> {
         for k in ASCII_FIELDS {
@@ -356,12 +356,12 @@ fn migrate_v4(conn: &Connection) -> Result<(), String> {
         PRAGMA user_version = 4;
         COMMIT;",
     )
-    .map_err(|e| format!("synchronizacja w oknie (schemat 4): {e}"))
+    .map_err(|e| tr!("sync in the window (schema 4): {e}", "synchronizacja w oknie (schemat 4): {e}"))
 }
 
-/// v3: konta Waveloga (token w sejfie haseł, tu tylko adres i właściciel), powiązanie lokalizacji ze stacją konta,
-/// ostatni widziany stan łączności w Wavelogu (`wavelog_snapshot`) — Wavelog nie podaje, co się zmieniło,
-/// więc zmiany i usunięcia po jego stronie wykrywa porównanie z tym stanem.
+/// v3: Wavelog accounts (token in the password store, here only address and owner), link between a location and the
+/// account's station, last seen state of a QSO in Wavelog (`wavelog_snapshot`) — Wavelog does not report what changed,
+/// so changes and deletions on its side are detected by comparing with this state.
 fn migrate_v3(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "BEGIN;
@@ -385,11 +385,11 @@ fn migrate_v3(conn: &Connection) -> Result<(), String> {
         PRAGMA user_version = 3;
         COMMIT;",
     )
-    .map_err(|e| format!("konta Waveloga (schemat 3): {e}"))
+    .map_err(|e| tr!("Wavelog accounts (schema 3): {e}", "konta Waveloga (schemat 3): {e}"))
 }
 
-/// v2: lokalizacje stacji (jak w Wavelogu: znak, lokator, QTH, moje referencje). Puste referencje to '' (nie NULL),
-/// żeby unikalność działała. Zasilane z logu (`seed_locations`), później łączone z lokalizacjami Waveloga.
+/// v2: station locations (as in Wavelog: callsign, grid, QTH, my references). Empty references are '' (not NULL) so that
+/// uniqueness works. Seeded from the log (`seed_locations`), later merged with Wavelog's locations.
 fn migrate_v2(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "BEGIN;
@@ -411,13 +411,14 @@ fn migrate_v2(conn: &Connection) -> Result<(), String> {
         PRAGMA user_version = 2;
         COMMIT;",
     )
-    .map_err(|e| format!("tabela lokalizacji: {e}"))?;
+    .map_err(|e| tr!("location table: {e}", "tabela lokalizacji: {e}"))?;
     seed_locations(conn)?;
     Ok(())
 }
 
-/// Lokalizacje z logu: grupy (znak, 6 znaków lokatora, moje referencje). MY_SIG powtarzający referencję POTA/WWFF/SOTA
-/// (np. „POTA:PL-0371”) to duplikat, nie osobny program. Aktywna = najczęstsza lokalizacja znaku. Istniejących nie rusza.
+/// Locations from the log: groups (callsign, 6 grid characters, my references). MY_SIG repeating a POTA/WWFF/SOTA
+/// reference (e.g. "POTA:PL-0371") is a duplicate, not a separate programme. Active = the callsign's most frequent
+/// location. Existing ones are left alone.
 pub fn seed_locations(conn: &Connection) -> Result<usize, String> {
     let now = now_iso();
     let mut st = conn
@@ -436,7 +437,7 @@ pub fn seed_locations(conn: &Connection) -> Result<usize, String> {
         .map_err(|e| e.to_string())?;
     let mut merged: Vec<(String, String, String, String, String, String, String, i64)> = Vec::new();
     for (call, g, p, w, so, mut sig, mut info, n) in rows {
-        // MY_SIG = POTA/WWFF/SOTA z tą samą referencją co pole główne → duplikat
+        // MY_SIG = POTA/WWFF/SOTA with the same reference as the main field → duplicate
         if (sig == "POTA" && info == p) || (sig == "WWFF" && info == w) || (sig == "SOTA" && info == so) {
             sig.clear();
             info.clear();
@@ -459,8 +460,8 @@ pub fn seed_locations(conn: &Connection) -> Result<usize, String> {
             .iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{k} {v}"))
             .chain((!sig.is_empty()).then(|| format!("{sig} {info}")))
             .collect();
-        // pełny lokator (np. 8 znaków KO11BB44) z najnowszej łączności w grupie — grupowanie po 6 znakach nie może
-        // obniżać dokładności zapisywanej w nowych łącznościach
+        // full grid (e.g. 8 characters KO11BB44) from the newest QSO in the group — grouping by 6 characters must not
+        // lower the precision saved in new QSOs
         let full: String = conn
             .query_row(
                 "SELECT upper(coalesce(my_grid,'')) FROM qso WHERE deleted_at IS NULL AND station_callsign = ?1
@@ -480,7 +481,7 @@ pub fn seed_locations(conn: &Connection) -> Result<usize, String> {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'log', ?10, ?10)",
                 rusqlite::params![call, name, g, p, w, so, sig, info, active as i64, now],
             )
-            .map_err(|e| format!("lokalizacja: {e}"))?;
+            .map_err(|e| tr!("location: {e}", "lokalizacja: {e}"))?;
     }
     Ok(added)
 }
@@ -495,20 +496,20 @@ pub struct Location {
     pub refs: Vec<(String, String)>,
     pub active: bool,
     pub qsos: i64,
-    /// konto Waveloga i stacja (None — lokalizacja tylko w loggerze)
+    /// Wavelog account and station (None — location only in the logger)
     pub account_id: Option<i64>,
     pub station_id: Option<i64>,
-    /// czeka na założenie stacji w Wavelogu
+    /// waiting for the station to be created in Wavelog
     pub pending: bool,
-    /// ostatnia uwaga o stacji w Wavelogu (odmowa, logbook) — do okna
+    /// last note about the Wavelog station (refusal, logbook) — for the window
     pub note: Option<String>,
-    /// nazwa / QTH zmienione w oknie, jeszcze niewysłane do stacji Waveloga
+    /// name / QTH changed in the window, not yet sent to the Wavelog station
     pub patch: bool,
-    /// wszystkie konta (tokeny) z tą stacją — kilka tokenów jednego klubu (schemat 12); bez usuniętych
+    /// all accounts (tokens) with this station — several tokens of one club (schema 12); removed ones excluded
     pub accounts: Vec<i64>,
 }
 
-/// Lokalizacje z liczbą łączności (do kolejności profili w interfejsie).
+/// Locations with QSO counts (for the order of profiles in the UI).
 pub fn list_locations(conn: &Connection) -> Result<Vec<Location>, String> {
     let mut st = conn
         .prepare(
@@ -541,7 +542,7 @@ pub fn list_locations(conn: &Connection) -> Result<Vec<Location>, String> {
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
-/// Nowa lokalizacja z okna (24.11). Puste pola referencji to '' jak przy lokalizacjach z logu.
+/// New location from the window. Empty reference fields are '' as for locations from the log.
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
 pub struct LocationIn {
@@ -555,7 +556,7 @@ pub struct LocationIn {
     pub sig: String,
     pub sig_info: String,
     pub active: bool,
-    /// konto Waveloga znaku (None — tylko w loggerze); stacja zakładana, gdy token ma `station:write`
+    /// the callsign's Wavelog account (None — logger only); the station is created when the token has `station:write`
     pub account_id: Option<i64>,
     pub dxcc: Option<i64>,
     pub cq: Option<i64>,
@@ -574,8 +575,9 @@ fn grid_ok(g: &str) -> bool {
     }
 }
 
-/// Zapisuje nową lokalizację; zwraca jej numer. Ta sama lokalizacja (znak, 6 znaków lokatora, referencje) już jest —
-/// błąd z jej nazwą. `active` — zostaje domyślną (★) znaku. Konto z `station:write` → „do założenia w Wavelogu”.
+/// Saves a new location; returns its id. The same location (callsign, 6 grid characters, references) already exists —
+/// error with its name. `active` — becomes the callsign's default (★). Account with `station:write` → "to be created in
+/// Wavelog".
 pub fn add_location(conn: &Connection, l: &LocationIn) -> Result<i64, String> {
     let up = |x: &str| x.trim().to_uppercase();
     let call = up(&l.callsign);
@@ -622,7 +624,7 @@ pub fn add_location(conn: &Connection, l: &LocationIn) -> Result<i64, String> {
             conn.query_row("SELECT scopes FROM account WHERE id = ?1 AND removed_at IS NULL", [a], |r| r.get(0))
                 .optional()
                 .map_err(|e| e.to_string())?
-                .ok_or_else(|| format!("nie ma konta {a}"))?,
+                .ok_or_else(|| tr!("no account {a}", "nie ma konta {a}"))?,
         ),
         None => None,
     };
@@ -641,19 +643,19 @@ pub fn add_location(conn: &Connection, l: &LocationIn) -> Result<i64, String> {
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'manual', ?16, ?16)",
         rusqlite::params![call, name, grid, l.qth.trim(), p, w, so, sig, info, active as i64, l.account_id, l.dxcc, l.cq, l.itu, pending as i64, now],
     )
-    .map_err(|e| format!("lokalizacja: {e}"))?;
+    .map_err(|e| tr!("location: {e}", "lokalizacja: {e}"))?;
     let id = tx.last_insert_rowid();
     if let Some(acc) = l.account_id {
         tx.execute("INSERT OR IGNORE INTO location_account (location_id, account_id) VALUES (?1, ?2)", rusqlite::params![id, acc])
-            .map_err(|e| format!("lokalizacja: {e}"))?;
+            .map_err(|e| tr!("location: {e}", "lokalizacja: {e}"))?;
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(id)
 }
 
-/// Zmiana istniejącej lokalizacji z okna (24.11): nazwa, QTH, domyślna ★. Lokator i referencje się nie zmieniają (inne
-/// miejsce = nowa lokalizacja + przeniesienie łączności). Powiązana ze stacją Waveloga i zmieniona nazwa/QTH → do wysłania
-/// (`wavelog_patch`); ★ tylko w loggerze (decyzja Marka — aktywnej stacji Waveloga nie ruszamy). Zwraca: czy do wysłania.
+/// Change of an existing location from the window: name, QTH, default ★. Grid and references do not change (another
+/// place = new location + moving QSOs). Linked to a Wavelog station and name/QTH changed → to be sent (`wavelog_patch`);
+/// ★ only in the logger (by design — Wavelog's active station is left alone). Returns: whether there is something to send.
 pub fn update_location(conn: &Connection, id: i64, name: &str, qth: &str, active: bool) -> Result<bool, String> {
     let name = name.trim();
     if name.is_empty() {
@@ -667,7 +669,7 @@ pub fn update_location(conn: &Connection, id: i64, name: &str, qth: &str, active
         )
         .optional()
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("nie ma lokalizacji {id}"))?;
+        .ok_or_else(|| tr!("no location {id}", "nie ma lokalizacji {id}"))?;
     let patch = linked && (name != old_name || qth.trim() != old_qth);
     let now = now_iso();
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
@@ -680,17 +682,17 @@ pub fn update_location(conn: &Connection, id: i64, name: &str, qth: &str, active
                 wavelog_patch = CASE WHEN ?5 THEN 1 ELSE wavelog_patch END, updated_at = ?6 WHERE id = ?1",
         rusqlite::params![id, name, qth.trim(), active, patch, now],
     )
-    .map_err(|e| format!("lokalizacja: {e}"))?;
+    .map_err(|e| tr!("location: {e}", "lokalizacja: {e}"))?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(patch)
 }
 
-/// Usunięcie lokalizacji (24.11, Marek) — tylko bez łączności (dopasowanie jak w `list_locations`: znak, 6 znaków lokatora,
-/// POTA/WWFF/SOTA). Domyślna ★ przechodzi na lokalizację znaku z największą liczbą łączności. Stacji w Wavelogu nie rusza
-/// (DELETE /station kasuje jej łączności; token i tak nie ma station:delete) — jeśli stacja nadal tam jest, synchronizacja
-/// odtworzy lokalizację; okno o tym ostrzega.
+/// Location deletion — only without QSOs (matched as in `list_locations`: callsign, 6 grid characters, POTA/WWFF/SOTA).
+/// The default ★ moves to the callsign's location with the most QSOs. The Wavelog station is left alone (DELETE /station
+/// wipes its QSOs; the token has no station:delete anyway) — if the station is still there, sync will recreate the
+/// location; the window warns about it.
 pub fn delete_location(conn: &Connection, id: i64) -> Result<(), String> {
-    let n: i64 = list_locations(conn)?.iter().find(|l| l.id == id).map(|l| l.qsos).ok_or_else(|| format!("nie ma lokalizacji {id}"))?;
+    let n: i64 = list_locations(conn)?.iter().find(|l| l.id == id).map(|l| l.qsos).ok_or_else(|| tr!("no location {id}", "nie ma lokalizacji {id}"))?;
     if n > 0 {
         return Err(format!("loc.err.used|{n}"));
     }
@@ -714,11 +716,11 @@ fn migrate_v1(conn: &Connection) -> Result<(), String> {
         "BEGIN;
         CREATE TABLE IF NOT EXISTS qso (
             id              INTEGER PRIMARY KEY,
-            uuid            TEXT NOT NULL UNIQUE,      -- stały identyfikator (synchronizacja, powiązania)
-            station_callsign TEXT NOT NULL,            -- mój znak (profil)
+            uuid            TEXT NOT NULL UNIQUE,      -- permanent identifier (sync, links)
+            station_callsign TEXT NOT NULL,            -- my callsign (profile)
             operator        TEXT,
             call            TEXT NOT NULL,
-            start_utc       TEXT NOT NULL,             -- ISO 8601, UTC, z „Z”
+            start_utc       TEXT NOT NULL,             -- ISO 8601, UTC, with Z
             end_utc         TEXT,
             freq_mhz        REAL,
             band            TEXT,
@@ -737,18 +739,18 @@ fn migrate_v1(conn: &Connection) -> Result<(), String> {
             my_pota_ref     TEXT, my_wwff_ref TEXT, my_sota_ref TEXT, my_sig TEXT, my_sig_info TEXT,
             comment         TEXT,
             notes           TEXT,
-            adif_extra      TEXT NOT NULL DEFAULT '{}', -- pozostałe pola ADIF (JSON, nazwy małymi literami)
-            group_uuid      TEXT,                       -- wspólne QSO zapisane na kilka znaków
+            adif_extra      TEXT NOT NULL DEFAULT '{}', -- other ADIF fields (JSON, lower-case names)
+            group_uuid      TEXT,                       -- one QSO saved under several callsigns
             wavelog_id      INTEGER,
             wavelog_station_id INTEGER,
             sync_state      TEXT NOT NULL DEFAULT 'local', -- local | queued | synced | conflict | error
             sync_version    INTEGER NOT NULL DEFAULT 0,
             udp_sent_at     TEXT,
             source          TEXT NOT NULL,              -- manual | qlog | adif | wavelog
-            source_ref      TEXT,                       -- np. id łączności w QLogu
+            source_ref      TEXT,                       -- e.g. QSO id in QLog
             created_at      TEXT NOT NULL,
             updated_at      TEXT NOT NULL,
-            deleted_at      TEXT                        -- usunięcie = znacznik, do potwierdzenia przez Wavelog
+            deleted_at      TEXT                        -- deletion = marker, to be confirmed by Wavelog
         );
         CREATE UNIQUE INDEX IF NOT EXISTS qso_source ON qso(source, source_ref) WHERE source_ref IS NOT NULL;
         CREATE INDEX IF NOT EXISTS qso_start ON qso(start_utc);
@@ -757,11 +759,11 @@ fn migrate_v1(conn: &Connection) -> Result<(), String> {
         PRAGMA user_version = 1;
         COMMIT;",
     )
-    .map_err(|e| format!("tworzenie schematu: {e}"))?;
+    .map_err(|e| tr!("creating the schema: {e}", "tworzenie schematu: {e}"))?;
     Ok(())
 }
 
-/// Czas z QLoga („2026-10-12T10:28:16.318+00:00” albo „…Z”) → „2026-10-12T10:28:16.318Z”.
+/// Time from QLog ("2026-10-12T10:28:16.318+00:00" or "…Z") → "2026-10-12T10:28:16.318Z".
 pub fn to_utc_iso(s: &str) -> Option<String> {
     let t = chrono::DateTime::parse_from_rfc3339(s.trim()).ok()?;
     Some(t.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
@@ -799,7 +801,7 @@ pub fn stats(conn: &Connection) -> Result<Stats, String> {
     Ok(Stats { total, by_station, first, last })
 }
 
-/// Łączności dla interfejsu, w kształcie, którego używa makieta (app.js).
+/// QSOs for the UI, in the shape the mock-up uses (app.js).
 const QSO_COLS: &str = "start_utc, coalesce(end_utc, start_utc), call, band, mode, submode, freq_mhz,
                     rst_sent, rst_rcvd, station_callsign, name, qth, grid, country,
                     pota_ref, wwff_ref, sota_ref, iota, sig, sig_info, comment, sync_state, tx_pwr, uuid, group_uuid, sync_error, source,
@@ -815,7 +817,7 @@ pub fn list_qsos(conn: &Connection, limit: i64) -> Result<Vec<serde_json::Value>
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
-/// Jedna łączność w formacie list_qsos (np. dopisana z WSJT-X — zdarzenie do okna).
+/// One QSO in the list_qsos format (e.g. added from WSJT-X — event to the window).
 pub fn qso_json(conn: &Connection, uuid: &str) -> Result<serde_json::Value, String> {
     conn.query_row(&format!("SELECT {QSO_COLS} FROM qso WHERE uuid = ?1"), [uuid], qso_row).map_err(|e| e.to_string())
 }
@@ -837,25 +839,25 @@ fn qso_row(r: &rusqlite::Row) -> rusqlite::Result<serde_json::Value> {
                 "sync_error": r.get::<_, Option<String>>(25)?,
                 "tx_pwr": r.get::<_, Option<f64>>(22)?,
                 "uuid": s(r, 23)?, "group_uuid": r.get::<_, Option<String>>(24)?,
-                // kraj DXCC (numer ADIF; z importu QLoga — dla nowych liczy okno z cty.csv)
+                // DXCC country (ADIF number; from the QLog import — for new ones the window computes it from cty.csv)
                 "dxcc": r.get::<_, Option<i64>>(28)?,
-                // moja lokalizacja (lokator i referencje) — okno dopasowuje ją do lokalizacji znaku (kolumna „Lokalizacja”, 24.11)
+                // my location (grid and references) — the window matches it to the callsign's location ("Location" column)
                 "my_grid": s(r, 29)?, "my_pota": s(r, 30)?, "my_wwff": s(r, 31)?, "my_sota": s(r, 32)?, "my_sig": s(r, 33)?, "my_sig_info": s(r, 34)?,
-                // powiązana z łącznością w Wavelogu — znak stacji bez zmiany w oknie edycji i zmianie masowej (29.11)
+                // linked to a QSO in Wavelog — station callsign locked in the edit window and in bulk change
                 "linked": r.get::<_, bool>(36)?,
-                // operator — przypisanie znaków do operatorów z historii (Ustawienia → Znaki i lokalizacje, 26.11)
+                // operator — assigning callsigns to operators from history (Settings → Callsigns and locations)
                 "operator": s(r, 35)?,
             }))
         }
     }
 }
 
-/// Źródła, których nowe łączności („local”) idą do Waveloga same: okno i WSJT-X. Z importu — tylko po decyzji.
+/// Sources whose new QSOs ("local") go to Wavelog on their own: the window and WSJT-X. From an import — only after a decision.
 pub fn sendable_source(source: &str) -> bool {
     matches!(source, "manual" | "wsjtx")
 }
 
-/// Pasmo ADIF z częstotliwości (MHz); poza pasmami — pusty.
+/// ADIF band from frequency (MHz); outside the bands — empty.
 pub fn band_of(mhz: f64) -> String {
     const B: &[(f64, f64, &str)] = &[(0.1357, 0.1378, "2190m"), (0.472, 0.479, "630m"), (1.8, 2.0, "160m"), (3.5, 4.0, "80m"),
         (5.06, 5.45, "60m"), (7.0, 7.3, "40m"), (10.1, 10.15, "30m"), (14.0, 14.35, "20m"), (18.068, 18.168, "17m"), (21.0, 21.45, "15m"),
@@ -864,8 +866,8 @@ pub fn band_of(mhz: f64) -> String {
     B.iter().find(|(a, b, _)| mhz >= *a && mhz <= *b).map(|x| x.2.to_string()).unwrap_or_default()
 }
 
-/// Stan wysyłki dla interfejsu (kolumna „Wavelog”): ok ✓, wait ⏳, off —, hold ? (do decyzji), conflict ⚠, err ✗,
-/// noacc — (czeka, ale znak stacji nie ma konta Waveloga — nic jej nie wyśle; wcześniej mylące ⏳).
+/// Upload state for the UI ("Wavelog" column): ok ✓, wait ⏳, off —, hold ? (to decide), conflict ⚠, err ✗,
+/// noacc — (waiting, but the station callsign has no Wavelog account — nothing will send it; previously a misleading ⏳).
 pub fn ui_sync_state(state: &str, source: &str, has_account: bool) -> &'static str {
     if !has_account && matches!(state, "local" | "send" | "queued" | "error") && (state != "local" || sendable_source(source)) {
         return "noacc";
@@ -876,12 +878,12 @@ pub fn ui_sync_state(state: &str, source: &str, has_account: bool) -> &'static s
         "error" => "err",
         "off" => "off",
         "hold" | "missing" => "hold",
-        "local" if !sendable_source(source) => "off", // z importu, bez stacji w Wavelogu — nigdzie nie pójdzie
+        "local" if !sendable_source(source) => "off", // from an import, no station in Wavelog — goes nowhere
         _ => "wait",
     }
 }
 
-/// Łączność z interfejsu (nazwy pól jak w app.js).
+/// QSO from the UI (field names as in app.js).
 #[derive(serde::Deserialize, Debug)]
 pub struct QsoIn {
     pub start_time: String,
@@ -907,9 +909,9 @@ pub struct QsoIn {
     pub comment: Option<String>,
     pub group_uuid: Option<String>,
     pub location_id: Option<i64>,
-    /// przełącznik „Wavelog” przy zapisie: false = nie wysyłać (stan „off”); brak = wysyłać
+    /// "Wavelog" switch when saving: false = do not send (state "off"); absent = send
     pub wavelog: Option<bool>,
-    /// operator z rekordu (WSJT-X: OPERATOR); brak — z konta stacji (`account.operator`), inaczej znak stacji
+    /// operator from the record (WSJT-X: OPERATOR); absent — from the station's account (`account.operator`), else the station callsign
     #[serde(default)]
     pub operator: Option<String>,
 }
@@ -921,31 +923,31 @@ fn opt(s: &Option<String>) -> Option<&str> {
 fn check(q: &QsoIn) -> Result<(String, Option<String>), String> {
     let call = q.callsign.trim().to_uppercase();
     if call.is_empty() {
-        return Err("brak znaku korespondenta".into());
+        return Err(tr!("missing the contacted station's callsign", "brak znaku korespondenta"));
     }
     if q.st.trim().is_empty() {
-        return Err("brak mojego znaku (profilu)".into());
+        return Err(tr!("missing my callsign (profile)", "brak mojego znaku (profilu)"));
     }
-    let start = to_utc_iso(&q.start_time).ok_or_else(|| format!("zły czas początku: {}", q.start_time))?;
+    let start = to_utc_iso(&q.start_time).ok_or_else(|| tr!("bad start time: {}", "zły czas początku: {}", q.start_time))?;
     let end = match q.end_time.as_deref() {
-        Some(e) if !e.trim().is_empty() => Some(to_utc_iso(e).ok_or_else(|| format!("zły czas końca: {e}"))?),
+        Some(e) if !e.trim().is_empty() => Some(to_utc_iso(e).ok_or_else(|| tr!("bad end time: {e}", "zły czas końca: {e}"))?),
         _ => None,
     };
     let _ = call;
     Ok((start, end))
 }
 
-/// Nowa łączność — jedna transakcja; zwraca uuid.
+/// New QSO — one transaction; returns the uuid.
 pub fn add_qso(conn: &Connection, q: &QsoIn) -> Result<String, String> {
     add_qso_src(conn, q, "manual")
 }
 
-/// Nowa łączność z podanym źródłem (manual — okno, wsjtx — UDP z WSJT-X).
+/// New QSO with the given source (manual — the window, wsjtx — UDP from WSJT-X).
 pub fn add_qso_src(conn: &Connection, q: &QsoIn, source: &str) -> Result<String, String> {
     let (start, end) = check(q)?;
     let uuid = uuid::Uuid::new_v4().to_string();
     let now = now_iso();
-    // moje dane (lokator, referencje aktywacji) z wybranej lokalizacji — musi należeć do tego samego znaku
+    // my data (grid, activation references) from the chosen location — it must belong to the same callsign
     let loc: Option<(String, String, String, String, String, String)> = match q.location_id {
         Some(id) => Some(
             conn.query_row(
@@ -953,7 +955,7 @@ pub fn add_qso_src(conn: &Connection, q: &QsoIn, source: &str) -> Result<String,
                 rusqlite::params![id, q.st.trim().to_uppercase()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
             )
-            .map_err(|_| format!("lokalizacja {id} nie należy do znaku {}", q.st))?,
+            .map_err(|_| tr!("location {id} does not belong to callsign {}", "lokalizacja {id} nie należy do znaku {}", q.st))?,
         ),
         None => None,
     };
@@ -977,16 +979,16 @@ pub fn add_qso_src(conn: &Connection, q: &QsoIn, source: &str) -> Result<String,
             if q.wavelog == Some(false) { "off" } else { "local" }, source
         ],
     )
-    .map_err(|e| format!("zapis łączności: {e}"))?;
-    // operator: z rekordu; brak — operator konta, do którego należy lokalizacja (token klubowy); inaczej znak stacji
+    .map_err(|e| tr!("saving the QSO: {e}", "zapis łączności: {e}"))?;
+    // operator: from the record; absent — the operator of the location's account (club token); else the station callsign
     let acc_op: Option<String> = match q.location_id {
         Some(id) => conn
             .query_row("SELECT a.operator FROM location l JOIN account a ON a.id = l.account_id WHERE l.id = ?1 AND a.removed_at IS NULL", [id], |r| r.get(0))
             .unwrap_or(None),
         None => None,
     };
-    // znak z osobistym kontem Waveloga (SQ8BWM, SQ8BWA) — operator zawsze ten znak, także gdy rekord WSJT-X podaje innego
-    // (23.11, Marek: „SQ8BWM — operator SQ8BWM zawsze, SQ8BWA — operator SQ8BWA zawsze”)
+    // a callsign with a personal Wavelog account (SQ8BWM, SQ8BWA) — the operator is always that callsign, even when the
+    // WSJT-X record names another
     let personal: bool = conn
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM account WHERE upper(owner) = upper(?1) AND coalesce(trim(operator), '') = '' AND removed_at IS NULL)",
@@ -996,24 +998,24 @@ pub fn add_qso_src(conn: &Connection, q: &QsoIn, source: &str) -> Result<String,
         .unwrap_or(false);
     let chosen = if personal { None } else { opt(&q.operator).map(str::to_uppercase).or_else(|| acc_op.filter(|o| !o.trim().is_empty()).map(|o| o.trim().to_uppercase())) };
     if let Some(op) = chosen {
-        conn.execute("UPDATE qso SET operator = ?2 WHERE uuid = ?1", rusqlite::params![uuid, op]).map_err(|e| format!("zapis operatora: {e}"))?;
+        conn.execute("UPDATE qso SET operator = ?2 WHERE uuid = ?1", rusqlite::params![uuid, op]).map_err(|e| tr!("saving the operator: {e}", "zapis operatora: {e}"))?;
     }
     let a = |v: &Option<String>| opt(v).and_then(crate::adif::to_ascii);
     conn.execute(
         "UPDATE qso SET name_ascii = ?2, qth_ascii = ?3, comment_ascii = ?4 WHERE uuid = ?1",
         rusqlite::params![uuid, a(&q.name), a(&q.qth), a(&q.comment)],
     )
-    .map_err(|e| format!("zapis łączności (wersja ASCII): {e}"))?;
+    .map_err(|e| tr!("saving the QSO (ASCII version): {e}", "zapis łączności (wersja ASCII): {e}"))?;
     Ok(uuid)
 }
 
-/// Zmiana łączności; pola spoza formularza (adif_extra, my_*, operator) zostają nietknięte. Zgodna z Wavelogiem
-/// (i ta, której wysłanie zmiany się nie udało) → „queued”; pozostałe stany zostają (decyzje, „nie wysyłać”, konflikt).
-/// Zwraca stan wysyłki dla interfejsu.
+/// QSO change; fields outside the form (adif_extra, my_*, operator) stay untouched. In sync with Wavelog (and one whose
+/// change upload failed) → "queued"; other states stay (decisions, "don't send", conflict).
+/// Returns the upload state for the UI.
 pub fn update_qso(conn: &Connection, uuid: &str, q: &QsoIn) -> Result<&'static str, String> {
     let (start, end) = check(q)?;
-    // znak stacji łączności już w Wavelogu — bez zmiany (29.11, Marek: „zablokuj na razie”): PATCH nie przenosi łączności do logu
-    // innego konta, zmiana zostałaby tylko tutaj; docelowo przeniesienie (najpierw wysyłka na nowe konto, potem usunięcie ze starego)
+    // station callsign of a QSO already in Wavelog — locked for now: PATCH does not move a QSO to another account's log,
+    // the change would stay only here; eventually a move (first upload to the new account, then delete from the old one)
     let linked: Option<String> = conn
         .query_row("SELECT station_callsign FROM qso WHERE uuid = ?1 AND wavelog_id IS NOT NULL AND deleted_at IS NULL", [uuid], |r| r.get(0))
         .optional()
@@ -1029,7 +1031,7 @@ pub fn update_qso(conn: &Connection, uuid: &str, q: &QsoIn) -> Result<&'static s
                     mode = ?8, submode = ?9, rst_sent = ?10, rst_rcvd = ?11, tx_pwr = coalesce(?12, tx_pwr), name = ?13,
                     qth = ?14, grid = ?15, pota_ref = ?16, wwff_ref = ?17, sota_ref = ?18, iota = ?19, sig = ?20,
                     sig_info = ?21, comment = ?22, updated_at = ?23, sync_version = sync_version + 1,
-                    -- zmienione imię / QTH / komentarz: wersja ASCII od nowa; niezmienione — zostaje (np. ta z QLoga)
+                    -- changed name / QTH / comment: ASCII version recomputed; unchanged — kept (e.g. the one from QLog)
                     name_ascii = CASE WHEN coalesce(name, '') <> coalesce(?13, '') THEN ?24 ELSE name_ascii END,
                     qth_ascii = CASE WHEN coalesce(qth, '') <> coalesce(?14, '') THEN ?25 ELSE qth_ascii END,
                     comment_ascii = CASE WHEN coalesce(comment, '') <> coalesce(?22, '') THEN ?26 ELSE comment_ascii END,
@@ -1045,9 +1047,9 @@ pub fn update_qso(conn: &Connection, uuid: &str, q: &QsoIn) -> Result<&'static s
                 opt(&q.comment).and_then(crate::adif::to_ascii)
             ],
         )
-        .map_err(|e| format!("zmiana łączności: {e}"))?;
+        .map_err(|e| tr!("changing the QSO: {e}", "zmiana łączności: {e}"))?;
     if n != 1 {
-        return Err(format!("nie ma łączności {uuid} (albo jest usunięta)"));
+        return Err(tr!("no QSO {uuid} (or it is deleted)", "nie ma łączności {uuid} (albo jest usunięta)"));
     }
     let (st, src, acc): (String, String, bool) = conn
         .query_row(
@@ -1060,14 +1062,14 @@ pub fn update_qso(conn: &Connection, uuid: &str, q: &QsoIn) -> Result<&'static s
     Ok(ui_sync_state(&st, &src, acc))
 }
 
-/// Usunięcie = znacznik (do potwierdzenia przez Wavelog przy synchronizacji). Wszystkie albo żadna.
+/// Deletion = marker (to be confirmed by Wavelog on sync). All or none.
 pub fn delete_qsos(conn: &mut Connection, uuids: &[String]) -> Result<usize, String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let now = now_iso();
     let mut n = 0;
     {
         let mut st = tx
-            // powiązana z Wavelogiem → kolejka (usunięcie pójdzie przy synchronizacji); niewysłana zostaje „local”
+            // linked to Wavelog → queue (the deletion goes out on sync); an unsent one stays "local"
             .prepare("UPDATE qso SET deleted_at = ?2, updated_at = ?2, sync_version = sync_version + 1,
                              sync_state = CASE WHEN wavelog_id IS NOT NULL THEN 'queued' ELSE sync_state END,
                              sync_conflict = NULL
@@ -1078,13 +1080,13 @@ pub fn delete_qsos(conn: &mut Connection, uuids: &[String]) -> Result<usize, Str
         }
     }
     if n != uuids.len() {
-        return Err(format!("usuniętych {n} z {} — nic nie zmieniono", uuids.len())); // tx bez commit = wycofanie
+        return Err(tr!("deleted {n} of {} — nothing changed", "usuniętych {n} z {} — nic nie zmieniono", uuids.len())); // tx without commit = rollback
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(n)
 }
 
-/// Język formatu czasu z systemu: LC_ALL, potem LC_TIME, potem LANG („pl_PL.UTF-8” → „pl-PL”).
+/// Time format language from the system: LC_ALL, then LC_TIME, then LANG ("pl_PL.UTF-8" → "pl-PL").
 pub fn system_locale() -> String {
     ["LC_ALL", "LC_TIME", "LANG"]
         .iter()
@@ -1108,10 +1110,10 @@ mod tests {
         }
     }
 
-    /// Operator: znak z kontem osobistym — zawsze on; inaczej z rekordu > z konta stacji (token klubowy) > znak stacji;
-    /// stan „noacc” dla znaku bez konta Waveloga.
+    /// Operator: a callsign with a personal account — always itself; otherwise from the record > from the station's
+    /// account (club token) > the station callsign; state "noacc" for a callsign without a Wavelog account.
     #[test]
-    fn operator_i_brak_konta() {
+    fn operator_and_no_account() {
         let dir = std::env::temp_dir().join(format!("logger-test-operator-{}-{}", std::process::id(), now_iso().replace(':', "")));
         let conn = open(&dir.join("log.sqlite")).unwrap();
         conn.execute_batch(
@@ -1126,40 +1128,40 @@ mod tests {
         .unwrap();
         let op = |u: &str| conn.query_row("SELECT operator FROM qso WHERE uuid = ?1", [u], |r| r.get::<_, String>(0)).unwrap();
         let a = add_qso(&conn, &q("SN0LPU", "TE5TA", Some(1), None)).unwrap();
-        assert_eq!(op(&a), "SQ8BWM", "z konta klubowego");
+        assert_eq!(op(&a), "SQ8BWM", "from the club account");
         let b = add_qso_src(&conn, &q("SN0LPU", "TE5TB", Some(1), Some("sq8bwa")), "wsjtx").unwrap();
-        assert_eq!(op(&b), "SQ8BWA", "z rekordu (WSJT-X)");
+        assert_eq!(op(&b), "SQ8BWA", "from the record (WSJT-X)");
         let c = add_qso(&conn, &q("SN8N", "TE5TC", Some(2), None)).unwrap();
-        assert_eq!(op(&c), "SN8N", "bez konta — znak stacji");
+        assert_eq!(op(&c), "SN8N", "no account — station callsign");
         let d = add_qso_src(&conn, &q("SQ8BWM", "TE5TD", Some(3), Some("SQ8BWA")), "wsjtx").unwrap();
-        assert_eq!(op(&d), "SQ8BWM", "konto osobiste — zawsze znak stacji, mimo innego operatora w rekordzie");
+        assert_eq!(op(&d), "SQ8BWM", "personal account — always the station callsign despite another operator in the record");
         let st = |u: &str| qso_json(&conn, u).unwrap()["sync"].as_str().unwrap().to_string();
         assert_eq!(st(&a), "wait");
-        assert_eq!(st(&c), "noacc", "znak bez konta Waveloga — nie ⏳");
+        assert_eq!(st(&c), "noacc", "callsign without a Wavelog account — not ⏳");
         assert_eq!(update_qso(&conn, &c, &q("SN8N", "TE5TC", Some(2), None)).unwrap(), "noacc");
-        // znak stacji łączności już w Wavelogu — bez zmiany (29.11); niewysłanej — zmiana dozwolona
+        // station callsign of a QSO already in Wavelog — locked; of an unsent one — change allowed
         conn.execute("UPDATE qso SET wavelog_id = 777, wavelog_account_id = 2, sync_state = 'synced' WHERE uuid = ?1", [&d]).unwrap();
         let e = update_qso(&conn, &d, &q("SQ8BWA", "TE5TD", Some(3), None)).unwrap_err();
         assert!(e.starts_with("qso.err.st_linked|SQ8BWM"), "{e}");
         assert_eq!(conn.query_row("SELECT station_callsign FROM qso WHERE uuid = ?1", [&d], |r| r.get::<_, String>(0)).unwrap(), "SQ8BWM");
-        assert!(update_qso(&conn, &d, &q("SQ8BWM", "TE5TE", Some(3), None)).is_ok(), "ten sam znak, inna zmiana — dozwolona");
-        assert!(update_qso(&conn, &c, &q("SN0LPU", "TE5TC", Some(2), None)).is_ok(), "niewysłana — zmiana znaku dozwolona");
+        assert!(update_qso(&conn, &d, &q("SQ8BWM", "TE5TE", Some(3), None)).is_ok(), "same callsign, another change — allowed");
+        assert!(update_qso(&conn, &c, &q("SN0LPU", "TE5TC", Some(2), None)).is_ok(), "unsent — callsign change allowed");
     }
 
-    /// Pusta baza (pierwsze uruchomienie): otwiera się, ma schemat, a interfejs dostaje zero lokalizacji i łączności
-    /// (= stan „brak profilu” w app.js; test31 makiety sprawdza drugą stronę). Plik w nowym katalogu w /tmp.
+    /// Empty database (first run): it opens, has the schema, and the UI gets zero locations and QSOs (= the "no profile"
+    /// state in app.js; the mock-up's test31 checks the other side). File in a new directory in /tmp.
     #[test]
-    fn pusta_baza() {
+    fn empty_database() {
         let dir = std::env::temp_dir().join(format!("logger-test-pusta-{}-{}", std::process::id(), now_iso().replace(':', "")));
         let path = dir.join("log.sqlite");
         assert!(!path.exists());
-        let conn = open(&path).expect("otwarcie pustej bazy");
+        let conn = open(&path).expect("opening an empty database");
         assert!(list_locations(&conn).unwrap().is_empty());
         assert!(list_qsos(&conn, 1_000_000).unwrap().is_empty());
         assert_eq!(seed_locations(&conn).unwrap(), 0);
         assert!(list_locations(&conn).unwrap().is_empty());
         drop(conn);
-        let conn = open(&path).expect("ponowne otwarcie (migracje już wykonane)");
+        let conn = open(&path).expect("reopening (migrations already done)");
         assert!(list_locations(&conn).unwrap().is_empty());
     }
 }

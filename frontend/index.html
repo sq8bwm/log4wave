@@ -9,19 +9,19 @@
     --text: #e6e6e6; --dim: #9aa0a6; --accent: #4f9cf0; --ok: #57c26b; --warn: #e3b341; --hit: #f0c674; --bad: #e5534b;
     --input: #18191c; --row2: #26282c; --hover: #2c3a4f; --topbar: #15161a;
     --tpota: #7fdc93; --twwff: #7cc4ef; --tsota: #f0c477; --tiota: #c3a3f0; --tsig: #cfcfcf;
-    /* czcionki (ustawienia → Ogólne): tekst oraz znaki i liczby; Segoe UI / Consolas — Windows, Helvetica Neue / Menlo — macOS (bez Noto i DejaVu) */
+    /* fonts (settings → General): text, and callsigns and numbers; Segoe UI / Consolas — Windows, Helvetica Neue / Menlo — macOS (no Noto or DejaVu) */
     --font-ui: "Noto Sans", "DejaVu Sans", "Segoe UI", "Helvetica Neue", sans-serif; --font-mono: "DejaVu Sans Mono", Consolas, Menlo, monospace;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font-style: normal; font-weight: normal; font-size: 14px; line-height: 1.35; font-family: var(--font-ui);
          height: 100vh; display: grid; grid-template-rows: auto auto 1fr auto;
-         min-width: 1200px; min-height: 600px; }   /* jak minimalne okno aplikacji (tauri.conf.json) — niżej układ by się nakładał */
+         min-width: 1200px; min-height: 600px; }   /* same as the app's minimum window (tauri.conf.json) — any smaller and the layout would overlap */
   input, select, button { font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--line);
          border-radius: 4px; padding: 4px 6px; }
   input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   button { background: var(--panel2); cursor: pointer; }
   input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
-  /* listy rozwijane i paski przewijania w kolorach skórki (WebKit rysuje je inaczej niż Chrome) */
+  /* drop-down lists and scrollbars in skin colours (WebKit draws them differently from Chrome) */
   select { -webkit-appearance: none; appearance: none; background-color: var(--input); color: var(--text); padding-right: 24px;
            background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
            background-position: calc(100% - 14px) 55%, calc(100% - 9px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
@@ -34,12 +34,12 @@
   button:hover { border-color: var(--accent); }
   .meta { color: var(--dim); }
 
-  /* górny pasek: radio, profil, lokalizacja, dodatkowe znaki */
-  /* jeden wiersz (30.11, Marek: „żeby w domyślnej wielkości okna pasek się nie łamał”): przy braku miejsca najpierw węższa
-     lista lokalizacji (250 → 120 px); gdy i to za mało (wąskie okno, duże czcionki) — fitTop() w app.js włącza łamanie (.wrap) */
+  /* top bar: radio, profile, location, extra callsigns */
+  /* one row, so the bar does not wrap at the default window size: when space runs out the location list narrows first
+     (250 → 120 px); if that is not enough (narrow window, large fonts) fitTop() in app.js turns on wrapping (.wrap) */
   #top { display: flex; flex-wrap: nowrap; min-width: 0; row-gap: 6px; align-items: center; gap: 18px; padding: 8px 12px; background: var(--topbar); border-bottom: 1px solid var(--line); }
   #top.wrap { flex-wrap: wrap; }
-  #radio { display: flex; align-items: center; gap: 10px; flex: none; }   /* odstępy 12 → 10, 8 → 6 (30.11): jeden wiersz przy 1500 px także bez radia (listy + ostrzeżenie) */
+  #radio { display: flex; align-items: center; gap: 10px; flex: none; }   /* gaps 12 → 10, 8 → 6: one row at 1500 px also without a radio (lists + warning) */
   #radio .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); display: inline-block; align-self: center; }
   #freq { font-style: normal; font-weight: 600; font-size: 22px; line-height: 1; font-family: var(--font-mono); letter-spacing: 1px; cursor: text; }
   #freq input { font: inherit; width: 9.5em; padding: 0 4px; }
@@ -53,43 +53,43 @@
   #freq .d { cursor: ns-resize; border-radius: 2px; }
   #freq .d:hover { background: var(--hover); color: var(--hit); }
   #freq input { font: inherit; width: 8em; padding: 0 4px; }
-  /* gałka jak ikona programu (29.11, Marek: „gałka z niebieską świecącą obwódką i kreską zamiast kropki”): gruby pierścień
-     w kolorze akcentu z poświatą, ciemny środek, kreska koloru wskaźnika od brzegu do środka — obraca się przy strojeniu */
+  /* knob like the program icon (glowing blue rim, a line instead of a dot): thick ring
+     in the accent colour with a glow, dark centre, a line in the marker colour from the rim inwards — rotates while tuning */
   button.ico { padding: 1px 5px; line-height: 0; display: inline-flex; align-items: center; justify-content: center; }
   #qsave { color: var(--accent); }
   #knob { width: 34px; height: 34px; border-radius: 50%; border: 5px solid var(--accent); position: relative; cursor: grab; align-self: center;
           background: var(--bg); box-shadow: 0 0 7px color-mix(in srgb, var(--accent) 70%, transparent); flex: none; touch-action: none; box-sizing: border-box; }
-  #knob .mark { position: absolute; left: 50%; top: -2px; width: 4px; height: 12px; margin-left: -2px; background: var(--hit); border-radius: 1px; }   /* 29.11: pośrednio (14px — do środka, 10px — za krótka; Marek: „dokładnie coś pośredniego”) */
+  #knob .mark { position: absolute; left: 50%; top: -2px; width: 4px; height: 12px; margin-left: -2px; background: var(--hit); border-radius: 1px; }   /* in between: 14px reached the centre, 10px was too short */
   #knob:active { cursor: grabbing; }
-  /* zasilanie radia (25.11): kolor = stan — zielony włączone, szary wyłączone, żółty w trakcie / nieznany */
+  /* radio power: colour = state — green on, grey off, yellow switching / unknown */
   #pwrbtn { padding: 0 6px; font-size: 15px; line-height: 22px; border-radius: 50%; width: 26px; height: 26px; color: var(--dim); }
   #pwrbtn.on { color: var(--ok); border-color: var(--ok); } #pwrbtn.pending { color: var(--warn); border-color: var(--warn); }
-  /* nadawanie (25.11): napis TX, gdy przypisane; w czasie nadawania gałka czerwona */
+  /* transmit: TX label when assigned; the knob turns red while transmitting */
   #knobtx { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
     color: var(--dim); pointer-events: none; letter-spacing: .5px; }
-  /* nadawanie (29.11, Marek): czerwony tylko pierścień i poświata, środek jak zwykle */
+  /* transmit: only the ring and glow turn red, the centre stays as usual */
   #knob.txon { border-color: var(--bad); box-shadow: 0 0 10px var(--bad); }
-  #knob.hastx .mark { top: -5px; height: 7px; }   /* krótsza kreska na pierścieniu — nie zachodzi na „TX” */
+  #knob.hastx .mark { top: -5px; height: 7px; }   /* shorter line on the ring — does not overlap "TX" */
   #knob.txon #knobtx { color: var(--bad); }
   #kstep { padding: 1px 6px; font-size: 12px; align-self: center; }
-  /* pasek radia: małe listy bez strzałki (w WebKicie nachodziła na wartość), rozwijają się kliknięciem jak zwykle */
+  /* radio bar: small lists without an arrow (in WebKit it overlapped the value), they still open on click */
   #kstep, #radioedit select { background-image: none; padding-right: 6px; }
   #timebox.manualtime input { border-color: var(--warn); color: var(--warn); }
   input.ro { color: var(--dim); background: var(--panel); cursor: default; }
   #qtime.ro, #qdur { cursor: pointer; }
   #qtime.flash { animation: flash 1s ease-out; }
   input.badval { border-color: var(--bad) !important; color: var(--bad) !important; }
-  select.noprof:disabled { border-color: var(--warn); color: var(--warn); opacity: 1; }   /* pusta baza: brak profilu */
-  /* synchronizacja: przycisk z liczbą spraw do decyzji, raport i lista decyzji */
+  select.noprof:disabled { border-color: var(--warn); color: var(--warn); opacity: 1; }   /* empty database: no profile */
+  /* sync: button with the number of items awaiting a decision, report and decision list */
   #syncbtn { position: relative; padding: 2px 7px; margin-left: -4px; }
-  /* przełączniki wysyłki (28.11): włączony — kolor, wyłączony — szary i przygaszony */
+  /* upload toggles: on — coloured, off — grey and dimmed */
   .tog { padding: 1px 5px; line-height: 1; }
   #wltog img { width: 18px; height: 18px; vertical-align: middle; display: block; }
   #wltog.off img { filter: grayscale(1); opacity: .4; }
   #udptog { font-size: 11px; font-weight: 700; padding: 3px 5px; color: var(--ok); border-color: var(--ok); }
   #udptog.off { color: var(--dim); border-color: var(--line); text-decoration: line-through; }
   #syncbtn.run { color: var(--accent); border-color: var(--accent); }
-  /* liczba spraw do decyzji — osobny przycisk (20.11: wewnątrz ⟳ łatwo było trafić w liczbę zamiast w synchronizację) */
+  /* number of items awaiting a decision — a separate button (inside ⟳ it was easy to hit the number instead of sync) */
   #syncbadge { color: var(--warn); border-color: var(--warn); font-weight: 700; padding: 2px 6px; margin-left: -4px; }
   #syncstat { margin-left: 14px; }
   #udpstat { margin-left: 14px; cursor: pointer; } #udpstat.bad { color: var(--bad); }
@@ -128,7 +128,7 @@
   .decsec .rows label input { width: auto; }
   .wlform { display: grid; grid-template-columns: 2fr 1fr; gap: 6px; align-items: end; margin-top: 8px; }
   .wlform + .wlform { grid-template-columns: 1fr 2fr auto; margin-top: 4px; }
-  /* konta Waveloga jako karty, pogrupowane według operatora (27.11) */
+  /* Wavelog accounts as cards, grouped by operator */
   .wlgroup { margin: 4px 0 10px; }
   .wlop { font-weight: 600; color: var(--accent); margin: 6px 0 4px; }
   .wlcard { border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; margin: 4px 0; background: var(--panel); }
@@ -136,7 +136,7 @@
   .wlhead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .wlfoot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-top: 4px; }
   .wlbtns { white-space: nowrap; }
-  /* okno ustawień: działy po lewej, treść po prawej; zmiany działają od razu (bez „Zapisz”) */
+  /* settings window: sections on the left, content on the right; changes apply immediately (no "Save") */
   #setbg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; }
   #setbg[hidden] { display: none; }
   #setbox { width: min(900px, 92vw); height: min(620px, 88vh); display: grid; grid-template-rows: auto 1fr; padding: 12px 14px; }
@@ -208,14 +208,14 @@
   table.log tr.sel td { background: var(--hover) !important; box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
   #profiles { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
   #opbox:not([hidden]) { display: inline-flex; align-items: center; gap: 8px; }
-  #location { flex: 0 1 250px; min-width: 120px; max-width: 250px; }   /* 300 → 250: miejsce na ⟳ i liczbę spraw (test30); węższa — zamiast łamania paska */
+  #location { flex: 0 1 250px; min-width: 120px; max-width: 250px; }   /* 300 → 250: room for ⟳ and the item count (test30); narrower — instead of wrapping the bar */
   .popsel { position: relative; }
   #extrabtn { min-width: 30px; padding: 2px 8px; font-weight: 700; color: var(--dim); }
   #extrabtn.on { color: var(--bg); background: var(--hit); border-color: var(--hit); }
   .menu { position: absolute; top: 110%; z-index: 6; background: var(--panel2); border: 1px solid var(--line);
           border-radius: 4px; padding: 6px 10px; display: none; min-width: 170px; }
   .menu.open { display: block; }
-  /* lista rozwijana okna zamiast natywnej (26.11: WebKitGTK — lista GTK z przewijaniem od 7 pozycji, biała w ciemnym motywie) */
+  /* in-window drop-down instead of the native one (WebKitGTK: GTK list scrolls from 7 items, white in a dark theme) */
   .meta.tip { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
   #selpop { position: fixed; z-index: 50; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 0;
             overflow-y: auto; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
@@ -229,13 +229,13 @@
   #extramenu kbd { color: var(--dim); font-size: 11px; }
   #settings { color: var(--dim); }
 
-  /* środek: formularz + info */
+  /* middle: form + info */
   #middle { display: grid; grid-template-columns: var(--formcol, minmax(460px, 1.1fr)) minmax(0, 1fr); gap: 10px; padding: 10px 12px 0;
     position: relative; height: var(--midh, auto); box-sizing: border-box; min-height: 0; }
   #middle > .box { min-height: 0; }
   #infobox #info { overflow-y: auto; min-height: 0; }
-  /* granice do przeciągania (24.11, Marek): formularz | panel, górna część | log, log | spoty, dane | mapa/spoty;
-     rozmiary zapamiętane, dwuklik — domyślny */
+  /* draggable splitters: form | panel, upper part | log, log | spots, data | map/spots;
+     sizes are remembered, double-click — default */
   .grip { position: absolute; z-index: 5; } .grip:hover, .grip.drag { background: color-mix(in srgb, var(--accent) 55%, transparent); }
   .grip.v { cursor: col-resize; width: 8px; } .grip.h { cursor: row-resize; height: 8px; }
   #gripA { top: 10px; bottom: 0; left: calc(var(--formw, 0px) + 12px + 1px); }
@@ -260,16 +260,16 @@
   #helpbox table { border-collapse: collapse; width: 100%; }
   #helpbox td { padding: 3px 8px 3px 0; vertical-align: top; } #helpbox td:first-child { width: 210px; }
   #helpbox .close { float: right; }
-  a[data-url] { color: var(--accent); } a[data-url]:hover { text-decoration: none; }   /* linki do stron (przeglądarka systemu) — kolor skórki */
+  a[data-url] { color: var(--accent); } a[data-url]:hover { text-decoration: none; }   /* links to web pages (system browser) — skin colour */
 
   .tag { display: inline-block; border-radius: 3px; padding: 0 5px; font-style: normal; font-weight: 600; font-size: 11px; line-height: 17px; font-family: var(--font-mono); white-space: nowrap; }
   .tag i { font-style: normal; opacity: .75; margin-right: 4px; }
-  /* etykiety referencji: jeden kolor na program ze skórki; tło = ten kolor wmieszany w panel */
+  /* reference tags: one skin colour per programme; background = that colour mixed into the panel */
   .t-POTA { --c: var(--tpota); } .t-WWFF { --c: var(--twwff); } .t-SOTA { --c: var(--tsota); }
   .t-IOTA { --c: var(--tiota); } .t-SIG { --c: var(--tsig); } .t-BAD { --c: var(--bad); }
-  /* POTA z prefiksem spoza listy programów (29.11) — zapis możliwy, znacznik z ostrzeżeniem */
+  /* POTA with a prefix outside the programme list — can be saved, tag shows a warning */
   .tag.warn { outline: 1px dashed var(--warn); outline-offset: -1px; }
-  /* tekst domieszany do koloru tekstu skórki: w ciemnych jaśnieje, w jasnej ciemnieje — kontrast ≥ 4.5 w każdej */
+  /* text mixed into the skin's text colour: lighter in dark skins, darker in the light one — contrast ≥ 4.5 in each */
   .tag { background: color-mix(in srgb, var(--c) 18%, var(--panel)); color: color-mix(in srgb, var(--c) 65%, var(--text)); }
 
   #info h2 { margin: 0 0 4px; font-size: 22px; font-family: var(--font-mono); }
@@ -286,7 +286,7 @@
   #photobg img { max-width: 94vw; max-height: 88vh; border-radius: 4px; box-shadow: 0 4px 24px rgba(0,0,0,.6); }
   #photobg div { color: #ddd; }
   .new { color: var(--warn); font-weight: 600; }
-  /* panel korespondenta: szeroki — dane i mapa obok siebie; wąski — zakładki (zapytanie o szerokość samego panelu) */
+  /* contact panel: wide — data and map side by side; narrow — tabs (container query on the panel's own width) */
   #infobox { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; }
   #infotabs { display: flex; gap: 4px; margin-bottom: 8px; }
   #infotabs button { padding: 1px 10px; font-size: 12px; }
@@ -295,7 +295,7 @@
   #infowrap:not(.tab-map) #map { display: none; }
   #infowrap:not(.tab-spots) #spots { display: none; }
   #infowrap.tab-map #info, #infowrap.tab-spots #info { display: none; }
-  /* szeroki: dane zawsze, prawa kolumna — Mapa albo Spoty (przełącznik nad nią; bez clustra przełącznika nie ma) */
+  /* wide: data always, right column — Map or Spots (switch above it; no switch without a cluster) */
   @container (min-width: 620px) {
     #infotabs { justify-content: flex-end; }
     #infotabs button[data-tab="info"], #infotabs:not(.has-spots) { display: none; }
@@ -306,7 +306,7 @@
     #infowrap #info { display: block !important; }
     #infowrap:not(.tab-spots) #map { display: flex !important; }
     #infowrap.tab-spots #spots { display: flex !important; }
-    /* bez mapy (⚙ → Mapa): dane na całą szerokość; spoty w zakładce — stale w prawej kolumnie, bez przełącznika */
+    /* no map (⚙ → Map): data full width; spots tab — always in the right column, no switch */
     #infotabs.nomap { display: none; }
     #infowrap.nomap #map { display: none !important; }
     #infowrap.nomap:not(.spots-tab) { grid-template-columns: minmax(0, 1fr); }
@@ -315,13 +315,13 @@
   #infotabs.nomap button[data-tab="map"] { display: none; }
   #spots { flex-direction: column; min-height: 0; height: 100%; font-size: 12px; }
   #spots .head { color: var(--dim); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
-  /* wąski pas spotów (1.12, zrzut Marka: „7 spotów” w dwóch wierszach, „Polecenie…” ucięte): zwęża się tylko nazwa serwera (…) */
+  /* narrow spots strip ("7 spots" wrapped to two rows, "Command…" cut off): only the server name shrinks (…) */
   #spots .head > * { flex: none; } #spots .head .srv { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  /* jeszcze węższy (Marek: „Polecenie…” wychodzi poza ramkę i daje paski przewijania): po nazwie serwera zwęża się przycisk
-     ostatniej łączności (…), a nadmiar nigdy nie wychodzi poza ramkę */
+  /* even narrower ("Command…" overflowed the frame and caused scrollbars): after the server name the last-QSO button
+     shrinks (…), and overflow never leaves the frame */
   #spots .head { overflow: hidden; } #spots .head #spotlast { flex: 0 1 auto; min-width: 2.2em; overflow: hidden; text-overflow: ellipsis; }
   #spots .head .bad { color: var(--bad); } #spots .head .ok { color: var(--ok); }
-  #spots .list { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; }   /* wąski pas: komentarz ucięty przy ramce zamiast paska przewijania w bok (1.12) */
+  #spots .list { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; }   /* narrow strip: comment cut at the frame instead of a horizontal scrollbar */
   #spots .sq { margin-bottom: 4px; } #spots .sq input { width: 100%; box-sizing: border-box; padding: 2px 6px; font-size: 12px; }
   #spots table { border-collapse: collapse; width: 100%; }
   #spots td { padding: 1px 6px 1px 0; white-space: nowrap; font-family: var(--font-mono); cursor: pointer; }
@@ -360,7 +360,7 @@
   #map svg .path { stroke: var(--hit); stroke-width: 2; stroke-linecap: round; }
   #map svg .lp { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 2 2; }
   #map svg .me { fill: var(--accent); stroke: none; }
-  /* mapa OpenStreetMap (25.11) */
+  /* OpenStreetMap map */
   #map.osm { display: block; padding: 0; position: relative; overflow: hidden; border-style: solid; background: #aad3df; cursor: grab; touch-action: none; }
   #map.osm.dark { background: #1c2a33; }
   #map.osm.drag { cursor: grabbing; } #map.osm.hot { cursor: pointer; }
@@ -376,7 +376,7 @@
   /* log */
   #lowrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
   #logwrap { display: grid; grid-template-rows: auto 1fr; margin: 10px 12px 0; min-height: 140px; }
-  /* lista spotów na prawo od logu (⚙ → DX Cluster → miejsce) — pełna wysokość logu */
+  /* spot list to the right of the log (⚙ → DX Cluster → placement) — full log height */
   #spotside { position: relative; width: var(--spotw, 400px); margin: 10px 12px 0 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
     padding: 6px 8px; box-sizing: border-box; display: flex; min-height: 0; }
   #spotside[hidden] { display: none; }
@@ -410,7 +410,7 @@
   #colsmenu .meta { font-size: 12px; margin-bottom: 6px; }
   #colsmenu .btns { margin-top: 8px; text-align: right; }
   table.log th.dragcol { opacity: .45; }
-  body.colmove, body.colmove * { cursor: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACrElEQVR4nJxWT4gSYRR/M7oiupd1pYxNj0uXIChDPRTiSSI9bGTitasEISR0KdAIvHTw1k0Q2aVOQiAoQpAKWdBxRW/r6tS2XQpEdKb3xm9knEZntgc/5vG+eb/ve9/7M2OBi8ljxHXEN7MOVjAvDxBvmf4H8c6MEwfm5A7HcQ1JkuQD8Tw/E0UxgupHI0cejOWaxWL5EI/HeSQFQiwW48lGa0bORhHsWa3WL4FAwN1oNCw2m002TqdTiEQi806nczabzW6iafi/G7xGPCMFTywhIUcRhEIhaT6fK76vEM/XERglOcsAW1tb5+PxeAfzQPov3GAXTIheDi7BolpWNscki+xJkDQ+FM0T5rtxg32856+wqHc3mJfLiDfMd3/dBrcwoZ8xgXuqUy0Fr4ZnTwKnd1DyJQ7i0m5wD5P4KZlMbg+Hy4I4JT4Fk8lkB9+hZAPqLvUasCoajUZAHMRFnGSje6YOPcpms1wul5OZm80m6Inf75cjWLfu8XigVCrxPp/Pls/nq2g6oAhEt9steL3eZeJcLtc/zlg54HA4wOl0yrpW1D7ERZwUgHKX97H936dSKUuhUODpJHpSq9XkTo5Go7rrgiBAJpMRy+XyHN87QFNVKcUqGkKVSqXR7Xa3YZGbK4ix4my3288xiXIfkI55UPcBvXsaDofFXq/3m82pLsBqFXWx7W8PBgMB9EW+QuoDHZGN/X5fIA6FXLsByTGe8gY+XyJ+rDComkun0c4Qh8z3WL2gNyq+I15ojQZ9MEU80uEyHNc0yJZ9QBVElaTpg6ebCIym6VUa18FgcLder+uN659sXJ+sIzCK4AQJ7rZarUkikRDZ9QDp7XZ7QmubyM1EoIj8yUyn03LOisWi6U+m2Q1IHiIOmZ5AHJlxushfBRFScnkwSU7yFwAA//9yVNo0AAAABklEQVQDAJotJOAF6LzDAAAAAElFTkSuQmCC") 12 12, all-scroll !important; }   /* przenoszenie kolumny — strzałka w cztery strony — własny obrazek: motyw whiteglass nie ma „all-scroll” ani „move”, „move” wychodzi strzałką z kwadratem (24.11) */
+  body.colmove, body.colmove * { cursor: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACrElEQVR4nJxWT4gSYRR/M7oiupd1pYxNj0uXIChDPRTiSSI9bGTitasEISR0KdAIvHTw1k0Q2aVOQiAoQpAKWdBxRW/r6tS2XQpEdKb3xm9knEZntgc/5vG+eb/ve9/7M2OBi8ljxHXEN7MOVjAvDxBvmf4H8c6MEwfm5A7HcQ1JkuQD8Tw/E0UxgupHI0cejOWaxWL5EI/HeSQFQiwW48lGa0bORhHsWa3WL4FAwN1oNCw2m002TqdTiEQi806nczabzW6iafi/G7xGPCMFTywhIUcRhEIhaT6fK76vEM/XERglOcsAW1tb5+PxeAfzQPov3GAXTIheDi7BolpWNscki+xJkDQ+FM0T5rtxg32856+wqHc3mJfLiDfMd3/dBrcwoZ8xgXuqUy0Fr4ZnTwKnd1DyJQ7i0m5wD5P4KZlMbg+Hy4I4JT4Fk8lkB9+hZAPqLvUasCoajUZAHMRFnGSje6YOPcpms1wul5OZm80m6Inf75cjWLfu8XigVCrxPp/Pls/nq2g6oAhEt9steL3eZeJcLtc/zlg54HA4wOl0yrpW1D7ERZwUgHKX97H936dSKUuhUODpJHpSq9XkTo5Go7rrgiBAJpMRy+XyHN87QFNVKcUqGkKVSqXR7Xa3YZGbK4ix4my3288xiXIfkI55UPcBvXsaDofFXq/3m82pLsBqFXWx7W8PBgMB9EW+QuoDHZGN/X5fIA6FXLsByTGe8gY+XyJ+rDComkun0c4Qh8z3WL2gNyq+I15ojQZ9MEU80uEyHNc0yJZ9QBVElaTpg6ebCIym6VUa18FgcLder+uN659sXJ+sIzCK4AQJ7rZarUkikRDZ9QDp7XZ7QmubyM1EoIj8yUyn03LOisWi6U+m2Q1IHiIOmZ5AHJlxushfBRFScnkwSU7yFwAA//9yVNo0AAAABklEQVQDAJotJOAF6LzDAAAAAElFTkSuQmCC") 12 12, all-scroll !important; }   /* column move — four-way arrow — own image: the whiteglass theme has neither "all-scroll" nor "move", "move" shows as an arrow with a square */
   #colsmenu.at { position: fixed; top: auto; right: auto; }
   table.log th.dropl { box-shadow: inset 3px 0 var(--accent); }
   table.log th.dropr { box-shadow: inset -3px 0 var(--accent); }
@@ -421,10 +421,10 @@
   #status { padding: 5px 12px; color: var(--dim); border-top: 1px solid var(--line); font-size: 12px; display: flex; gap: 16px;
             background: var(--topbar); position: relative; z-index: 2; }
   #status .note { margin-left: auto; color: var(--warn); }
-  #updstat { cursor: pointer; } #updstat:hover { text-decoration: underline; } #updstat.newer { color: var(--bad); font-weight: 600; }   /* nazwa i wersja; nowa — na czerwono (updates.rs) */
+  #updstat { cursor: pointer; } #updstat:hover { text-decoration: underline; } #updstat.newer { color: var(--bad); font-weight: 600; }   /* name and version; a newer one — in red (updates.rs) */
 </style>
 <script>
-// Skórka nakładana PRZED pierwszym rysowaniem strony (inaczej przez chwilę widać domyślną).
+// Skin applied BEFORE the first paint (otherwise the default one flashes briefly).
 const BUILTIN_SKINS = {
   "Ciemna": { bg:"#1e1f22", topbar:"#15161a", panel:"#26282c", panel2:"#2d3035", input:"#18191c", text:"#e6e6e6", dim:"#9aa0a6",
               line:"#3a3d43", row2:"#26282c", hover:"#2c3a4f", accent:"#4f9cf0", hit:"#f0c674", ok:"#57c26b", warn:"#e3b341", bad:"#e5534b",
@@ -436,7 +436,7 @@ const BUILTIN_SKINS = {
               line:"#c9ced6", row2:"#f4f6f8", hover:"#d6e6fb", accent:"#1f6fd1", hit:"#8a4600", ok:"#1f8a3a", warn:"#a86b00", bad:"#c62f27",
               tpota:"#1e7a35", twwff:"#155f8f", tsota:"#7a4f00", tiota:"#6a3fa5", tsig:"#444444" },
 };
-// w aplikacji (Tauri) bez napisów makiety w pasku stanu od pierwszej klatki (24.11, Marek: „MAKIETA” w rogu przy starcie)
+// in the app (Tauri) no mock-up labels in the status bar from the first frame ("MAKIETA" flashed in the corner at start-up)
 if (window.__TAURI__) document.documentElement.classList.add("app");
 (function () {
   try {
@@ -446,19 +446,19 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     for (const k in skin) document.documentElement.style.setProperty("--" + k, skin[k]);
     const c = parseInt(skin.bg.slice(1, 3), 16) * .299 + parseInt(skin.bg.slice(3, 5), 16) * .587 + parseInt(skin.bg.slice(5, 7), 16) * .114;
     document.documentElement.style.colorScheme = c > 128 ? "light" : "dark";
-  } catch (e) { /* uszkodzony zapis — zostaje domyślna */ }
-  try {   // czcionki też przed pierwszym rysowaniem (wybrana pierwsza, domyślne jako zapas)
+  } catch (e) { /* corrupt saved value — default stays */ }
+  try {   // fonts also before the first paint (chosen one first, defaults as fallback)
     const f = JSON.parse(localStorage.getItem("makieta-czcionki") || "{}"), q = n => '"' + String(n).replace(/["\\]/g, "") + '"';
     if (f.ui) document.documentElement.style.setProperty("--font-ui", q(f.ui) + ', "Noto Sans", "DejaVu Sans", "Segoe UI", "Helvetica Neue", sans-serif');
     if (f.mono) document.documentElement.style.setProperty("--font-mono", q(f.mono) + ', "DejaVu Sans Mono", Consolas, Menlo, monospace');
-  } catch (e) { /* uszkodzony zapis — zostają domyślne */ }
+  } catch (e) { /* corrupt saved value — defaults stay */ }
 })();
 </script>
 </head>
 <body>
 <script>
-// zapamiętane rozmiary granic (app.js: applyLayout) od razu, przed narysowaniem okna — inaczej po wczytaniu logu był
-// widoczny przeskok z rozmiarów domyślnych (24.11, Marek); granice najmniejszych rozmiarów pilnuje potem app.js
+// remembered splitter sizes (app.js: applyLayout) right away, before the window is drawn — otherwise a jump from the
+// default sizes was visible after the log loaded; app.js enforces the minimum sizes afterwards
 (() => { try {
   const l = JSON.parse(localStorage.getItem("makieta-uklad") || "{}"), st = document.body.style;
   if (l.formw) { st.setProperty("--formcol", l.formw + "px"); st.setProperty("--formw", l.formw + "px"); }
@@ -488,7 +488,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <button id="helpbtn" title="Pomoc i skróty klawiszowe (F1)" data-i18n-title="app.help.title">?</button>
     <button id="setbtn" title="Ustawienia" data-i18n-title="settings.title">⚙</button>
     <span class="popsel" id="skinsel"><button id="skinbtn" title="Skórka kolorystyczna" data-i18n-title="skin.title">🎨</button><div class="menu" id="skinmenu"></div></span>
-    <!-- wysyłka nowych łączności: Wavelog i UDP (28.11, Marek: przyciski zamiast pola wyboru, kolor = stan); #sync — stan dla reszty kodu -->
+    <!-- upload of new QSOs: Wavelog and UDP (buttons instead of a checkbox, colour = state); #sync — the state for the rest of the code -->
     <input type="checkbox" id="sync" checked hidden>
     <button id="wltog" class="tog" title="Wysyłka do Waveloga"><img src="img/wavelog.png" alt="Wavelog"></button>
     <button id="udptog" class="tog" hidden title="Wysyłka przez UDP">UDP</button>
@@ -512,11 +512,11 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
       <label><span data-i18n="field.off">Do (UTC)</span> <input id="qtimeoff" readonly spellcheck="false" tabindex="-1" class="ro" title="Koniec: w trybie Live — chwila zapisu; ręcznie puste = jak początek" data-i18n-title="time.off.title"></label>
       <label><span data-i18n="field.dur">Trwanie</span> <span style="display:flex;gap:4px"><input id="qdur" readonly tabindex="-1" class="ro" style="font-family:var(--font-mono)" title="Czas trwania · dwuklik = licz od teraz" data-i18n-title="time.dur.title">
         <button id="qrestart" tabindex="-1" title="Licz od teraz (to samo: Tab w polu znaku bez zmiany znaku)" data-i18n-title="time.restart.title" style="padding:0 6px">⟲</button></span></label>
-      <!-- ✕ poza <label> „Live”: przycisk w etykiecie staje się jej kontrolką — klik w napis „Live” czyścił formularz,
-           a czytnik ekranu nazywał ✕ „Live” (próba na Windows 29.11) -->
+      <!-- ✕ outside the "Live" <label>: a button inside a label becomes its control — clicking the "Live" text cleared the form,
+           and the screen reader announced ✕ as "Live" (tested on Windows) -->
       <div style="display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:3px;white-space:nowrap">
-        <!-- ⌫ czyszczenie i 💾 zapis (1.12, propozycja Marka: ikony konturowe jak w zrzucie graphics/icon-proposals/przyciski-zapis-kasowanie-marek-30-11.png);
-             💾 widoczny tylko ze znakiem (bez martwego przycisku) — showSaveBtn() -->
+        <!-- ⌫ clear and 💾 save (outline icons as in graphics/icon-proposals/buttons-save-clear-2026-11-30.png);
+             💾 visible only with a callsign (no dead button) — showSaveBtn() -->
         <span style="display:flex;gap:4px">
         <button id="qclear" class="ico" tabindex="-1" data-i18n-title="form.clear.title" data-i18n-aria="form.clear" title="Wyczyść formularz (to samo co Esc)" aria-label="Wyczyść formularz"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M5.6 3H14.2v10H5.6L1.6 8z"/><path d="M8 5.8l4.2 4.4M12.2 5.8L8 10.2"/></svg></button>
         <button id="qsave" class="ico" tabindex="-1" data-i18n-title="form.save.title" data-i18n-aria="form.save" title="Zapisz łączność (to samo co Enter)" aria-label="Zapisz łączność" style="visibility:hidden"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.4 2.4h9.2l2 2v9.2H2.4z"/><path d="M5 2.4v3.8h5.2V2.4"/><path d="M4.8 13.6V9.2h6.4v4.4"/></svg></button>
@@ -537,12 +537,12 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
   <div id="searchbar">
     <input id="search" placeholder="Szukaj w logu…" data-i18n-placeholder="search.placeholder" spellcheck="false">
     <span class="popsel" id="fieldsel"><button id="fieldbtn"></button><div class="menu" id="fieldmenu"></div></span>
-    <!-- czyszczenie filtrów logu (29.11, Marek): fragment znaku z formularza i szukanie — widoczny tylko przy aktywnym filtrze -->
+    <!-- clear log filters: callsign fragment from the form and search — visible only while a filter is active -->
     <button id="clrfilter" hidden data-i18n-title="log.filter.clear.title" data-i18n-aria="log.filter.clear.title" title="Wyczyść filtry logu: znak z formularza i szukanie" aria-label="Wyczyść filtry logu: znak z formularza i szukanie" style="padding:2px 8px">✕</button>
     <span id="selbar"><button id="selall" title="Zaznacz wszystkie widoczne (po filtrze) — Ctrl+A" data-i18n-title="sel.all.title" data-i18n="sel.all">Zaznacz wszystkie</button>
       <span id="selinfo"></span><button id="bulkbtn" hidden></button><button id="movebtn" hidden></button><button id="udpbtn" hidden></button><button id="dxspotbtn" hidden></button><button id="selclear" hidden title="Odznacz (Esc)" data-i18n-title="sel.clear.title">✕</button></span>
     <span id="filterinfo"></span>
-    <!-- kolumny: prawy przycisk na nagłówku (24.11, Marek) — menu pojawia się przy kursorze -->
+    <!-- columns: right-click on the header — the menu appears at the cursor -->
     <span class="popsel" id="colsel"><div class="menu" id="colsmenu"></div></span>
   </div>
   <div id="tablewrap"><table class="log" id="logtable"><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table><div id="vfill"></div></div>
@@ -553,8 +553,8 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
 <div id="status"><span id="count"></span><span id="syncstat"></span><span id="wsjtxstat" hidden></span><span id="udpstat" hidden></span><span id="dxcstat" hidden></span><span id="statusdata" data-i18n="status.data">Dane: ostatnie QSO z QLoga + QSO z referencjami (kopia lokalna) · lokalizacje przykładowe</span>
   <span class="note" id="statusnote" data-i18n="status.mockup">MAKIETA — nic nie trafia do QLoga ani do Waveloga</span><span id="updstat" hidden></span></div>
 
-<!-- pomoc: teksty z plików języków (i18n/*.js); tu polski jako stan przed wczytaniem skryptów -->
-<!-- synchronizacja z Wavelogiem: raport przebiegu i łączności do decyzji (treść z app.js) -->
+<!-- help: texts from the language files (i18n/*.js); Polish here as the state before the scripts load -->
+<!-- sync with Wavelog: run report and QSOs awaiting a decision (content from app.js) -->
 <div id="syncbg" class="modalbg" hidden><div class="box modal" id="syncbox">
   <div class="sethead"><h3 data-i18n="sync.report.title">Synchronizacja z Wavelogiem</h3><button class="close" id="syncclose" data-i18n="settings.close">✕ (Esc)</button></div>
   <div class="modalbody" id="syncbody"></div><div class="btns" id="syncbtns"></div>
@@ -644,30 +644,30 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <button id="e_cancel" data-i18n="dialog.cancelEsc">Anuluj (Esc)</button><button id="e_save" data-i18n="edit.save">Zapisz (Enter)</button></div>
 </div></div>
 
-<!-- języki interfejsu: jeden plik na język (nowy = kopia i18n/en.js + wiersz tutaj), potem rdzeń i18n.js -->
-<!-- emisje ADIF (wygenerowane ze specyfikacji: tools/adif-modes.py) -->
+<!-- UI languages: one file per language (new one = copy of i18n/en.js + a line here), then the i18n.js core -->
+<!-- ADIF modes (generated from the specification: tools/adif-modes.py) -->
 <script src="adif/modes.js"></script>
-<!-- programy POTA (prefiksy referencji; wygenerowane: tools/pota-programs.py) -->
+<!-- POTA programmes (reference prefixes; generated: tools/pota-programs.py) -->
 <script src="adif/pota-programs.js"></script>
 <script src="adif/pga-gminy.js"></script>
 <script src="i18n/pl.js"></script>
 <script src="i18n/en.js"></script>
 <script src="i18n/i18n.js"></script>
 <script>
-// Ładowacz danych — ten sam plik w makiecie i w aplikacji: w aplikacji (Tauri) łączności i lokalizacje z bazy SQLite,
-// w zwykłej przeglądarce z dane.js. Etapy i błędy JavaScriptu idą w aplikacji do logu programu (js_log).
+// Data loader — the same file in the mock-up and in the app: in the app (Tauri) QSOs and locations come from SQLite,
+// in a plain browser from data.js. In the app, stages and JavaScript errors go to the program log (js_log).
 (async function () {
   const T = window.__TAURI__, call = (c, a) => T.core.invoke(c, a);
   const load = src => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = bad; document.body.appendChild(s); });
   const stage = m => { if (T) call("js_log", { msg: m }).catch(() => {}); };
   try {
     if (T) {
-      // pasek stanu w aplikacji: najpierw etap startu (sprawdzenie bazy, kopia i zmiana schematu trwają przy dużym logu
-      // sekundy — 26.11, Marek: „program zastyga”), potem baza i ostatnia kopia (app.js, showDbStatus)
+      // status bar in the app: first the start-up stage (database check, backup and schema migration take seconds
+      // with a large log — the program looked frozen), then the database and the last backup (app.js, showDbStatus)
       const sd = document.getElementById("statusdata"), sn = document.getElementById("statusnote");
       for (const e of [sd, sn]) { delete e.dataset.i18n; e.textContent = ""; }
-      // pasek radia do czasu app.js: bez napisów makiety (zielona kropka i „IC-7300 (wfweb)” w czasie przygotowania bazy
-      // wyglądały jak połączone radio)
+      // radio bar until app.js loads: no mock-up labels (a green dot and "IC-7300 (wfweb)" while the database was being
+      // prepared looked like a connected radio)
       document.getElementById("catdot").className = "dot manual"; document.getElementById("rrig").textContent = "";
       const show = (k, p) => { sd.textContent = t(k, p); };
       let st = null;
@@ -681,23 +681,23 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
       const timer = setInterval(poll, 150);
       window.SYS_LOCALE = await call("system_locale");
       try { window.LOCS = await call("list_locations"); }
-      catch (e) { clearInterval(timer); await poll(); throw st && st.stage === "error" ? st.error : e; }   // powód z bazy, nie „no such table”
+      catch (e) { clearInterval(timer); await poll(); throw st && st.stage === "error" ? st.error : e; }   // the reason from the database, not "no such table"
       clearInterval(timer);
       show("status.start.load");
-      window.ACCS = await call("list_accounts").catch(() => []);   // operatorzy na pasku (Operator → Znak → Lokalizacja)
+      window.ACCS = await call("list_accounts").catch(() => []);   // operators on the bar (Operator → Callsign → Location)
       window.QSOS = await call("list_qsos", { limit: Number(new URLSearchParams(location.search).get("limit")) || 1000000 });
       show("status.start.show", { n: window.QSOS.length.toLocaleString(LANG) });
-    } else await load("data.js").catch(() => load("sample-data.js"));   // dane.js — prywatny wycinek logu (poza repozytorium)
-    stage("dane: " + (window.QSOS ? window.QSOS.length : "brak"));
+    } else await load("data.js").catch(() => load("sample-data.js"));   // data.js — a private excerpt of the log (outside the repository)
+    stage("data: " + (window.QSOS ? window.QSOS.length : "none"));
     await load("app.js");
-    stage("app.js wczytany");
+    stage("app.js loaded");
   } catch (e) {
-    stage("błąd: " + e);
+    stage("error: " + e);
     document.body.insertAdjacentHTML("afterbegin", `<pre style="position:fixed;z-index:99;inset:auto 0 0 0;background:#600;color:#fff;margin:0;padding:8px">BŁĄD ŁADOWANIA: ${String(e && (e.stack || e.message) || e)}</pre>`);
   }
 })();
-window.addEventListener("error", e => window.__TAURI__ && window.__TAURI__.core.invoke("js_log", { msg: `BŁĄD: ${e.message} (${e.filename}:${e.lineno}:${e.colno})` }));
-window.addEventListener("unhandledrejection", e => window.__TAURI__ && window.__TAURI__.core.invoke("js_log", { msg: `NIEOBSŁUŻONE: ${e.reason}` }));
+window.addEventListener("error", e => window.__TAURI__ && window.__TAURI__.core.invoke("js_log", { msg: `ERROR: ${e.message} (${e.filename}:${e.lineno}:${e.colno})` }));
+window.addEventListener("unhandledrejection", e => window.__TAURI__ && window.__TAURI__.core.invoke("js_log", { msg: `UNHANDLED: ${e.reason}` }));
 </script>
 </body>
 </html>

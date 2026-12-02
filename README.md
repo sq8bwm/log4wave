@@ -82,7 +82,7 @@ GitHub Actions builds installers for all systems too (`.github/workflows/release
 
 ## Layout
 
-The code and comments are in Polish.
+The code, comments and commit messages are in English (older commit messages are in Polish).
 
 - `app/src-tauri/` — the backend (Rust, Tauri 2): database, sync, CAT, UDP, cluster, map, catalogs.
 - `app/ui/` — the window (HTML/JS); the source is `frontend/` (it also runs in a browser on example data).

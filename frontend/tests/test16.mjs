@@ -4,19 +4,19 @@ const puppeteer = require("puppeteer-core");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // testy sprawdzają polskie teksty
+await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // the tests check Polish UI texts
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(new URL("../index.html", import.meta.url).href);
 const dur = () => p.$eval("#qdur", e => e.value);
 await p.type("#call", "SP9WOL"); await p.keyboard.press("Tab"); await sleep(3200);
-console.log("wołanie 3 s:", await dur());
+console.log("calling 3 s:", await dur());
 await p.click("#call"); await p.keyboard.press("Tab"); await sleep(1100);
-console.log("Tab bez zmiany znaku → od nowa:", await dur());
+console.log("Tab without changing the callsign → restart:", await dur());
 await sleep(2000); await p.click("#call"); await p.keyboard.press("Backspace"); await p.keyboard.type("M"); await p.keyboard.press("Tab"); await sleep(100);
-console.log("poprawka znaku (SP9WOM) → biegnie dalej:", await dur(), await p.$eval("#call", e => e.value));
+console.log("callsign correction (SP9WOM) → keeps running:", await dur(), await p.$eval("#call", e => e.value));
 await p.click("#call"); await p.keyboard.press("Tab"); await sleep(100);
-console.log("kolejny Tab bez zmian (już po poprawce) → od nowa:", await dur());
+console.log("another Tab without changes (after the correction) → restart:", await dur());
 await sleep(2100); await p.click("#qrestart"); await sleep(100);
-console.log("przycisk ⟲ → od nowa:", await dur(), "| fokus:", await p.evaluate(() => document.activeElement.id));
-console.log("błędy strony:", errors.length ? errors : "brak");
+console.log("⟲ button → restart:", await dur(), "| focus:", await p.evaluate(() => document.activeElement.id));
+console.log("page errors:", errors.length ? errors : "none");
 await b.close();

@@ -1,7 +1,7 @@
-//! Tabela krajów DXCC (cty.csv, AD1C / country-files.com — do swobodnego użytku): prefiks, nazwa, numer DXCC (ADIF),
-//! kontynent, strefy CQ/ITU, lista prefiksów i pełnych znaków (`=3D2CR`). Wbudowana kopia (działa od razu, bez sieci);
-//! co 14 dni nowsza z country-files.com zapisywana obok bazy (`cty.csv`) — z niej przy następnym czytaniu.
-//! Dopasowanie znaku robi okno (app.js: najpierw pełny znak, potem najdłuższy prefiks), tu tylko odczyt i aktualizacja.
+//! DXCC country table (cty.csv, AD1C / country-files.com — free to use): prefix, name, DXCC number (ADIF), continent,
+//! CQ/ITU zones, list of prefixes and full callsigns (`=3D2CR`). A built-in copy works at once without network; every
+//! 14 days a newer one from country-files.com is saved next to the database (`cty.csv`) and used on the next read.
+//! The window matches callsigns (app.js: full callsign first, then the longest prefix); here only reading and updating.
 
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ fn local(db_path: &Path) -> PathBuf {
     db_path.with_file_name("cty.csv")
 }
 
-/// Wpis prefiksu bez zmian stref / kontynentu w nawiasach: `SP9(15)[28]` → `SP9`, `=SN0LPU` → (`SN0LPU`, pełny znak).
+/// Prefix entry without the zone / continent overrides in brackets: `SP9(15)[28]` → `SP9`, `=SN0LPU` → (`SN0LPU`, full call).
 fn clean(tok: &str) -> Option<(String, bool)> {
     let t = tok.trim().trim_end_matches(';');
     let exact = t.starts_with('=');
@@ -23,7 +23,8 @@ fn clean(tok: &str) -> Option<(String, bool)> {
     (!p.is_empty()).then_some((p, exact))
 }
 
-/// Tabela dla okna: kraje [prefiks, nazwa, dxcc, kontynent, cq, itu, szer., dług. (E+)], prefiksy {prefiks: indeks}, pełne znaki {znak: indeks}.
+/// Table for the window: countries [prefix, name, dxcc, continent, cq, itu, lat, lon (E+)], prefixes {prefix: index},
+/// full callsigns {call: index}.
 pub fn parse(text: &str) -> Result<Value, String> {
     let (mut ents, mut pfx, mut exact) = (Vec::new(), Map::new(), Map::new());
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -31,9 +32,9 @@ pub fn parse(text: &str) -> Result<Value, String> {
         if f.len() < 10 {
             continue;
         }
-        let dxcc: i64 = f[2].trim().parse().map_err(|_| format!("cty.csv: zły numer DXCC w „{}”", f[0]))?;
+        let dxcc: i64 = f[2].trim().parse().map_err(|_| tr!("cty.csv: bad DXCC number in “{}”", "cty.csv: zły numer DXCC w „{}”", f[0]))?;
         let i = ents.len();
-        // współrzędne środka kraju (mapa, 25.11): w cty.csv długość jest dodatnia na ZACHÓD — tu wschodnia dodatnia
+        // country centre for the map: in cty.csv longitude is positive to the WEST — here east is positive
         let lat = f[6].trim().parse::<f64>().ok();
         let lon = f[7].trim().parse::<f64>().ok().map(|x| -x);
         ents.push(json!([f[0].trim(), f[1].trim(), dxcc, f[3].trim(), f[4].trim().parse::<i64>().ok(), f[5].trim().parse::<i64>().ok(), lat, lon]));
@@ -44,12 +45,12 @@ pub fn parse(text: &str) -> Result<Value, String> {
         }
     }
     if ents.len() < 300 || !pfx.contains_key("SP") {
-        return Err(format!("cty.csv wygląda na niepełny ({} krajów)", ents.len()));
+        return Err(tr!("cty.csv looks incomplete ({} countries)", "cty.csv wygląda na niepełny ({} krajów)", ents.len()));
     }
     Ok(json!({"entities": ents, "prefixes": pfx, "exact": exact}))
 }
 
-/// Tabela: świeża kopia obok bazy, inaczej wbudowana; `source` i `updated` do podglądu w oknie.
+/// Table: the fresh copy next to the database, otherwise the built-in one; `source` and `updated` for the window.
 pub fn table(db_path: &Path) -> Result<Value, String> {
     let p = local(db_path);
     if let Ok(t) = std::fs::read_to_string(&p) {
@@ -64,7 +65,7 @@ pub fn table(db_path: &Path) -> Result<Value, String> {
     Ok(v)
 }
 
-/// Pobiera nowszą tabelę, gdy lokalnej brak albo ma ponad `days` dni. Zwraca true, gdy pobrano.
+/// Downloads a newer table when there is no local one or it is older than `days` days. Returns true when downloaded.
 pub fn refresh_if_old(db_path: &Path, days: u64) -> Result<bool, String> {
     let p = local(db_path);
     let old = std::fs::metadata(&p).and_then(|m| m.modified()).map(|t| t.elapsed().map(|e| e.as_secs() > days * 86400).unwrap_or(true)).unwrap_or(true);
@@ -75,10 +76,10 @@ pub fn refresh_if_old(db_path: &Path, days: u64) -> Result<bool, String> {
         .user_agent(concat!("Log4Wave/", env!("CARGO_PKG_VERSION"))).build()
         .get(URL).call().map_err(|e| format!("cty.csv: {e}"))?
         .into_string().map_err(|e| format!("cty.csv: {e}"))?;
-    parse(&text)?;   // tylko poprawna tabela zastępuje poprzednią
+    parse(&text)?;   // only a valid table replaces the previous one
     let tmp = p.with_extension("csv.nowy");
-    std::fs::write(&tmp, &text).map_err(|e| format!("zapis cty.csv: {e}"))?;
-    std::fs::rename(&tmp, &p).map_err(|e| format!("zapis cty.csv: {e}"))?;
+    std::fs::write(&tmp, &text).map_err(|e| format!("writing cty.csv: {e}"))?;
+    std::fs::rename(&tmp, &p).map_err(|e| format!("writing cty.csv: {e}"))?;
     Ok(true)
 }
 
@@ -86,28 +87,28 @@ pub fn refresh_if_old(db_path: &Path, days: u64) -> Result<bool, String> {
 mod tests {
     use super::*;
     #[test]
-    fn wspolrzedne_krajow() {
-        // cty.csv: długość dodatnia na zachód — w tabeli wschodnia dodatnia (mapa, 25.11)
+    fn country_coordinates() {
+        // cty.csv: longitude positive to the west — in the table east is positive
         let v = parse(BUILTIN).unwrap();
         let find = |p: &str| v["entities"].as_array().unwrap().iter().find(|e| e[0] == p).unwrap().clone();
         let (sp, k, ja) = (find("SP"), find("K"), find("JA"));
-        assert!((sp[6].as_f64().unwrap() - 52.28).abs() < 0.01 && (sp[7].as_f64().unwrap() - 18.67).abs() < 0.01, "Polska: {sp}");
-        assert!(k[7].as_f64().unwrap() < -80.0, "USA na zachodzie: {k}");
-        assert!(ja[7].as_f64().unwrap() > 130.0, "Japonia na wschodzie: {ja}");
+        assert!((sp[6].as_f64().unwrap() - 52.28).abs() < 0.01 && (sp[7].as_f64().unwrap() - 18.67).abs() < 0.01, "Poland: {sp}");
+        assert!(k[7].as_f64().unwrap() < -80.0, "USA in the west: {k}");
+        assert!(ja[7].as_f64().unwrap() > 130.0, "Japan in the east: {ja}");
     }
 
 
     #[test]
-    fn wbudowana_tabela() {
+    fn builtin_table() {
         let v = parse(BUILTIN).unwrap();
         let ents = v["entities"].as_array().unwrap();
         let sp = v["prefixes"]["SP"].as_u64().unwrap() as usize;
         assert_eq!(ents[sp][1], "Poland");
         assert_eq!(ents[sp][2], 269);
-        assert_eq!(v["prefixes"]["3Z"], v["prefixes"]["SP"], "3Z → Polska");
+        assert_eq!(v["prefixes"]["3Z"], v["prefixes"]["SP"], "3Z → Poland");
         assert_eq!(clean("SP9(15)[28]"), Some(("SP9".into(), false)));
         assert_eq!(clean("=3D2CR;"), Some(("3D2CR".into(), true)));
-        assert!(v["exact"].as_object().unwrap().len() > 100, "pełne znaki (np. stacje antarktyczne)");
-        assert!(parse("1A,Malta,246,EU,15,28,0,0,0,1A;").is_err(), "niepełna tabela odrzucona");
+        assert!(v["exact"].as_object().unwrap().len() > 100, "full callsigns (e.g. Antarctic stations)");
+        assert!(parse("1A,Malta,246,EU,15,28,0,0,0,1A;").is_err(), "incomplete table rejected");
     }
 }

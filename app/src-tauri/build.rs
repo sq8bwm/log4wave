@@ -1,6 +1,6 @@
 fn main() {
-    // wersja do okna i dziennika (1.12.2026, przed pierwszym użytkownikiem spoza domu — SP8X): skrót commitu i data budowania;
-    // przy zgłoszeniu widać, którą wersję ktoś ma. Bez gita (np. paczka źródeł) — „?”.
+    // version for the window and the log: short commit hash and build date, so a bug report shows which build someone
+    // runs. Without git (e.g. a source tarball) — "?".
     let commit = std::process::Command::new("git")
         .args(["rev-parse", "--short=7", "HEAD"])
         .output()
@@ -16,17 +16,17 @@ fn main() {
         .unwrap_or(false);
     println!("cargo:rustc-env=LOG4WAVE_COMMIT={}{}", commit, if dirty { "+" } else { "" });
     println!("cargo:rustc-env=LOG4WAVE_BUILT={}", chrono_like_today());
-    // nowy commit / zmiana plików — przebudowa skryptu (inaczej numer zostałby stary)
+    // new commit / changed files — rerun the script (otherwise the hash would stay stale)
     println!("cargo:rerun-if-changed=../../.git/HEAD");
     println!("cargo:rerun-if-changed=../../.git/index");
     tauri_build::build()
 }
 
-/// Data budowania (UTC, RRRR-MM-DD) bez dodatkowych zależności w skrypcie budowania.
+/// Build date (UTC, YYYY-MM-DD) without extra dependencies in the build script.
 fn chrono_like_today() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
     let days = secs.div_euclid(86_400);
-    // algorytm dni → data (Howard Hinnant, civil_from_days)
+    // days → date algorithm (Howard Hinnant, civil_from_days)
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;

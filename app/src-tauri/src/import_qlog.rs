@@ -1,17 +1,17 @@
-//! Import logu z bazy QLoga (tylko odczyt — plik QLoga nie jest zmieniany).
+//! Import of a log from a QLog database (read-only — the QLog file is not modified).
 //!
-//! Każda łączność dostaje `source = 'qlog'` i `source_ref = id w QLogu`, więc ponowny import dociąga
-//! tylko nowe łączności. Cały import to jedna transakcja: albo wszystko, albo nic.
-//! Pola, które nie mają własnej kolumny, idą do `adif_extra` — razem z wersją „zwykłą” pól,
-//! które QLog trzyma podwójnie (name / name_intl itd.), jeśli różni się od międzynarodowej; dla imienia, QTH,
-//! komentarza i notatek ta wersja trafia potem do kolumn `*_ascii` (`db::fill_ascii`).
+//! Every QSO gets `source = 'qlog'` and `source_ref = id in QLog`, so a repeated import only adds new QSOs.
+//! The whole import is one transaction: all or nothing.
+//! Fields without their own column go to `adif_extra` — together with the "plain" version of fields QLog keeps twice
+//! (name / name_intl etc.) when it differs from the international one; for name, QTH, comment and notes that version
+//! then goes to the `*_ascii` columns (`db::fill_ascii`).
 
 use rusqlite::{types::Value, Connection, OpenFlags};
 use serde_json::{Map, Value as J};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// (kolumna u nas, kolumna w QLogu, ew. wersja międzynarodowa w QLogu)
+/// (our column, QLog column, optional international version in QLog)
 const CORE: &[(&str, &str, Option<&str>)] = &[
     ("call", "callsign", None),
     ("start_utc", "start_time", None),
@@ -77,16 +77,19 @@ fn as_json(v: &Value) -> Option<J> {
 }
 
 pub fn import(src_path: &Path, dst: &mut Connection) -> Result<Report, String> {
-    // tylko odczyt: plik QLoga zostaje nietknięty (QLog może przy tym działać)
+    // read-only: the QLog file stays untouched (QLog may be running meanwhile)
     let src = Connection::open_with_flags(src_path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-        .map_err(|e| format!("nie mogę otworzyć bazy QLoga {}: {e}", src_path.display()))?;
+        .map_err(|e| tr!("cannot open the QLog database {}: {e}", "nie mogę otworzyć bazy QLoga {}: {e}", src_path.display()))?;
 
     let columns: Vec<String> = src
         .prepare("SELECT name FROM pragma_table_info('contacts')")
         .and_then(|mut st| st.query_map([], |r| r.get(0))?.collect())
-        .map_err(|e| format!("odczyt kolumn QLoga: {e}"))?;
+        .map_err(|e| tr!("reading QLog columns: {e}", "odczyt kolumn QLoga: {e}"))?;
     if !columns.iter().any(|c| c == "callsign") {
-        return Err("to nie wygląda na bazę QLoga (brak tabeli contacts z kolumną callsign)".into());
+        return Err(tr!(
+            "this does not look like a QLog database (no contacts table with a callsign column)",
+            "to nie wygląda na bazę QLoga (brak tabeli contacts z kolumną callsign)"
+        ));
     }
     let has_autovalue: bool = src
         .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'contacts_autovalue'", [], |r| r.get::<_, i64>(0))
@@ -105,7 +108,7 @@ pub fn import(src_path: &Path, dst: &mut Connection) -> Result<Report, String> {
         if has_autovalue { ", a.wavelog_qso_upload_status" } else { ", NULL" },
         if has_autovalue { " LEFT JOIN contacts_autovalue a ON a.contactid = c.id" } else { "" },
     );
-    let mut st = src.prepare(&select).map_err(|e| format!("zapytanie do QLoga: {e}"))?;
+    let mut st = src.prepare(&select).map_err(|e| tr!("QLog query: {e}", "zapytanie do QLoga: {e}"))?;
     let ncol = columns.len();
 
     let tx = dst.transaction().map_err(|e| e.to_string())?;
@@ -138,7 +141,7 @@ pub fn import(src_path: &Path, dst: &mut Connection) -> Result<Report, String> {
                 let plain = row.get(q).cloned().unwrap_or(Value::Null);
                 let mut v = match intl.and_then(|i| row.get(i)).filter(|v| as_text(v).is_some()) {
                     Some(iv) => {
-                        // wersja międzynarodowa w kolumnie; zwykła, jeśli inna — do adif_extra
+                        // international version in the column; the plain one, if different — to adif_extra
                         if let (Some(p), Some(i)) = (as_text(&plain), as_text(iv)) {
                             if p != i {
                                 extra.insert((*q).to_string(), J::String(p));
@@ -153,7 +156,7 @@ pub fn import(src_path: &Path, dst: &mut Connection) -> Result<Report, String> {
                         let raw = as_text(&v).unwrap_or_default();
                         let t = raw.trim().to_uppercase();
                         if raw != raw.trim() {
-                            report.trimmed_calls += 1; // np. tabulator na końcu znaku
+                            report.trimmed_calls += 1; // e.g. a tab at the end of the callsign
                         }
                         v = Value::Text(t);
                     }
@@ -172,7 +175,7 @@ pub fn import(src_path: &Path, dst: &mut Connection) -> Result<Report, String> {
                 core.push(v);
             }
             if matches!(core[1], Value::Null) || matches!(&core[0], Value::Text(s) if s.is_empty()) {
-                continue; // bez czasu początku albo znaku nie importujemy (policzone w bad_time)
+                continue; // no start time or no callsign — not imported (counted in bad_time)
             }
             if matches!(core[CORE.len() - 2], Value::Null) {
                 core[CORE.len() - 2] = Value::Text(String::new()); // station_callsign NOT NULL
@@ -203,12 +206,13 @@ pub fn import(src_path: &Path, dst: &mut Connection) -> Result<Report, String> {
             params.push(Value::Text(id));
             params.push(Value::Text(now.clone()));
             params.push(Value::Text(now.clone()));
-            let n = ins.execute(rusqlite::params_from_iter(params)).map_err(|e| format!("zapis łączności: {e}"))?;
+            let n = ins.execute(rusqlite::params_from_iter(params)).map_err(|e| tr!("saving the QSO: {e}", "zapis łączności: {e}"))?;
             if n == 1 { report.inserted += 1 } else { report.already += 1 }
         }
     }
-    tx.commit().map_err(|e| format!("zatwierdzenie importu: {e}"))?;
-    // wersje ASCII (zwykłe pola QLoga różne od *_intl) z adif_extra do kolumn *_ascii, brakujące wyliczone (schemat 5)
+    tx.commit().map_err(|e| tr!("committing the import: {e}", "zatwierdzenie importu: {e}"))?;
+    // ASCII versions (plain QLog fields that differ from *_intl) from adif_extra to the *_ascii columns, missing ones
+    // computed (schema 5)
     crate::db::fill_ascii(dst)?;
     Ok(report)
 }

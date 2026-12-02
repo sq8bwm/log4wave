@@ -1,25 +1,25 @@
-//! Wysyłka zapisanych łączności przez UDP (krok 6): RadioDyplom Bridge, HamConnect, GridTracker…
+//! Sending saved QSOs over UDP (step 6): RadioDyplom Bridge, HamConnect, GridTracker…
 //!
-//! Ustalenia (WIZJA.md, 19.11; docs/loggery.md mostka radiodyplom):
-//! - kilka celów naraz, każdy z własnym portem — na jednej maszynie datagram na wspólny port dostaje TYLKO JEDEN słuchacz
-//!   (12060: i mostek, i konsola HamConnect), bez błędu;
-//! - formaty: `adif` — goły rekord ADIF z `<EOR>` w jednym datagramie (mostek rozpoznaje po `<nazwa:długość>`, tak wysyła
-//!   BBLogger do HamAward); `wsjtx` — WSJT-X NetworkMessage „Logged ADIF” (typ 12) dla GridTrackera, JTAlerta;
-//! - długość pola w ZNAKACH (mostek: `str.substr` na tekście UTF-8; Wavelog: `mb_strlen`), polskie litery w UTF-8;
-//!   opcja celu `ascii` — wersje bez polskich liter (`*_ascii`);
-//! - zawsze STATION_CALLSIGN i OPERATOR (mostek odrzuca QSO bez stacji; duplikaty rozpoznaje po call, qso_date,
-//!   time_on, band, mode, station_callsign);
-//! - wysyłana nowa łączność (z okna i z WSJT-X), także dopisana po fakcie; edycje nie (mostek ich nie przyjmuje);
-//!   „Wyślij ponownie” dla zaznaczonych; UDP nie potwierdza — znacznik `qso.udp_sent_at` = wysłano;
-//! - NIGDY próbnego QSO na działającą usługę (trafi do żywego logu akcji) — testy tylko na portach testowych.
+//! Decisions (WIZJA.md; docs/loggery.md of the radiodyplom bridge):
+//! - several targets at once, each with its own port — on one machine a datagram to a shared port reaches ONLY ONE
+//!   listener (12060: both the bridge and the HamConnect console), with no error;
+//! - formats: `adif` — a bare ADIF record with `<EOR>` in one datagram (the bridge recognises it by `<name:length>`; this is
+//!   how BBLogger sends to HamAward); `wsjtx` — WSJT-X NetworkMessage "Logged ADIF" (type 12) for GridTracker, JTAlert;
+//! - field length in CHARACTERS (bridge: `str.substr` on UTF-8 text; Wavelog: `mb_strlen`), Polish letters in UTF-8;
+//!   target option `ascii` — versions without Polish letters (`*_ascii`);
+//! - always STATION_CALLSIGN and OPERATOR (the bridge rejects a QSO without the station; it detects duplicates by call,
+//!   qso_date, time_on, band, mode, station_callsign);
+//! - a new QSO is sent (from the window and from WSJT-X), also one added after the fact; edits are not (the bridge does
+//!   not accept them); "Send again" for the selected ones; UDP has no acknowledgement — `qso.udp_sent_at` = sent;
+//! - NEVER a trial QSO to a live service (it would land in a live activity log) — tests only on test ports.
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::net::{ToSocketAddrs, UdpSocket};
 use std::sync::Mutex;
 
-/// Wysyłka nowych łączności włączona (28.11, Marek: przełącznik „UDP” w górnym pasku okna) — wstrzymana: nowe łączności
-/// (z okna i z WSJT-X) nie idą do celów; ręczne „Wyślij przez UDP” działa zawsze. Po starcie programu — włączona.
+/// Sending of new QSOs enabled (the "UDP" switch in the window's top bar) — when paused, new QSOs (from the window and
+/// from WSJT-X) do not go to the targets; manual "Send via UDP" always works. Enabled after program start.
 static AUTO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub fn set_auto(on: bool) {
     AUTO.store(on, std::sync::atomic::Ordering::SeqCst);
@@ -28,8 +28,8 @@ pub fn auto() -> bool {
     AUTO.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Identyfikator nadawcy w komunikatach WSJT-X — nasłuch (wsjtx.rs) pomija własne datagramy (pętla przy celu = adres nasłuchu).
-pub const OUR_ID: &str = "Log4Wave";   // identyfikator programu w UDP (WSJT-X)
+/// Sender id in WSJT-X messages — the listener (wsjtx.rs) skips our own datagrams (loop when a target = listen address).
+pub const OUR_ID: &str = "Log4Wave";   // program id over UDP (WSJT-X)
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Target {
@@ -41,14 +41,14 @@ pub struct Target {
     pub format: String,
     #[serde(default)]
     pub enabled: bool,
-    /// znaki stacji (profile), dla których wysyłać; pusta — wszystkie
+    /// station callsigns (profiles) to send for; empty — all
     #[serde(default)]
     pub profiles: Vec<String>,
-    /// wersje tekstów bez polskich liter
+    /// text versions without Polish letters
     #[serde(default)]
     pub ascii: bool,
-    /// także łączności przyjęte z WSJT-X/JTDX/MSHV (UDP); domyślnie nie — program sam bywa podłączony do tego celu
-    /// (np. WSJT-X → RadioDyplom Bridge), a logger wysłałby je drugi raz (23.11, Marek)
+    /// also QSOs received from WSJT-X/JTDX/MSHV (UDP); off by default — that program is often connected to the target
+    /// itself (e.g. WSJT-X → RadioDyplom Bridge), and the logger would send them a second time
     #[serde(default)]
     pub from_udp: bool,
 }
@@ -76,7 +76,7 @@ fn field(out: &mut String, name: &str, v: &str) {
     }
 }
 
-/// Rekord ADIF łączności (z `<EOR>`) i znak stacji. None — łączność usunięta albo nie istnieje.
+/// ADIF record of a QSO (with `<EOR>`) and the station callsign. None — QSO deleted or does not exist.
 pub fn record(conn: &Connection, uuid: &str, ascii: bool) -> Result<Option<(String, String)>, String> {
     let row = conn
         .query_row(
@@ -145,10 +145,10 @@ pub fn record(conn: &Connection, uuid: &str, ascii: bool) -> Result<Option<(Stri
     Ok(Some((r, v[9].to_uppercase())))
 }
 
-/// Datagram w formacie celu.
+/// Datagram in the target's format.
 pub fn datagram(format: &str, rec: &str) -> Vec<u8> {
     if format == "wsjtx" {
-        // NetworkMessage: magic, schemat 3, typ 12 (Logged ADIF), id (QByteArray UTF-8), ADIF z nagłówkiem
+        // NetworkMessage: magic, schema 3, type 12 (Logged ADIF), id (QByteArray UTF-8), ADIF with a header
         let adif = format!("<adif_ver:5>3.1.0\n<programid:{}>{}\n<EOH>\n{rec}", OUR_ID.len(), OUR_ID);
         let mut b = Vec::new();
         for x in [0xADBC_CBDAu32, 3, 12] {
@@ -164,7 +164,7 @@ pub fn datagram(format: &str, rec: &str) -> Vec<u8> {
     }
 }
 
-/// Wynik wysyłki do jednego celu.
+/// Result of sending to one target.
 #[derive(Serialize, Debug)]
 pub struct Sent {
     pub target: String,
@@ -172,15 +172,15 @@ pub struct Sent {
     pub error: Option<String>,
 }
 
-/// Wysyła łączność do włączonych celów pasujących do jej znaku stacji; przy co najmniej jednym udanym — `udp_sent_at`.
-/// `from_udp` — łączność przyjęta z WSJT-X: tylko cele z `from_udp` (ręczne „Wyślij ponownie” i okno — wszystkie).
+/// Sends a QSO to the enabled targets matching its station callsign; with at least one success — `udp_sent_at`.
+/// `from_udp` — QSO received from WSJT-X: only targets with `from_udp` (manual "Send again" and the window — all).
 pub fn send(conn: &Connection, uuid: &str, ts: &[Target], from_udp: bool) -> Result<Vec<Sent>, String> {
     let mut out = Vec::new();
     let active: Vec<&Target> = ts.iter().filter(|t| t.enabled && (!from_udp || t.from_udp)).collect();
     if active.is_empty() {
         return Ok(out);
     }
-    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("gniazdo UDP: {e}"))?;
+    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| tr!("UDP socket: {e}", "gniazdo UDP: {e}"))?;
     let _ = sock.set_multicast_ttl_v4(1);
     for t in active {
         let Some((rec, st)) = record(conn, uuid, t.ascii)? else { return Ok(out) };
@@ -190,7 +190,7 @@ pub fn send(conn: &Connection, uuid: &str, ts: &[Target], from_udp: bool) -> Res
         let res = (t.host.as_str(), t.port)
             .to_socket_addrs()
             .map_err(|e| format!("{}:{}: {e}", t.host, t.port))
-            .and_then(|mut a| a.find(|x| x.is_ipv4()).ok_or_else(|| format!("{}: brak adresu IPv4", t.host)))
+            .and_then(|mut a| a.find(|x| x.is_ipv4()).ok_or_else(|| tr!("{}: no IPv4 address", "{}: brak adresu IPv4", t.host)))
             .and_then(|addr| sock.send_to(&datagram(&t.format, &rec), addr).map_err(|e| format!("{addr}: {e}")));
         out.push(Sent { target: t.name.clone(), ok: res.is_ok(), error: res.err() });
     }
@@ -205,7 +205,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rekord_adif() {
+    fn adif_record() {
         let dir = std::env::temp_dir().join(format!("logger-test-udpout-{}-{}", std::process::id(), crate::db::now_iso().replace(':', "")));
         let conn = crate::db::open(&dir.join("log.sqlite")).unwrap();
         conn.execute_batch(
@@ -220,7 +220,7 @@ mod tests {
         assert!(r.starts_with("<CALL:6>SP9JMP <QSO_DATE:8>20261123 <TIME_ON:6>101507 "), "{r}");
         assert!(r.contains("<BAND:3>80m ") && r.contains("<FREQ:6>3.7294 ") && r.contains("<MODE:3>SSB <SUBMODE:3>LSB "), "{r}");
         assert!(r.contains("<STATION_CALLSIGN:6>SN0LPU <OPERATOR:6>SQ8BWM "), "{r}");
-        assert!(r.contains("<NAME:6>Łukasz ") && r.contains("<QTH:4>Łódź "), "długość w znakach: {r}");
+        assert!(r.contains("<NAME:6>Łukasz ") && r.contains("<QTH:4>Łódź "), "length in characters: {r}");
         assert!(r.contains("<TX_PWR:3>100 ") && r.contains("<POTA_REF:7>PL-0001 ") && r.ends_with("<EOR>"), "{r}");
         let (a, _) = record(&conn, "u1", true).unwrap().unwrap();
         assert!(a.contains("<NAME:6>Lukasz ") && a.contains("<QTH:4>Lodz "), "{a}");
@@ -231,8 +231,8 @@ mod tests {
                 assert_eq!(id, OUR_ID);
                 assert_eq!(crate::wsjtx::parse_adif(&adif)[0].get("call").map(String::as_str), Some("SP9JMP"));
             }
-            _ => panic!("datagram WSJT-X nieczytelny dla naszego parsera"),
+            _ => panic!("WSJT-X datagram unreadable for our parser"),
         }
-        assert!(record(&conn, "brak", false).unwrap().is_none());
+        assert!(record(&conn, "missing", false).unwrap().is_none());
     }
 }

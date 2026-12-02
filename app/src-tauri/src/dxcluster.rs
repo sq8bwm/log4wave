@@ -1,16 +1,16 @@
-//! DX Cluster (krok 7) — telnet do węzła DXSpider / CC Cluster / AR-Cluster: logowanie znakiem, polecenia po
-//! zalogowaniu (domyślnie `sh/dx 30` — ostatnie spoty na start), odczyt spotów, ponowne łączenie po zerwaniu.
+//! DX Cluster (step 7) — telnet to a DXSpider / CC Cluster / AR-Cluster node: login with the callsign, commands after
+//! login (default `sh/dx 30` — latest spots at start), reading spots, reconnecting after a drop.
 //!
-//! Zdarzenia „dxc” do okna:
+//! "dxc" events to the window:
 //!   {type: "spot", freq_khz, call, spotter, comment, time: "HHMM", date: "YYYY-MM-DD"|null, grid|null, live}
-//!     live = true — bieżący („DX de …”), false — z historii (`sh/dx`)
+//!     live = true — current ("DX de …"), false — from history (`sh/dx`)
 //!   {type: "state", connected: true, server}   ·   {type: "lost", error}   ·   {type: "off"}
-//!   {type: "line", text} — pozostałe wiersze serwera (komunikaty, ogłoszenia) — do podglądu w ustawieniach
-//!   {type: "sent", text} / {type: "send_error", text, error} — polecenie z okna (np. spot „DX 14025.0 VK9DX CW”)
+//!   {type: "line", text} — other server lines (messages, announcements) — for the preview in the settings
+//!   {type: "sent", text} / {type: "send_error", text, error} — a command from the window (e.g. spot "DX 14025.0 VK9DX CW")
 //!
-//! Formaty spotów (sprawdzane na wierszach DXSpider / CC Cluster):
+//! Spot formats (checked on DXSpider / CC Cluster lines):
 //!   DX de SP9XYZ:     14025.0  DL1ABC       CW 599 tnx                     2034Z JO90
-//!   14074.0  DL1ABC      23-Nov-2026 2034Z  FT8 -10 dB              <SP9XYZ>      (odpowiedź na sh/dx)
+//!   14074.0  DL1ABC      23-Nov-2026 2034Z  FT8 -10 dB              <SP9XYZ>      (reply to sh/dx)
 
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -23,16 +23,16 @@ pub struct DxcCfg {
     pub enabled: bool,
     pub host: String,
     pub port: u16,
-    /// znak do logowania
+    /// callsign to log in with
     pub call: String,
-    /// polecenia po zalogowaniu (np. „sh/dx 30”, „set/nobeep”)
+    /// commands after login (e.g. "sh/dx 30", "set/nobeep")
     #[serde(default)]
     pub commands: Vec<String>,
 }
 
 pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 
-/// Wiadomości do wątku clustra: nowa konfiguracja albo wiersz do wysłania (polecenie, spot).
+/// Messages to the cluster thread: a new configuration or a line to send (command, spot).
 pub enum Msg {
     Config(DxcCfg),
     Send(String),
@@ -52,7 +52,7 @@ fn is_hhmmz(s: &str) -> bool {
     s.len() == 5 && s.ends_with('Z') && s[..4].chars().all(|c| c.is_ascii_digit())
 }
 
-/// Wiersz spotu → zdarzenie; None — to nie spot.
+/// Spot line → event; None — not a spot.
 pub fn parse_spot(line: &str) -> Option<Value> {
     let l = line.trim_end_matches(['\r', '\n', '\u{7}']);
     if let Some(rest) = l.strip_prefix("DX de ").or_else(|| l.strip_prefix("DX DE ")) {
@@ -72,7 +72,7 @@ pub fn parse_spot(line: &str) -> Option<Value> {
         return Some(json!({"type": "spot", "freq_khz": freq, "call": call, "spotter": spotter.trim().trim_end_matches("-#").to_uppercase(),
             "comment": toks.join(" "), "time": time, "date": null, "grid": grid, "live": true}));
     }
-    // sh/dx: „14074.0  DL1ABC  23-Nov-2026 2034Z  komentarz  <SP9XYZ>”
+    // sh/dx: "14074.0  DL1ABC  23-Nov-2026 2034Z  comment  <SP9XYZ>"
     let t = l.trim();
     if !t.ends_with('>') {
         return None;
@@ -92,7 +92,7 @@ pub fn parse_spot(line: &str) -> Option<Value> {
         "time": &time_s[..4], "date": date, "grid": null, "live": false}))
 }
 
-/// Usuwa sekwencje telnetu (IAC …) z bufora; odpowiedzi na negocjację nie wysyłamy (węzły clustra działają bez niej).
+/// Strips telnet sequences (IAC …) from the buffer; we send no negotiation replies (cluster nodes work without them).
 fn strip_telnet(b: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -100,7 +100,7 @@ fn strip_telnet(b: &[u8]) -> Vec<u8> {
         if b[i] == 255 && i + 1 < b.len() {
             match b[i + 1] {
                 255 => { out.push(255); i += 2; }
-                251..=254 => i += 3,               // WILL / WONT / DO / DONT + opcja
+                251..=254 => i += 3,               // WILL / WONT / DO / DONT + option
                 250 => {                           // SB … IAC SE
                     let mut j = i + 2;
                     while j + 1 < b.len() && !(b[j] == 255 && b[j + 1] == 240) { j += 1; }
@@ -116,10 +116,10 @@ fn strip_telnet(b: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Jedna sesja: łączy, loguje, czyta do zerwania albo zmiany konfiguracji (wtedy zwraca nową).
+/// One session: connects, logs in, reads until a drop or a configuration change (then returns the new one).
 fn session(cfg: &DxcCfg, rx: &mpsc::Receiver<Msg>, emit: &Emit) -> Result<Option<DxcCfg>, String> {
     let addr = (cfg.host.as_str(), cfg.port).to_socket_addrs().map_err(|e| format!("{}:{}: {e}", cfg.host, cfg.port))?
-        .next().ok_or_else(|| format!("{}: brak adresu", cfg.host))?;
+        .next().ok_or_else(|| tr!("{}: no address", "{}: brak adresu", cfg.host))?;
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map_err(|e| format!("{}:{}: {e}", cfg.host, cfg.port))?;
     s.set_read_timeout(Some(Duration::from_millis(500))).ok();
     let server = format!("{}:{}", cfg.host, cfg.port);
@@ -144,7 +144,7 @@ fn session(cfg: &DxcCfg, rx: &mpsc::Receiver<Msg>, emit: &Emit) -> Result<Option
             Err(_) => {}
         }
         match s.read(&mut buf) {
-            Ok(0) => return Err("serwer zakończył połączenie".into()),
+            Ok(0) => return Err(tr!("the server closed the connection", "serwer zakończył połączenie")),
             Ok(n) => {
                 last_data = Instant::now();
                 pending.push_str(&String::from_utf8_lossy(&strip_telnet(&buf[..n])));
@@ -157,7 +157,7 @@ fn session(cfg: &DxcCfg, rx: &mpsc::Receiver<Msg>, emit: &Emit) -> Result<Option
                         None => {}
                     }
                 }
-                // zachęta do logowania bez końca wiersza („login: ”, „Please enter your call: ”)
+                // login prompt without a line end ("login: ", "Please enter your call: ")
                 let low = pending.to_lowercase();
                 if !logged && (low.contains("login") || low.contains("call:") || low.contains("callsign")) {
                     s.write_all(format!("{}\r\n", cfg.call.trim().to_uppercase()).as_bytes()).map_err(|e| e.to_string())?;
@@ -168,7 +168,7 @@ fn session(cfg: &DxcCfg, rx: &mpsc::Receiver<Msg>, emit: &Emit) -> Result<Option
             Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(e) => return Err(e.to_string()),
         }
-        // serwer bez zachęty — po 4 s znak i tak
+        // server without a prompt — send the callsign anyway after 4 s
         if !logged && t0.elapsed() > Duration::from_secs(4) {
             s.write_all(format!("{}\r\n", cfg.call.trim().to_uppercase()).as_bytes()).map_err(|e| e.to_string())?;
             logged = true;
@@ -180,15 +180,19 @@ fn session(cfg: &DxcCfg, rx: &mpsc::Receiver<Msg>, emit: &Emit) -> Result<Option
             }
             cmds_sent = true;
         }
-        // cisza ponad 15 min — połączenie pewnie martwe (NAT, uśpienie); pusty wiersz sprawdza, czy żyje
+        // silence over 15 min — the connection is probably dead (NAT, sleep); an empty line checks whether it is alive
         if last_data.elapsed() > Duration::from_secs(900) {
-            s.write_all(b"\r\n").map_err(|e| format!("cisza od 15 min: {e}"))?;
+            s.write_all(b"\r\n").map_err(|e| tr!("silent for 15 min: {e}", "cisza od 15 min: {e}"))?;
             last_data = Instant::now();
         }
     }
 }
 
-/// Wątek clustra: konfiguracja z okna kanałem; po zerwaniu — ponownie co 20 s.
+fn no_connection() -> String {
+    tr!("not connected to the cluster", "brak połączenia z clustrem")
+}
+
+/// Cluster thread: configuration from the window over a channel; after a drop — retry every 20 s.
 pub fn start(emit: Emit) -> mpsc::Sender<Msg> {
     let (tx, rx) = mpsc::channel::<Msg>();
     std::thread::spawn(move || {
@@ -199,7 +203,7 @@ pub fn start(emit: Emit) -> mpsc::Sender<Msg> {
                 None => match rx.recv() {
                     Ok(Msg::Config(c)) => c,
                     Ok(Msg::Send(line)) => {
-                        emit(json!({"type": "send_error", "text": line, "error": "brak połączenia z clustrem"}));
+                        emit(json!({"type": "send_error", "text": line, "error": no_connection()}));
                         continue;
                     }
                     Err(_) => return,
@@ -214,11 +218,11 @@ pub fn start(emit: Emit) -> mpsc::Sender<Msg> {
                 Ok(None) => {}
                 Err(e) => {
                     emit(json!({"type": "lost", "error": e}));
-                    // czekanie na ponowienie, przerywane nową konfiguracją
+                    // wait for the retry, interrupted by a new configuration
                     match rx.recv_timeout(Duration::from_secs(20)) {
                         Ok(Msg::Config(new)) => cfg = Some(new),
                         Ok(Msg::Send(line)) => {
-                            emit(json!({"type": "send_error", "text": line, "error": "brak połączenia z clustrem"}));
+                            emit(json!({"type": "send_error", "text": line, "error": no_connection()}));
                             cfg = Some(c);
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => cfg = Some(c),
@@ -236,7 +240,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wiersze_spotow() {
+    fn spot_lines() {
         let v = parse_spot("DX de SP9XYZ:     14025.0  DL1ABC       CW 599 tnx                     2034Z JO90\u{7}\r").unwrap();
         assert_eq!((v["freq_khz"].as_f64(), v["call"].as_str(), v["spotter"].as_str()), (Some(14025.0), Some("DL1ABC"), Some("SP9XYZ")));
         assert_eq!((v["comment"].as_str(), v["time"].as_str(), v["grid"].as_str(), v["live"].as_bool()), (Some("CW 599 tnx"), Some("2034"), Some("JO90"), Some(true)));

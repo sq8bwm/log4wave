@@ -1,11 +1,11 @@
-//! CAT przez rigctld (krok 4, 21.11.2026) — protokół tekstowy Hamlib NET po TCP, bez linkowania Hamliba (konflikt
-//! 4.5.5 / 4.7.3 w systemie Marka). Sprawdzane na IC-7300 przez wfweb (rigctld w sieci domowej).
+//! CAT via rigctld (step 4) — Hamlib NET text protocol over TCP, without linking Hamlib (4.5.5 / 4.7.3 conflict on the
+//! development system). Tested on an IC-7300 through wfweb (rigctld on the home network).
 //!
-//! Wątek: łączy się, co `poll_ms` czyta częstotliwość (`f`), emisję (`m`) i moc (`l RFPOWER` → `\power2mW`), zmiany
-//! wysyła do okna zdarzeniem „cat”. Strojenie z okna (`F <Hz>`) — kolejne zmiany łączone, najwyżej co 100 ms.
-//! Brak połączenia / błąd — zdarzenie „lost” i ponowne łączenie co 3 s. Zdarzenia:
+//! Thread: connects, every `poll_ms` reads frequency (`f`), mode (`m`) and power (`l RFPOWER` → `\power2mW`), sends
+//! changes to the window as "cat" events. Tuning from the window (`F <Hz>`) — successive changes merged, at most every
+//! 100 ms. No connection / error — a "lost" event and reconnecting every 3 s. Events:
 //!   {type: "state", connected: true, freq_hz, mode, passband, power_w|null, rig}
-//!   {type: "lost", error}   ·   {type: "off"} (CAT wyłączony w ustawieniach)
+//!   {type: "lost", error}   ·   {type: "off"} (CAT disabled in the settings)
 
 use serde_json::json;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -21,24 +21,25 @@ pub struct CatCfg {
     pub host: String,
     pub port: u16,
     pub poll_ms: u64,
-    /// przerwa w kręceniu (ms), po której częstotliwość idzie do radia — tylko ostatnia (jak QLog: debounce 250 ms); przy
-    /// ciągłym kręceniu najpóźniej co TUNE_MAX. rigctld w wfweb 0.9.5 wysyła do radia KAŻDE „F” po kolei i za zwykłymi
-    /// odczytami (przeglądarka zastępuje oczekujące — addUnique), więc wiele „F” = radio idzie przez pośrednie (24.11)
+    /// pause in turning (ms) after which the frequency goes to the radio — only the last one (like QLog: 250 ms debounce);
+    /// with continuous turning at the latest every TUNE_MAX. rigctld in wfweb 0.9.5 sends EVERY "F" to the radio in order
+    /// and behind ordinary reads (the browser replaces pending ones — addUnique), so many "F" = the radio steps through
+    /// the intermediate frequencies
     #[serde(default = "tune_ms_default")]
     pub tune_ms: u64,
-    /// zegar radia według komputera (UTC) — przy połączeniu i raz na dobę, `\set_clock` w formacie Hamliba (24.11, Marek);
-    /// domyślnie wyłączone: wfweb 0.9.6 źle obsługuje set_clock (uchar zamiast daty i czasu) — poprawka zlecona radio-rpi
+    /// radio clock set from the computer (UTC) — on connect and once a day, `\set_clock` in Hamlib's format; off by
+    /// default: wfweb 0.9.6 handles set_clock wrongly (uchar instead of date and time) — a fix has been requested
     #[serde(default)]
     pub set_clock: bool,
-    /// „local” — czas lokalny z przesunięciem UTC (radio zna wtedy i lokalny, i UTC), „utc” — UTC z przesunięciem 00:00
-    /// (24.11, decyzja Marka; próba na IC-7300 z poprawionym wfweb: „utc” → radio 16:00 przy 17:00 w Polsce)
+    /// "local" — local time with the UTC offset (the radio then knows both local time and UTC), "utc" — UTC with offset
+    /// 00:00 (tried on an IC-7300 with a fixed wfweb: "utc" → radio shows 16:00 at 17:00 in Poland)
     #[serde(default = "clock_mode_default")]
     pub clock_mode: String,
-    /// najdłuższe nadawanie (s) — potem `T 0` niezależnie od okna (zapomniane kliknięcie nie nadaje bez końca)
+    /// longest transmission (s) — then `T 0` regardless of the window (a forgotten click does not transmit forever)
     #[serde(default = "ptt_max_default")]
     pub ptt_max_s: u64,
-    /// skąd CAT (1.12): „rigctld” — działający rigctld pod host:port (wfweb, osobny rigctld); „usb” — Log4Wave uruchamia własny
-    /// rigctld do radia na porcie szeregowym (rigctld.rs): model z Hamliba, port (COM5, /dev/ttyUSB0), prędkość (0 — domyślna modelu)
+    /// CAT source: "rigctld" — a running rigctld at host:port (wfweb, a separate rigctld); "usb" — Log4Wave starts its own
+    /// rigctld for a radio on a serial port (rigctld.rs): Hamlib model, port (COM5, /dev/ttyUSB0), speed (0 — model default)
     #[serde(default = "source_default")]
     pub source: String,
     #[serde(default)]
@@ -53,19 +54,29 @@ fn source_default() -> String {
     "rigctld".into()
 }
 
-/// Własny rigctld (źródło „usb”), a radio nie odpowiada: rigctld przyjmuje połączenie i od razu je zamyka, nic nie wypisując
-/// (Hamlib 4.7.2 na Windows, 1.12: FTDX-10 na nieistniejącym COM99 → „połączenie zamknięte przez zdalnego hosta”) — po ludzku,
-/// z tym, co sprawdzić; oryginalny komunikat w nawiasie.
+/// Own rigctld ("usb" source) and the radio does not respond: rigctld accepts the connection and closes it at once without
+/// printing anything (Hamlib 4.7.2 on Windows: FTDX-10 on a non-existent COM99 → "connection closed by the remote host") —
+/// explained in plain words, with what to check; the original message in brackets.
 fn usb_hint(c: &CatCfg, e: String) -> String {
-    if c.source != "usb" || e.contains("rigctld zakończył") || e.contains("nie wybrano modelu") || e.starts_with("radio nie odpowiada") {
+    // both languages: rigctld.rs builds these messages with tr!
+    if c.source != "usb"
+        || e.contains("rigctld zakończył")
+        || e.contains("rigctld exited")
+        || e.contains("nie wybrano modelu")
+        || e.contains("no radio model selected")
+        || e.starts_with("radio nie odpowiada")
+        || e.starts_with("the radio does not respond")
+    {
         return e;
     }
-    format!(
-        "radio nie odpowiada (model {} na {}{}) — sprawdź port (Yaesu: „Enhanced COM Port”), prędkość jak CAT RATE w menu radia, \
+    let serial = if c.serial.trim().is_empty() { "—" } else { c.serial.trim() };
+    let baud = if c.baud > 0 { format!(", {} bd", c.baud) } else { String::new() };
+    tr!(
+        "the radio does not respond (model {} on {serial}{baud}) — check the port (Yaesu: \"Enhanced COM Port\"), the speed \
+         as CAT RATE in the radio menu, whether the radio is on and whether another program holds the port [{e}]",
+        "radio nie odpowiada (model {} na {serial}{baud}) — sprawdź port (Yaesu: „Enhanced COM Port”), prędkość jak CAT RATE w menu radia, \
          czy radio jest włączone i czy port nie jest zajęty przez inny program [{e}]",
-        c.model,
-        if c.serial.trim().is_empty() { "—" } else { c.serial.trim() },
-        if c.baud > 0 { format!(", {} bd", c.baud) } else { String::new() }
+        c.model
     )
 }
 
@@ -77,15 +88,15 @@ fn clock_mode_default() -> String {
     "local".into()
 }
 
-/// Argument `\set_clock` w formacie Hamliba: czas lokalny z przesunięciem (`+01`, przy niepełnych godzinach `+05:30`) albo UTC `+00`.
-/// Ułamek 0..1 do `L RFPOWER` tak, żeby radio (poziom 0–255) dostało poziom zaokrąglony W GÓRĘ, niezależnie od tego, czy
-/// rigctld obcina (wfweb: `static_cast<ushort>(x * 255)`), czy zaokrągla. 24.11, Marek: zamiast 5 W radio 4, zamiast 10 — 9
-/// (0,05 × 255 = 12,75 → obcięte 12 = 4,7 %, a IC-7300 pokazuje procent obcięty). Zapas 0,3 kroku.
+/// Ratio 0..1 for `L RFPOWER` such that the radio (level 0–255) gets the level rounded UP, whether rigctld truncates
+/// (wfweb: `static_cast<ushort>(x * 255)`) or rounds. Without this the radio set 4 W instead of 5 and 9 instead of 10
+/// (0.05 × 255 = 12.75 → truncated 12 = 4.7 %, and the IC-7300 shows a truncated percentage). Margin of 0.3 step.
 pub fn level_ratio(r: f64) -> f64 {
     let level = (r * 255.0 - 1e-9).ceil().clamp(0.0, 255.0);
     ((level + 0.3) / 255.0).min(1.0)
 }
 
+/// `\set_clock` argument in Hamlib's format: local time with offset (`+01`, `+05:30` for non-whole hours) or UTC `+00`.
 pub fn clock_arg(mode: &str) -> String {
     if mode == "utc" {
         return chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3f+00").to_string();
@@ -101,15 +112,16 @@ fn tune_ms_default() -> u64 {
     250
 }
 
-/// przy ciągłym kręceniu częstotliwość idzie do radia najpóźniej co tyle
+/// with continuous turning the frequency goes to the radio at the latest this often
 const TUNE_MAX: Duration = Duration::from_millis(1500);
-/// po wysłaniu: okno pokazuje cel, odczyt inny niż cel nie trafia do okna (wfweb nadpisuje pamięć starą wartością radia)
+/// after sending: the window shows the target, a read other than the target does not reach the window (wfweb overwrites its
+/// memory with the radio's old value)
 const SENT_HOLD: Duration = Duration::from_millis(3000);
 
-/// odczyt stanu zasilania radia co tyle (wfweb: z pamięci — tanio)
+/// radio power state read this often (wfweb: from memory — cheap)
 const POWER_POLL: Duration = Duration::from_secs(2);
 
-/// czas do dziennika strojenia (UTC, z milisekundami)
+/// time for the tuning log (UTC, with milliseconds)
 fn ts() -> String {
     chrono::Utc::now().format("%H:%M:%S%.3f").to_string()
 }
@@ -118,11 +130,11 @@ pub enum Cmd {
     Config(CatCfg),
     SetFreq(u64),
     SetMode(String),
-    /// moc w watach (24.11, Marek: „100 W” z paska radia) — `\mW2power` przelicza na 0..1, potem `L RFPOWER`
+    /// power in watts ("100 W" from the radio bar) — `\mW2power` converts it to 0..1, then `L RFPOWER`
     SetPower(f64),
-    /// nadawanie (25.11, Marek: wciśnięcie pokrętła / klik w gałkę) — `T 1` / `T 0`, z pierwszeństwem przed strojeniem
+    /// transmit (knob press / click on the dial) — `T 1` / `T 0`, with priority over tuning
     SetPtt(bool),
-    /// zasilanie radia (25.11, Marek: „radio da się włączać przez wfweb”) — `\set_powerstat 1/0`
+    /// radio power (the radio can be switched on through wfweb) — `\set_powerstat 1/0`
     SetPowerstat(bool),
 }
 
@@ -139,10 +151,10 @@ impl Conn {
     fn open(cfg: &CatCfg) -> Result<Conn, String> {
         let addr = (cfg.host.as_str(), cfg.port)
             .to_socket_addrs()
-            .map_err(|e| format!("adres {}:{}: {e}", cfg.host, cfg.port))?
+            .map_err(|e| tr!("address {}:{}: {e}", "adres {}:{}: {e}", cfg.host, cfg.port))?
             .next()
-            .ok_or_else(|| format!("adres {}:{} — nie znaleziono", cfg.host, cfg.port))?;
-        let s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| format!("połączenie z {addr}: {e}"))?;
+            .ok_or_else(|| tr!("address {}:{} — not found", "adres {}:{} — nie znaleziono", cfg.host, cfg.port))?;
+        let s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| tr!("connection to {addr}: {e}", "połączenie z {addr}: {e}"))?;
         s.set_read_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
         s.set_write_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
         let _ = s.set_nodelay(true);
@@ -152,15 +164,15 @@ impl Conn {
 
     fn line(&mut self) -> Result<String, String> {
         let mut l = String::new();
-        let n = self.rd.read_line(&mut l).map_err(|e| format!("odczyt z rigctld: {e}"))?;
+        let n = self.rd.read_line(&mut l).map_err(|e| tr!("reading from rigctld: {e}", "odczyt z rigctld: {e}"))?;
         if n == 0 {
-            return Err("rigctld zamknął połączenie".into());
+            return Err(tr!("rigctld closed the connection", "rigctld zamknął połączenie"));
         }
         Ok(l.trim_end_matches(['\r', '\n']).to_string())
     }
 
-    /// Resztki poprzednich odpowiedzi do kosza — rigctld w wfview (wfweb na malince) po niektórych poleceniach dokłada
-    /// „RPRT 0” (np. po `\power2mW`), czego Hamlib nie robi; bez tego kolejne odpowiedzi się rozjeżdżały (21.11).
+    /// Discards leftovers of previous replies — rigctld in wfview (wfweb) adds "RPRT 0" after some commands (e.g. after
+    /// `\power2mW`), which Hamlib does not do; without this the following replies got out of step.
     fn drain(&mut self) {
         let n = self.rd.buffer().len();
         if n > 0 {
@@ -177,10 +189,10 @@ impl Conn {
         }
     }
 
-    /// Polecenie i `lines` wierszy odpowiedzi; „RPRT -n” zamiast wartości = błąd.
+    /// Command and `lines` lines of reply; "RPRT -n" instead of a value = error.
     fn ask(&mut self, cmd: &str, lines: usize) -> Result<Vec<String>, String> {
         self.drain();
-        self.wr.write_all(format!("{cmd}\n").as_bytes()).map_err(|e| format!("zapis do rigctld: {e}"))?;
+        self.wr.write_all(format!("{cmd}\n").as_bytes()).map_err(|e| tr!("writing to rigctld: {e}", "zapis do rigctld: {e}"))?;
         let first = self.line()?;
         if let Some(code) = first.strip_prefix("RPRT ") {
             if code.trim() != "0" || lines > 0 {
@@ -199,7 +211,7 @@ impl Conn {
         self.ask(cmd, 0).map(|_| ())
     }
 
-    /// Nazwa radia z `\dump_caps` (producent + model), odpowiedź kończy „RPRT 0”.
+    /// Radio name from `\dump_caps` (manufacturer + model); the reply ends with "RPRT 0".
     fn rig_name(&mut self) -> String {
         self.drain();
         if self.wr.write_all(b"\\dump_caps\n").is_err() {
@@ -211,7 +223,7 @@ impl Conn {
             if l.starts_with("RPRT") {
                 break;
             }
-            // Hamlib: „Model name:”, wfview: „Model Name:”
+            // Hamlib: "Model name:", wfview: "Model Name:"
             let low = l.to_ascii_lowercase();
             if low.starts_with("model name:") {
                 model = l[11..].trim().to_string();
@@ -222,10 +234,10 @@ impl Conn {
         format!("{mfg} {model}").trim().to_string()
     }
 
-    /// Zakresy nadawania radia z `\dump_state` (27.11, Marek: „pasma też mogłoby brać z radia”): po wersji protokołu, modelu
-    /// i regionie — zakresy odbioru do „0 0 0 0 0 0 0”, potem zakresy nadawania do takiego samego wiersza. Zakresy szersze niż
-    /// 10 MHz pominięte (wfweb dla IC-7300 podaje obok pasm ogólny 0,03–74,8 MHz). wfweb nie kończy odpowiedzi („done” jest
-    /// dopiero w Hamlibie 4) — czytanie do krótkiej przerwy, potem reszta do kosza.
+    /// Transmit ranges of the radio from `\dump_state` (so the bands can come from the radio): after the protocol version,
+    /// model and region — receive ranges up to "0 0 0 0 0 0 0", then transmit ranges up to the same kind of line. Ranges
+    /// wider than 10 MHz are skipped (wfweb for the IC-7300 lists a general 0.03–74.8 MHz next to the bands). wfweb does not
+    /// terminate the reply ("done" only exists in Hamlib 4) — read until a short pause, then discard the rest.
     fn tx_ranges(&mut self) -> Vec<(f64, f64)> {
         self.drain();
         if self.wr.write_all(b"\\dump_state\n").is_err() {
@@ -257,7 +269,7 @@ impl Conn {
                 }
             }
         }
-        // reszta odpowiedzi (kroki strojenia, filtry, …) — do krótkiej przerwy, żeby nie trafiła do następnego pytania
+        // rest of the reply (tuning steps, filters, …) — until a short pause, so it does not end up in the next query
         while let Ok(l) = self.line() {
             n += 1;
             if l.starts_with("RPRT") || l.trim() == "done" || n > 500 {
@@ -276,37 +288,37 @@ struct State {
     mode: String,
     passband: i64,
     power_w: Option<f64>,
-    /// ustawienie mocy 0..1 z `l RFPOWER`
+    /// power setting 0..1 from `l RFPOWER`
     power_ratio: Option<f64>,
-    /// radio nadaje (`t`) — także gdy nadawanie włączył mikrofon, WSJT-X albo wfweb, nie logger (29.11, Marek)
+    /// the radio is transmitting (`t`) — also when the microphone, WSJT-X or wfweb started it, not the logger
     ptt: Option<bool>,
 }
 
 fn read_state(c: &mut Conn) -> Result<State, String> {
     let f = c.ask("f", 1)?;
-    let freq_hz = f[0].trim().parse::<f64>().map_err(|_| format!("rigctld: zła częstotliwość „{}”", f[0]))? as u64;
+    let freq_hz = f[0].trim().parse::<f64>().map_err(|_| tr!("rigctld: bad frequency \"{}\"", "rigctld: zła częstotliwość „{}”", f[0]))? as u64;
     let m = c.ask("m", 2)?;
     let mode = m[0].trim().to_string();
     let passband = m[1].trim().parse().unwrap_or(0);
-    // moc: nie każde radio / rigctld ją podaje — brak to nie błąd połączenia
+    // power: not every radio / rigctld reports it — missing is not a connection error
     let power_ratio = c.ask("l RFPOWER", 1).ok().and_then(|v| v[0].trim().parse::<f64>().ok());
     let power_w = power_ratio
         .and_then(|p| c.ask(&format!("\\power2mW {p} {freq_hz} {mode}"), 1).ok())
         .and_then(|v| v[0].trim().parse::<f64>().ok())
         .map(|mw| (mw / 1000.0 * 10.0).round() / 10.0);
-    // stan nadawania — nie każde radio / rigctld go podaje; brak to nie błąd połączenia
+    // transmit state — not every radio / rigctld reports it; missing is not a connection error
     let ptt = c.ask("t", 1).ok().and_then(|v| v[0].trim().parse::<i32>().ok()).map(|x| x != 0);
     Ok(State { freq_hz, mode, passband, power_w, power_ratio, ptt })
 }
 
-/// Wątek CAT; konfiguracja przychodzi z okna (`cat_config`) — do tego czasu nic nie robi.
+/// CAT thread; the configuration comes from the window (`cat_config`) — until then it does nothing.
 pub fn start(app: tauri::AppHandle) -> Cat {
     start_with(Arc::new(move |v| {
         let _ = app.emit("cat", v);
     }))
 }
 
-/// To samo z dowolnym odbiorcą zdarzeń (wiersz poleceń: `logger --cat …`, testy).
+/// The same with any event receiver (command line: `logger --cat …`, tests).
 pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat {
     let (tx, rx) = mpsc::channel::<Cmd>();
     std::thread::spawn(move || {
@@ -321,36 +333,36 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
         let mut pending_freq: Option<u64> = None;
         let mut pending_mode: Option<String> = None;
         let mut pending_power: Option<f64> = None;
-        // kręcenie: ostatnie żądanie i początek serii (do debounce i TUNE_MAX)
+        // turning: last request and start of the series (for debounce and TUNE_MAX)
         let mut last_req = Instant::now();
         let mut first_req: Option<Instant> = None;
-        // jedno „F” w locie: następne dopiero po potwierdzeniu — DWA zgodne odczyty „f” w odstępie ≥ 300 ms (pierwszy bywa
-        // tylko echem pamięci wfweb) — albo po SENT_HOLD; (cel, wysłane, pierwszy zgodny odczyt)
+        // one "F" in flight: the next only after confirmation — TWO matching "f" reads ≥ 300 ms apart (the first is often
+        // just an echo of wfweb's memory) — or after SENT_HOLD; (target, sent at, first matching read)
         let mut awaiting: Option<(u64, Instant, Option<Instant>)> = None;
-        // ostatnio wysłana: przez SENT_HOLD odczyt inny niż ona NIE trafia do okna — inaczej okno wracało do starej, a następny
-        // ruch kółka liczył się od niej i odsyłał radio wstecz (24.11, Marek: „skacze czasem do poprzedniej częstotliwości”)
+        // last sent: for SENT_HOLD a read other than it does NOT reach the window — otherwise the window went back to the old
+        // one, the next wheel step counted from it and sent the radio back (it sometimes jumped to the previous frequency)
         let mut sent: Option<(u64, Instant)> = None;
-        // kiedy ustawić zegar radia (po połączeniu, potem co dobę)
+        // when to set the radio clock (after connecting, then daily)
         let mut clock_due: Option<Instant> = None;
         let mut last_emit = Instant::now();
-        // ostatni odczyt mocy: (ułamek 0..1, waty) — zapas do przeliczenia, gdy rigctld nie ma \mW2power
+        // last power read: (ratio 0..1, watts) — fallback for conversion when rigctld has no \mW2power
         let mut last_power: Option<(f64, f64)> = None;
-        // nadawanie: od kiedy (logger włączył `T 1`) i polecenie do wysłania; przy utracie połączenia zostaje — po powrocie
-        // najpierw `T 0`
+        // transmit: since when (the logger sent `T 1`) and the command to send; kept when the connection is lost — after it
+        // comes back, `T 0` first
         let mut ptt_on: Option<Instant> = None;
         let mut pending_ptt: Option<bool> = None;
-        // zasilanie radia: wfweb odpowiada na `\get_powerstat`, gdy radio wyłączone, a `f` dalej podaje pamięć — bez tego
-        // wyłączonego radia nie widać (25.11). Odczyt co POWER_POLL; rigctld bez tego polecenia — nie pytamy więcej.
+        // radio power: wfweb answers `\get_powerstat` when the radio is off, while `f` still returns its memory — without
+        // this a switched-off radio is not visible. Read every POWER_POLL; rigctld without this command — we stop asking.
         let mut powerstat: Option<bool> = None;
         let mut powerstat_ok = true;
         let mut powerstat_at = Instant::now() - POWER_POLL;
         let mut pending_powerstat: Option<bool> = None;
-        // port własnego rigctld (źródło „usb”) — do okna: podpowiedź dla WSJT-X („Hamlib NET rigctl”, 127.0.0.1:port)
+        // port of our own rigctld ("usb" source) — to the window: a hint for WSJT-X ("Hamlib NET rigctl", 127.0.0.1:port)
         let mut own_port: u16 = 0;
         loop {
             let wait = Duration::from_millis(cfg.as_ref().map_or(1000, |c| c.poll_ms.clamp(100, 10_000)));
-            // polecenia z okna; strojenie — tylko najnowsza wartość
-            // kręcenie — szybko (debounce); czekanie na potwierdzenie — odczyt co 150 ms; inaczej co poll_ms
+            // commands from the window; tuning — only the newest value
+            // turning — fast (debounce); waiting for confirmation — read every 150 ms; otherwise every poll_ms
             let first = if pending_freq.is_some() {
                 rx.recv_timeout(Duration::from_millis(30))
             } else if awaiting.is_some() {
@@ -371,10 +383,10 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 match c {
                     Cmd::Config(n) => {
                         if cfg.as_ref() != Some(&n) {
-                            // zmiana ustawień w czasie nadawania — najpierw koniec nadawania na starym połączeniu
+                            // settings changed while transmitting — first end the transmission on the old connection
                             if ptt_on.is_some() {
                                 let ok = conn.as_mut().map(|k| k.set("T 0").is_ok()).unwrap_or(false);
-                                eprintln!("{} CAT: nadawanie przerwane zmianą ustawień ({})", ts(), if ok { "T 0" } else { "T 0 NIE poszło" });
+                                eprintln!("{} CAT: transmission stopped by a settings change ({})", ts(), if ok { "T 0" } else { "T 0 FAILED" });
                                 emit(json!({"type": "ptt", "on": false, "reason": "config", "ok": ok}));
                                 ptt_on = None;
                                 pending_ptt = None;
@@ -406,7 +418,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
             }
             let Some(mut c) = cfg.clone() else { continue };
             if !c.enabled || c.source != "usb" {
-                crate::rigctld::stop();   // własny rigctld tylko przy źródle „usb”
+                crate::rigctld::stop();   // own rigctld only with the "usb" source
                 own_port = 0;
             }
             if !c.enabled {
@@ -420,7 +432,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     continue;
                 }
                 if c.source == "usb" {
-                    // własny rigctld (uruchamiany, gdy trzeba — także po jego zakończeniu, np. odłączone radio)
+                    // own rigctld (started when needed — also after it exited, e.g. radio disconnected)
                     let p = crate::rigctld::Params { model: c.model, serial: c.serial.clone(), baud: c.baud };
                     match crate::rigctld::ensure(&p) {
                         Ok(port) => {
@@ -443,9 +455,10 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     Ok(mut k) => {
                         rig = k.rig_name();
                         tx_ranges = k.tx_ranges();
-                        // przy ponawianiu po błędzie (radio nie odpowiada) bez wpisu co 3 s; błąd kasuje dopiero udany odczyt
+                        // when retrying after an error (radio not responding) no log entry every 3 s; only a successful read
+                        // clears the error
                         if last_err.is_empty() {
-                            eprintln!("CAT: połączono z {}:{} ({rig}; zakresy nadawania: {})", c.host, c.port, tx_ranges.len());
+                            eprintln!("CAT: connected to {}:{} ({rig}; transmit ranges: {})", c.host, c.port, tx_ranges.len());
                         }
                         clock_due = c.set_clock.then(Instant::now);
                         conn = Some(k);
@@ -462,10 +475,10 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 }
             }
             let k = conn.as_mut().unwrap();
-            // limit czasu nadawania — po stronie programu, niezależnie od okna
+            // transmit time limit — on the program side, regardless of the window
             if let Some(t0) = ptt_on {
                 if t0.elapsed() >= Duration::from_secs(c.ptt_max_s.clamp(5, 3600)) && pending_ptt != Some(false) {
-                    eprintln!("{} CAT: nadawanie przerwane po {} s (limit)", ts(), c.ptt_max_s);
+                    eprintln!("{} CAT: transmission stopped after {} s (limit)", ts(), c.ptt_max_s);
                     emit(json!({"type": "ptt", "on": false, "reason": "timeout", "ok": true}));
                     pending_ptt = Some(false);
                 }
@@ -475,21 +488,22 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     k.set(if on { "T 1" } else { "T 0" })?;
                     pending_ptt = None;
                     ptt_on = if on { Some(Instant::now()) } else { None };
-                    eprintln!("{} CAT: {}", ts(), if on { "NADAWANIE — T 1" } else { "odbiór — T 0" });
+                    eprintln!("{} CAT: {}", ts(), if on { "TRANSMIT — T 1" } else { "receive — T 0" });
                     emit(json!({"type": "ptt", "on": on, "ok": true}));
                 }
                 if let Some(on) = pending_powerstat.take() {
                     if !on && ptt_on.is_some() {
-                        emit(json!({"type": "power", "on": powerstat, "error": "w czasie nadawania radia nie wyłączam"}));
+                        let e = tr!("not switching the radio off while transmitting", "w czasie nadawania radia nie wyłączam");
+                        emit(json!({"type": "power", "on": powerstat, "error": e}));
                     } else {
                         match k.set(&format!("\\set_powerstat {}", on as u8)) {
                             Ok(()) => {
-                                eprintln!("{} CAT: radio {}", ts(), if on { "włączane — \\set_powerstat 1" } else { "wyłączane — \\set_powerstat 0" });
+                                eprintln!("{} CAT: radio {}", ts(), if on { "switching on — \\set_powerstat 1" } else { "switching off — \\set_powerstat 0" });
                                 emit(json!({"type": "power", "on": powerstat, "pending": on}));
                             }
                             Err(e) => emit(json!({"type": "power", "on": powerstat, "error": e})),
                         }
-                        powerstat_at = Instant::now() - POWER_POLL + Duration::from_millis(800); // sprawdzić niedługo
+                        powerstat_at = Instant::now() - POWER_POLL + Duration::from_millis(800); // check soon
                     }
                 }
                 if powerstat_ok && powerstat_at.elapsed() >= POWER_POLL {
@@ -498,12 +512,12 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                         Ok(v) => {
                             let on = v[0].trim() != "0";
                             if powerstat != Some(on) {
-                                eprintln!("{} CAT: radio {}", ts(), if on { "włączone" } else { "wyłączone" });
+                                eprintln!("{} CAT: radio {}", ts(), if on { "on" } else { "off" });
                                 powerstat = Some(on);
                                 emit(json!({"type": "power", "on": on}));
                             }
                         }
-                        // rigctld bez \get_powerstat (RPRT …) — nie pytamy więcej; zerwanie połączenia — jak przy każdym odczycie
+                        // rigctld without \get_powerstat (RPRT …) — stop asking; a dropped connection — as for any read
                         Err(e) if e.contains("RPRT") => {
                             powerstat_ok = false;
                             emit(json!({"type": "power", "on": null, "unsupported": true}));
@@ -514,7 +528,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 if let Some((hz, t, first_ok)) = awaiting {
                     let f = k.ask("f", 1)?;
                     let now = f[0].trim().parse::<f64>().map(|x| x as u64).unwrap_or(0);
-                    // dziennik strojenia (log4wave.log): czy i po ilu ms radio potwierdziło — diagnoza kolejki w wfweb (24.11)
+                    // tuning log (log4wave.log): whether and after how many ms the radio confirmed — diagnosing wfweb's queue
                     if now.abs_diff(hz) <= 10 {
                         match first_ok {
                             Some(f1) if f1.elapsed() >= Duration::from_millis(300) => {
@@ -528,27 +542,27 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                             }
                         }
                     } else if t.elapsed() > SENT_HOLD {
-                        eprintln!("{} CAT: F {hz} NIEpotwierdzone po {} ms — radio podaje {now}", ts(), t.elapsed().as_millis());
+                        eprintln!("{} CAT: F {hz} NOT confirmed after {} ms — the radio reports {now}", ts(), t.elapsed().as_millis());
                         awaiting = None;
                     } else {
                         if first_ok.is_some() {
-                            eprintln!("{} CAT: F {hz} — odczyt znów stary ({now}) po {} ms", ts(), t.elapsed().as_millis());
+                            eprintln!("{} CAT: F {hz} — read is old again ({now}) after {} ms", ts(), t.elapsed().as_millis());
                         }
                         awaiting = Some((hz, t, None));
-                        return Ok(()); // radio jeszcze nie przestawione — nowe żądania czekają (zostaje tylko najnowsze)
+                        return Ok(()); // radio not retuned yet — new requests wait (only the newest is kept)
                     }
                 }
-                // radio już na tej częstotliwości — nic do wysłania (inaczej „potwierdzenie” przychodziłoby od razu)
+                // radio already on this frequency — nothing to send (otherwise the "confirmation" would come at once)
                 if pending_freq.is_some() && last.as_ref().map(|s| s.freq_hz) == pending_freq {
                     pending_freq = None;
                 }
                 if let Some(hz) = pending_freq {
-                    // po przerwie w kręceniu (tune_ms), a przy ciągłym kręceniu najpóźniej co TUNE_MAX
+                    // after a pause in turning (tune_ms), and with continuous turning at the latest every TUNE_MAX
                     let pause = last_req.elapsed() >= Duration::from_millis(c.tune_ms.clamp(50, 5000));
                     if pause || first_req.is_some_and(|f| f.elapsed() >= TUNE_MAX) {
                         let t0 = Instant::now();
                         k.set(&format!("F {hz}"))?;
-                        eprintln!("{} CAT: F {hz} wysłane (odpowiedź rigctld po {} ms)", ts(), t0.elapsed().as_millis());
+                        eprintln!("{} CAT: F {hz} sent (rigctld replied after {} ms)", ts(), t0.elapsed().as_millis());
                         pending_freq = None;
                         first_req = None;
                         awaiting = Some((hz, t0, None));
@@ -558,8 +572,8 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 if c.set_clock && clock_due.is_some_and(|t| Instant::now() >= t) && pending_freq.is_none() && awaiting.is_none() {
                     use chrono::Timelike;
                     let now = chrono::Utc::now();
-                    // radio trzyma tylko HH:MM (bez sekund) — wysyłka w pierwszej sekundzie minuty, inaczej do 59 s spóźnienia
-                    // (sesja QLog, poprawka set_clock w wfweb, 24.11); LOGGER_CLOCK_NOW=1 — od razu (testy)
+                    // the radio keeps only HH:MM (no seconds) — send in the first second of the minute, otherwise up to 59 s
+                    // late; LOGGER_CLOCK_NOW=1 — at once (tests)
                     let late_ms = now.second() as u64 * 1000 + now.timestamp_subsec_millis() as u64;
                     if late_ms > 800 && std::env::var("LOGGER_CLOCK_NOW").is_err() {
                         clock_due = Some(Instant::now() + Duration::from_millis(60_000 - late_ms));
@@ -567,7 +581,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                         let arg = clock_arg(&c.clock_mode);
                         let res = k.set(&format!("\\set_clock {arg}"));
                         clock_due = Some(Instant::now() + Duration::from_secs(24 * 3600));
-                        // sprawdzenie: \get_clock (wfweb za pierwszym razem może dać RPRT -5 — wartość dopiero zamówiona)
+                        // check: \get_clock (wfweb may return RPRT -5 the first time — the value has only been requested)
                         let mut check: Option<String> = None;
                         if res.is_ok() {
                             for _ in 0..3 {
@@ -578,7 +592,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                                 }
                             }
                         }
-                        // zgodność HH:MM z UTC komputera (±1 min)
+                        // HH:MM matches the computer's UTC (±1 min)
                         let verified = check.as_deref().and_then(|c| {
                             let i = c.find('T')?;
                             let (h, m): (u32, u32) = (c.get(i + 1..i + 3)?.parse().ok()?, c.get(i + 4..i + 6)?.parse().ok()?);
@@ -589,8 +603,8 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                             Some((radio - pcm).rem_euclid(1440).min((pcm - radio).rem_euclid(1440)) <= 1)
                         });
                         match &res {
-                            Ok(()) => eprintln!("{} CAT: zegar radia ustawiony: {arg}; odczyt: {}", ts(), check.as_deref().unwrap_or("—")),
-                            Err(e) => eprintln!("{} CAT: zegar radia NIE ustawiony ({arg}): {e}", ts()),
+                            Ok(()) => eprintln!("{} CAT: radio clock set: {arg}; read back: {}", ts(), check.as_deref().unwrap_or("—")),
+                            Err(e) => eprintln!("{} CAT: radio clock NOT set ({arg}): {e}", ts()),
                         }
                         emit(json!({"type": "clock", "ok": res.is_ok(), "error": res.err(), "at": now.to_rfc3339(), "read": check, "verified": verified}));
                     }
@@ -599,28 +613,33 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     if pending_freq.is_none() && awaiting.is_none() {
                         pending_power = None;
                         let (f, m) = last.as_ref().map(|s| (s.freq_hz, s.mode.clone())).unwrap_or((0, "USB".into()));
-                        // 0..1 z watów: \mW2power (Hamlib i wfweb); bez niego — z ostatniego odczytu (ułamek / waty)
+                        // 0..1 from watts: \mW2power (Hamlib and wfweb); without it — from the last read (ratio / watts)
                         let mw = (w * 1000.0).round() as i64;
                         let ratio = k.ask(&format!("\\mW2power {mw} {f} {m}"), 1).ok()
                             .and_then(|v| v[0].trim().parse::<f64>().ok())
                             .or_else(|| last_power.and_then(|(p, pw)| (pw > 0.0).then(|| w * p / pw)))
-                            .ok_or_else(|| format!("nie umiem przeliczyć {w} W na ustawienie radia (brak \\mW2power i odczytu mocy)"))?
+                            .ok_or_else(|| {
+                                tr!(
+                                    "cannot convert {w} W to a radio setting (no \\mW2power and no power read)",
+                                    "nie umiem przeliczyć {w} W na ustawienie radia (brak \\mW2power i odczytu mocy)"
+                                )
+                            })?
                             .clamp(0.0, 1.0);
                         let ratio = level_ratio(ratio);
                         k.set(&format!("L RFPOWER {ratio:.4}"))?;
-                        eprintln!("{} CAT: moc {w} W → L RFPOWER {ratio:.4}", ts());
+                        eprintln!("{} CAT: power {w} W → L RFPOWER {ratio:.4}", ts());
                     }
                 }
                 if let Some(m) = pending_mode.take() {
                     k.set(&format!("M {m} 0"))?;
-                    eprintln!("{} CAT: M {m} wysłane", ts());
+                    eprintln!("{} CAT: M {m} sent", ts());
                 }
                 if pending_freq.is_some() || awaiting.is_some() {
-                    return Ok(()); // w trakcie kręcenia pokrętłem — odczyt po ostatniej zmianie
+                    return Ok(()); // while the knob is turning — read after the last change
                 }
                 let mut s = read_state(k)?;
                 if !last_err.is_empty() {
-                    eprintln!("CAT: radio odpowiada ({rig})");
+                    eprintln!("CAT: radio responds ({rig})");
                     last_err.clear();
                 }
                 if let (Some(p), Some(w)) = (s.power_ratio, s.power_w) {
@@ -629,10 +648,10 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 if let Some((hz, t)) = sent {
                     if s.freq_hz.abs_diff(hz) > 10 {
                         if t.elapsed() < SENT_HOLD {
-                            eprintln!("{} CAT: odczyt {} ≠ wysłane {hz} ({} ms po wysłaniu) — w oknie zostaje {hz}", ts(), s.freq_hz, t.elapsed().as_millis());
+                            eprintln!("{} CAT: read {} ≠ sent {hz} ({} ms after sending) — the window keeps {hz}", ts(), s.freq_hz, t.elapsed().as_millis());
                             s.freq_hz = hz;
                         } else {
-                            eprintln!("{} CAT: odczyt {} ≠ wysłane {hz} po {} ms — przyjęty (radio przestrojone inaczej?)", ts(), s.freq_hz, t.elapsed().as_millis());
+                            eprintln!("{} CAT: read {} ≠ sent {hz} after {} ms — accepted (radio retuned otherwise?)", ts(), s.freq_hz, t.elapsed().as_millis());
                             sent = None;
                         }
                     } else if t.elapsed() >= SENT_HOLD {
@@ -650,10 +669,10 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
             if let Err(e) = r {
                 let e = usb_hint(&c, e);
                 if e != last_err {
-                    eprintln!("CAT: {e}");   // radio nie odpowiada co 3 s — do dziennika raz, nie w kółko
+                    eprintln!("CAT: {e}");   // radio not responding every 3 s — log it once, not over and over
                 }
                 emit(json!({"type": "lost", "error": e}));
-                // nadawanie przy zerwanym połączeniu: radio może nadawać dalej — po powrocie połączenia najpierw `T 0`
+                // transmitting when the connection drops: the radio may keep transmitting — `T 0` first once it is back
                 if ptt_on.is_some() || pending_ptt == Some(true) {
                     pending_ptt = Some(false);
                     emit(json!({"type": "ptt", "on": false, "reason": "lost", "ok": false}));
@@ -674,13 +693,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn poziom_mocy() {
-        // jak IC-7300: procent = poziom / 255 × 100 obcięty; rigctld wfweb obcina, Hamlib zaokrągla — oba mają dać tyle W, ile wybrano
+    fn power_level() {
+        // like the IC-7300: percent = level / 255 × 100 truncated; wfweb's rigctld truncates, Hamlib rounds — both must give
+        // the chosen watts
         for w in [5.0, 10.0, 20.0, 25.0, 30.0, 50.0, 75.0, 100.0, 1.0, 12.5] {
-            let q: f64 = format!("{:.4}", level_ratio(w / 100.0)).parse().unwrap();   // jak w poleceniu
+            let q: f64 = format!("{:.4}", level_ratio(w / 100.0)).parse().unwrap();   // as in the command
             for level in [(q * 255.0).trunc(), (q * 255.0).round()] {
                 let shown = (level / 255.0 * 100.0 + 1e-9).floor();
-                assert_eq!(shown, w.floor(), "{w} W: ułamek {q}, poziom {level}");
+                assert_eq!(shown, w.floor(), "{w} W: ratio {q}, level {level}");
             }
         }
         assert_eq!(level_ratio(1.0), 1.0);
@@ -688,7 +708,7 @@ mod tests {
     }
 
     #[test]
-    fn argument_zegara() {
+    fn clock_argument() {
         let u = clock_arg("utc");
         assert!(u.ends_with("+00") && u.len() == "2026-11-24T14:40:05.123+00".len(), "{u}");
         let l = clock_arg("local");

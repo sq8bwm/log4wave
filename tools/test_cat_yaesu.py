@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""Test źródła CAT „radio przez USB” z atrapą Yaesu (tools/yaesu_mock.py) — prawdziwy rigctld z Hamliba z systemu
-i prawdziwe sterowniki FTDX10 (1042), FT-991A (1035), FTX-1 (1051) na wirtualnym porcie szeregowym; Log4Wave
-(`--cat … --rig MODEL:PORT:38400`) sam uruchamia rigctld, stroi, ustawia moc i nadaje. 1.12.2026: przed pierwszym testem
-SP8X (FTDX10, FTX-1, FT-991A). Wymaga rigctld w PATH (Hamlib 4.7 — FTX-1). Bez radia, bez sieci; port 4532 może być zajęty
-(rigctld Log4Wave weźmie wtedy inny).
+"""Test of the CAT source "radio over USB" with a Yaesu mock (tools/yaesu_mock.py): the real rigctld from the system's
+Hamlib and the real FTDX10 (1042), FT-991A (1035), FTX-1 (1051) drivers on a virtual serial port; Log4Wave
+(`--cat … --rig MODEL:PORT:38400`) starts rigctld itself, tunes, sets power and transmits. Written before the first
+real test on those radios. Needs rigctld in PATH (Hamlib 4.7 for FTX-1). No radio, no network; port 4532 may be taken
+(Log4Wave's rigctld then picks another one).
 
-Sprawdza dla każdego modelu: nazwa radia z Hamliba, odczyt częstotliwości / emisji / mocy, zakresy nadawania, strojenie
-z potwierdzeniem, moc 40 W, nadawanie 1,5 s (T 1 / T 0, stan z radia), zamknięcie rigctld po wyjściu.
-Znana niezgodność (Hamlib 4.7, sterownik FTX-1 Beta): głowica Field — `l RFPOWER` względem 10 W, `\\power2mW` względem
-100 W → moc w watach 10× za duża; test sprawdza tylko SPA-1 / Optima i wypisuje Field jako uwagę.
+Checks for each model: radio name from Hamlib, reading frequency / mode / power, TX ranges, tuning with confirmation,
+power 40 W, transmitting for 1.5 s (T 1 / T 0, state read from the radio), rigctld closed on exit.
+Known mismatch (Hamlib 4.7, FTX-1 Beta driver): Field head — `l RFPOWER` relative to 10 W, `\\power2mW` relative to
+100 W → power in watts 10× too high; the test checks only SPA-1 / Optima and prints Field as a note.
 """
 import json, os, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
+# backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
+os.environ["LOG4WAVE_LANG"] = "pl"
 fails = 0
 def ok(c, m):
     global fails
@@ -21,12 +23,12 @@ def ok(c, m):
     if not c: fails += 1
 
 if not shutil.which("rigctld"):
-    sys.exit("brak rigctld w PATH (Hamlib) — test pominięty")
+    sys.exit("no rigctld in PATH (Hamlib) — test skipped")
 
 def run(model, rig_id, head="spa1"):
     d = tempfile.mkdtemp(prefix="test-yaesu.")
     ap = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools/yaesu_mock.py"), "--model", model, "--head", head,
-                           "--log", os.path.join(d, "atrapa.log")], stdout=subprocess.PIPE, text=True)
+                           "--log", os.path.join(d, "mock.log")], stdout=subprocess.PIPE, text=True)
     port = ap.stdout.readline().strip()
     env = dict(os.environ, XDG_DATA_HOME=d, LOGGER_KNOB="off")
     try:
@@ -41,23 +43,23 @@ for model, rig_id, name in [("ftdx10", 1042, "Yaesu FTDX-10"), ("ft991a", 1035, 
     print(f"{name} ({rig_id}):")
     ev, err = run(model, rig_id)
     st = [e for e in ev if e.get("type") == "state"]
-    ok(bool(st) and st[0].get("rig") == name, f"połączenie przez własny rigctld: {st[0].get('rig') if st else '—'}")
+    ok(bool(st) and st[0].get("rig") == name, f"connected through its own rigctld: {st[0].get('rig') if st else '—'}")
     if not st:
         print(err[-600:]); continue
     f, l = st[0], st[-1]
     ok(f.get("freq_hz") == 14074000 and f.get("mode") == "PKTUSB" and f.get("power_w") == 50.0,
-       f"odczyt: {f.get('freq_hz')} Hz, {f.get('mode')}, {f.get('power_w')} W")
-    ok(len(f.get("tx_ranges") or []) >= 2, f"zakresy nadawania z radia: {len(f.get('tx_ranges') or [])}")
-    ok(l.get("freq_hz") == 7076000 and "F 7076000 potwierdzone" in err, f"strojenie 7076000 potwierdzone ({l.get('freq_hz')})")
-    ok(l.get("power_w") == 40.0, f"moc 40 W → {l.get('power_w')} W")
+       f"read: {f.get('freq_hz')} Hz, {f.get('mode')}, {f.get('power_w')} W")
+    ok(len(f.get("tx_ranges") or []) >= 2, f"TX ranges from the radio: {len(f.get('tx_ranges') or [])}")
+    ok(l.get("freq_hz") == 7076000 and "F 7076000 potwierdzone" in err, f"tuning to 7076000 confirmed ({l.get('freq_hz')})")
+    ok(l.get("power_w") == 40.0, f"power 40 W → {l.get('power_w')} W")
     ptt = [e for e in ev if e.get("type") == "ptt"]
     ok([p.get("on") for p in ptt] == [True, False] and all(p.get("ok") for p in ptt) and True in {e.get("ptt_rig") for e in st},
-       "nadawanie: T 1, T 0, stan „nadaje” odczytany z radia")
-    ok("rigctld: zamknięty" in err, "rigctld zamknięty po wyjściu")
+       "transmitting: T 1, T 0, \"transmitting\" state read from the radio")
+    ok("rigctld: zamknięty" in err, "rigctld closed on exit")
 
-print("FTX-1, głowica Field (uwaga, nie błąd testu):")
+print("FTX-1, Field head (a note, not a test failure):")
 ev, err = run("ftx1", 1051, head="field")
 st = [e for e in ev if e.get("type") == "state"]
-print(f"  radio 5 W → Log4Wave pokazuje {st[0].get('power_w') if st else '—'} W (Hamlib: RFPOWER względem 10 W, \\power2mW względem 100 W)")
-print(f"NIEUDANE: {fails}" if fails else "wszystko OK")
+print(f"  radio 5 W → Log4Wave shows {st[0].get('power_w') if st else '—'} W (Hamlib: RFPOWER relative to 10 W, \\power2mW relative to 100 W)")
+print(f"FAILED: {fails}" if fails else "all OK")
 sys.exit(1 if fails else 0)

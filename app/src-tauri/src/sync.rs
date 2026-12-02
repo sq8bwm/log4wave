@@ -1,23 +1,23 @@
-//! Synchronizacja z Wavelogiem (krok 3). Wavelog jest źródłem prawdy, ale nie podaje, co się zmieniło: zmiany
-//! i usunięcia po jego stronie wykrywa porównanie pełnej listy z ostatnio widzianym stanem (`wavelog_snapshot`).
+//! Synchronization with Wavelog. Wavelog is the source of truth, but it does not say what changed: changes and
+//! deletions on its side are detected by comparing the full list with the last seen state (`wavelog_snapshot`).
 //!
-//! Kolejność jednego przebiegu dla konta:
-//! 1. stacje Waveloga ↔ lokalizacje (znak, 6 znaków lokatora, referencje); nazwy z Waveloga („Dom”),
-//! 2. pobranie wszystkich łączności stacji konta (po 5000, z obsługą 429),
-//! 3. w jednej transakcji (IMMEDIATE — zapisy z okna czekają, nie psują jej): powiązane — zmiany z Waveloga;
-//!    zmienione po obu stronach — scalanie trójstronne (ostatnio widziany stan = wspólna podstawa: pole zmienione
-//!    tylko w Wavelogu przychodzi tutaj, tylko tutaj — idzie do Waveloga, w obu różnie — konflikt na tym polu);
-//!    niepowiązane — dopasowanie po (stacja, znak, minuta ±1, pasmo, emisja główna) albo dopisanie lokalnie;
-//!    powiązane, których w Wavelogu już nie ma — usunięcie lokalne (znacznik, do odwrócenia),
-//! 4. wysyłka: nowe łączności (POST po jednej — tylko pojedyncze dodanie zwraca numer), zmiany (PATCH tylko
-//!    zmienionych pól), usunięcia (DELETE); nieudane („error”) są ponawiane przy następnym przebiegu. Łączność
-//!    zmieniona w oknie w trakcie wysyłki (inna `sync_version`) czeka do następnego przebiegu — nic nie ginie.
+//! Order of one run for an account:
+//! 1. Wavelog stations ↔ locations (callsign, 6 locator characters, references); names from Wavelog ("Dom"),
+//! 2. download of all QSOs of the account's stations (5000 per page, handling 429),
+//! 3. in one transaction (IMMEDIATE — writes from the window wait instead of breaking it): linked — changes from
+//!    Wavelog; changed on both sides — three-way merge (last seen state = common base: a field changed only in Wavelog
+//!    comes here, only here — goes to Wavelog, differently in both — a conflict on that field);
+//!    unlinked — matching by (station, callsign, minute ±1, band, main mode) or inserted locally;
+//!    linked ones no longer in Wavelog — deleted locally (a marker, reversible),
+//! 4. upload: new QSOs (POST one at a time — only a single insert returns the id), changes (PATCH of the changed
+//!    fields only), deletions (DELETE); failed ones ("error") are retried on the next run. A QSO changed in the window
+//!    during the upload (different `sync_version`) waits for the next run — nothing is lost.
 //!
-//! Czego NIE robi sama: nie wysyła łączności z QLoga, których QLog nie wysłał (mogły być pominięte celowo — stan
-//! „hold”), nie nadpisuje niczego przy pierwszym powiązaniu (różnice tylko liczy), nie rozstrzyga konfliktów
-//! („conflict”), nie decyduje o łącznościach „wysłanych według QLoga”, których w Wavelogu nie ma („missing”).
-//! Decyzje: `resolve`. Stany opisane przy schemacie (db.rs, v4).
-//! `dry_run`: wszystko w transakcji, która zostaje wycofana; do Waveloga idą wyłącznie odczyty.
+//! What it does NOT do on its own: does not send QSOs from QLog that QLog did not send (they may have been skipped on
+//! purpose — state "hold"), does not overwrite anything on the first link (only counts the differences), does not
+//! resolve conflicts ("conflict"), does not decide about QSOs "sent according to QLog" that Wavelog lacks ("missing").
+//! Decisions: `resolve`. States are described with the schema (db.rs, v4).
+//! `dry_run`: everything in a transaction that is rolled back; only reads go to Wavelog.
 
 use crate::adif::{adif_pair, main_mode, to_ascii};
 use crate::{db, secrets, wavelog::Client};
@@ -32,9 +32,9 @@ type MatchKey = (i64, String, i64, String, String);
 
 pub const NEEDED_SCOPES: [&str; 4] = ["qso:read", "qso:write", "qso:delete", "station:read"];
 
-/// Klucz w sejfie: użytkownik i serwer, nie numer konta — numery w różnych bazach (testowej i prawdziwej) się
-/// powtarzają. Token klubowy — także operator: tokeny SN0LPU Marka i Agnieszki mają tego samego właściciela (klub),
-/// 26.11 (schemat 12). Konto osobiste — klucz jak dotąd.
+/// Vault key: user and server, not the account id — ids repeat across databases (test and real). Club token — also
+/// the operator: two members' tokens of one club station have the same owner (the club) (schema 12). Personal
+/// account — key as before.
 pub fn token_key(base_url: &str, user_id: Option<i64>, operator: Option<&str>) -> String {
     match operator {
         Some(op) => format!("wavelog:{}/{}@{}", user_id.unwrap_or(0), op.to_uppercase(), base_url),
@@ -46,7 +46,7 @@ fn e(x: impl std::fmt::Display) -> String {
     x.to_string()
 }
 
-// ---------------------------------------------------------------- konta
+// ---------------------------------------------------------------- accounts
 
 #[derive(serde::Serialize, Clone)]
 pub struct Account {
@@ -57,19 +57,19 @@ pub struct Account {
     pub user_id: Option<i64>,
     pub scopes: String,
     pub last_sync: Option<String>,
-    /// liczby z ostatniego przebiegu (JSON) — stan konta w oknie
+    /// counts from the last run (JSON) — account state in the window
     pub last_result: Option<String>,
-    /// operator łączności na stacjach konta (token klubowy); None — konto osobiste
+    /// operator of QSOs on the account's stations (club token); None — personal account
     pub operator: Option<String>,
-    /// wybrane stacje Waveloga (JSON: [id, …]); None — domyślnie (zob. `select_stations`)
+    /// selected Wavelog stations (JSON: [id, …]); None — default (see `select_stations`)
     pub stations: Option<String>,
-    /// liczba kont (także usuniętych) z tym samym serwerem i właścicielem — >1: kilka tokenów jednego klubu
+    /// number of accounts (including removed ones) with the same server and owner — >1: several tokens of one club
     #[serde(skip)]
     pub siblings: i64,
 }
 
 impl Account {
-    /// Jawny wybór stacji (None — reguła domyślna).
+    /// Explicit station selection (None — default rule).
     pub fn chosen(&self) -> Option<HashSet<i64>> {
         self.stations.as_deref().and_then(|s| serde_json::from_str::<Vec<i64>>(s).ok()).map(|v| v.into_iter().collect())
     }
@@ -78,13 +78,13 @@ impl Account {
         token_key(&self.base_url, self.user_id, self.operator.as_deref())
     }
 
-    /// Operator łączności wysyłanych tym tokenem: klubowy — pole „Operator”, osobisty — właściciel.
+    /// Operator of QSOs sent with this token: club — the "Operator" field, personal — the owner.
     pub fn op(&self) -> String {
         self.operator.clone().unwrap_or_else(|| self.owner.clone()).to_uppercase()
     }
 
-    /// Token z sejfu. Token klubowy zapisany przed schematem 12 (klucz bez operatora) przenoszony pod klucz z operatorem —
-    /// tylko gdy to jedyne konto tego właściciela na serwerze (inaczej nie wiadomo, czyj to token).
+    /// Token from the vault. A club token saved before schema 12 (key without operator) is moved to the key with the
+    /// operator — only when it is the owner's only account on the server (otherwise it is unknown whose token it is).
     pub fn token(&self) -> Result<String, String> {
         if let Some(t) = secrets::get(&self.token_key())? {
             return Ok(t);
@@ -95,12 +95,16 @@ impl Account {
                 secrets::set(&self.token_key(), &t)?;
                 if secrets::get(&self.token_key())?.as_deref() == Some(t.as_str()) {
                     secrets::delete(&old)?;
-                    eprintln!("konto „{}”: token przeniesiony pod klucz z operatorem {}", self.name, self.op());
+                    eprintln!("account \"{}\": token moved to the key with operator {}", self.name, self.op());
                 }
                 return Ok(t);
             }
         }
-        Err(format!("brak tokenu konta „{}” w sejfie haseł — dodaj konto ponownie", self.name))
+        Err(tr!(
+            "no token for account \"{}\" in the password vault — add the account again",
+            "brak tokenu konta „{}” w sejfie haseł — dodaj konto ponownie",
+            self.name
+        ))
     }
 }
 
@@ -123,33 +127,41 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<Account>, String> {
     rows.collect::<Result<_, _>>().map_err(e)
 }
 
-/// Sprawdza token (GET /token), zapisuje konto w bazie, a token w sejfie haseł. Zwraca konto, brakujące zakresy i czy
-/// to było konto już znane (wtedy wymieniony sam token — nazwa i operator bez zmian).
+/// Checks the token (GET /token), stores the account in the database and the token in the password vault. Returns the
+/// account, missing scopes and whether the account was already known (then only the token is replaced — name and
+/// operator unchanged).
 ///
-/// 23.11: Marek wkleił jako „token klubowy SN0LPU” osobisty token SQ8BWA (właściciel = konto Agnieszki, już na liście);
-/// dawny UPSERT po cichu przemianował konto SQ8BWA na „SN0LPU op SQ8BWM” i dał mu operatora SQ8BWM — jej nowe łączności
-/// poszłyby z cudzym operatorem. Teraz: token konta już znanego z podanym operatorem albo właściciel równy operatorowi →
-/// błąd z wyjaśnieniem (token osobisty, nie klubowy); bez operatora — wymiana tokenu (np. stary wygasł).
+/// A personal token pasted as a "club token" (owner = an account already on the list) used to be silently UPSERTed:
+/// the personal account was renamed and got the other operator — its new QSOs would have gone out with someone else's
+/// operator. Now: token of an already known account with an operator given, or owner equal to the operator → error
+/// with an explanation (personal token, not a club one); without operator — token replacement (e.g. the old expired).
 fn token_shape(token: &str) -> Result<(), String> {
     if !token.starts_with("wl2_") {
-        // klucz v1 („wl…”) jest na tej samej stronie Waveloga, wyżej — łatwo skopiować nie ten (20.11, Marek)
+        // the v1 key ("wl…") is on the same Wavelog page, higher up — easy to copy the wrong one
         return Err(if token.starts_with("wl") {
-            "to klucz starego API (v1) — potrzebny token z sekcji „API Tokens (API v2)” na stronie API w Wavelogu (zaczyna się od „wl2_”, pokazywany tylko raz, przy tworzeniu)".into()
+            tr!(
+                "this is an old API (v1) key — you need a token from the \"API Tokens (API v2)\" section of the API page in Wavelog (it starts with \"wl2_\" and is shown only once, when created)",
+                "to klucz starego API (v1) — potrzebny token z sekcji „API Tokens (API v2)” na stronie API w Wavelogu (zaczyna się od „wl2_”, pokazywany tylko raz, przy tworzeniu)"
+            )
         } else {
-            "token API v2 Waveloga zaczyna się od „wl2_” (Wavelog → konto → API → „API Tokens (API v2)”)".into()
+            tr!(
+                "a Wavelog API v2 token starts with \"wl2_\" (Wavelog → account → API → \"API Tokens (API v2)\")",
+                "token API v2 Waveloga zaczyna się od „wl2_” (Wavelog → konto → API → „API Tokens (API v2)”)"
+            )
         });
     }
     Ok(())
 }
 
-/// Wymiana tokenu konta z karty w ustawieniach (30.11, Marek: „mogłaby być prostsza wymiana tokenu… jako edytuj” — dotąd
-/// przez „Dodaj konto”). Token musi należeć do tego samego użytkownika Waveloga (user_id) na tym samym serwerze — inaczej
-/// odmowa (`acc.err.token_other|<właściciel tokenu>|<właściciel konta>`, okno tłumaczy). Nazwa, operator, lokalizacje,
-/// wybór stacji i powiązania łączności zostają; zmienia się token w sejfie, zakresy i znak właściciela (gdyby zmieniony w Wavelogu).
+/// Replaces an account's token from its card in the settings (simpler than going through "Add account"). The token must
+/// belong to the same Wavelog user (user_id) on the same server — otherwise refused
+/// (`acc.err.token_other|<token owner>|<account owner>`, translated by the window). Name, operator, locations, station
+/// selection and QSO links stay; the token in the vault, the scopes and the owner's callsign (if changed in Wavelog)
+/// change.
 pub fn replace_token(conn: &Connection, id: i64, token: &str) -> Result<(Account, Vec<String>), String> {
     let token = token.trim();
     token_shape(token)?;
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| format!("nie ma konta {id}"))?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| tr!("no account {id}", "nie ma konta {id}"))?;
     let (_, info) = Client::probe(&acc.base_url, token)?;
     let owner = info["owner"].as_str().unwrap_or("").to_string();
     if num(&info["user_id"]) != acc.user_id {
@@ -157,9 +169,9 @@ pub fn replace_token(conn: &Connection, id: i64, token: &str) -> Result<(Account
     }
     let scopes: Vec<String> = info["scopes"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default();
     conn.execute("UPDATE account SET owner = ?2, scopes = ?3, updated_at = ?4 WHERE id = ?1", params![id, owner, scopes.join(" "), db::now_iso()])
-        .map_err(|x| format!("zapis konta: {x}"))?;
+        .map_err(|x| tr!("saving the account: {x}", "zapis konta: {x}"))?;
     secrets::set(&acc.token_key(), token)?;
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or("konto zniknęło")?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| tr!("the account disappeared", "konto zniknęło"))?;
     let missing = NEEDED_SCOPES.iter().filter(|s| !scopes.iter().any(|x| x == *s)).map(|s| s.to_string()).collect();
     Ok((acc, missing))
 }
@@ -174,36 +186,46 @@ pub fn add_account(
     let user_id = num(&info["user_id"]);
     let scopes: Vec<String> = info["scopes"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default();
     let operator = operator.map(|o| o.trim().to_uppercase()).filter(|o| !o.is_empty());
-    // konta tego właściciela na serwerze (także usunięte — wraca z powiązaniami): (id, nazwa, operator). Token klubowy
-    // bywa kilka (schemat 12, 26.11: SN0LPU — token Marka i token Agnieszki) — konto to właściciel + operator.
+    // accounts of this owner on the server (including removed ones — it comes back with its links): (id, name, operator).
+    // A club may have several tokens (schema 12: one per member) — an account is owner + operator.
     let same_owner: Vec<(i64, String, Option<String>)> = {
         let mut st = conn.prepare("SELECT id, name, operator FROM account WHERE base_url = ?1 AND user_id IS ?2 ORDER BY id").map_err(e)?;
         let v = st.query_map(params![cl.base(), user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?.collect::<Result<_, _>>().map_err(e)?;
         v
     };
-    let club_hint = "Token klubowy tworzy się w Wavelogu po przełączeniu na stację klubową (menu stacji → API Keys) — jego właścicielem jest wtedy klub (np. SN0LPU), nie osoba.";
+    let club_hint = tr!(
+        "A club token is created in Wavelog after switching to the club station (station menu → API Keys) — its owner is then the club (e.g. SN0LPU), not a person.",
+        "Token klubowy tworzy się w Wavelogu po przełączeniu na stację klubową (menu stacji → API Keys) — jego właścicielem jest wtedy klub (np. SN0LPU), nie osoba."
+    );
     if let Some(op) = &operator {
-        // znane konto OSOBISTE (bez operatora) + operator → to nie token klubowy
+        // known PERSONAL account (no operator) + operator → not a club token
         if let Some((_, ename, _)) = same_owner.iter().find(|x| x.2.is_none()) {
-            return Err(format!("ten token należy do konta „{ename}” (właściciel {owner}), które już jest na liście — to token osobisty, nie klubowy; nic nie zmieniłam. {club_hint}"));
+            return Err(tr!(
+                "this token belongs to account \"{ename}\" (owner {owner}), which is already on the list — it is a personal token, not a club one; nothing was changed. {club_hint}",
+                "ten token należy do konta „{ename}” (właściciel {owner}), które już jest na liście — to token osobisty, nie klubowy; nic nie zmieniłam. {club_hint}"
+            ));
         }
         if owner.eq_ignore_ascii_case(op) {
-            return Err(format!("właścicielem tokenu jest {owner} — to token osobisty, nie klubowy (pole „Operator” zostaw wtedy puste). {club_hint}"));
+            return Err(tr!(
+                "the token's owner is {owner} — it is a personal token, not a club one (leave the \"Operator\" field empty then). {club_hint}",
+                "właścicielem tokenu jest {owner} — to token osobisty, nie klubowy (pole „Operator” zostaw wtedy puste). {club_hint}"
+            ));
         }
-        // nowy właściciel z operatorem: Wavelog nie mówi, czy konto jest klubowe (GET /token — tylko znak właściciela), a po znaku
-        // nie da się tego rozstrzygnąć (kluby mają też SP/SQ). Token osobisty SQ8BWA z operatorem SQ8BWM przeszedłby jako klubowy —
-        // 30.11, pytanie Marka przy dodawaniu konta na Windows. Okno pyta i ponawia z potwierdzeniem; drugi token znanego klubu
-        // i odnowienie — bez pytania. Błąd jako klucz napisu z argumentami (okno tłumaczy).
+        // new owner with an operator: Wavelog does not say whether the account is a club (GET /token — only the owner's
+        // callsign), and the callsign cannot tell (clubs also have SP/SQ). A personal token with another operator would pass
+        // as a club token. The window asks and retries with confirmation; a second token of a known club and a renewal —
+        // without asking. The error is a string key with arguments (translated by the window).
         if !club_confirmed && !same_owner.iter().any(|x| x.2.is_some()) {
             return Err(format!("acc.err.club_confirm|{owner}|{op}"));
         }
     }
-    // to samo konto: z operatorem — ten operator (odnowienie); bez operatora — jedyne konto tego właściciela (wymiana tokenu)
+    // the same account: with operator — that operator (renewal); without — the owner's only account (token replacement)
     let existing = match &operator {
         Some(op) => same_owner.iter().find(|x| x.2.as_deref() == Some(op.as_str())).cloned(),
         None if same_owner.len() > 1 => {
             let names: Vec<&str> = same_owner.iter().map(|x| x.1.as_str()).collect();
-            return Err(format!(
+            return Err(tr!(
+                "the token's owner ({owner}) has several accounts on the list: {} — give the operator this token belongs to; nothing was changed",
                 "właściciel tokenu ({owner}) ma na liście kilka kont: {} — podaj operatora, którego to token; nic nie zmieniłam",
                 names.join(", ")
             ));
@@ -211,8 +233,8 @@ pub fn add_account(
         None => same_owner.first().cloned(),
     };
     if existing.is_none() && operator.is_some() {
-        // drugi token tego samego klubu: token już zapisanego konta (klucz bez operatora sprzed schematu 12) najpierw pod
-        // klucz z jego operatorem — potem nie byłoby wiadomo, czyj jest
+        // a second token of the same club: first move the token of the already saved account (key without operator, from
+        // before schema 12) to the key with its operator — afterwards it would be unknown whose it is
         for a in list_accounts(conn)?.iter().filter(|a| a.base_url == cl.base() && a.user_id == user_id && a.operator.is_some()) {
             let _ = a.token();
         }
@@ -220,13 +242,13 @@ pub fn add_account(
     let now = db::now_iso();
     let id = match &existing {
         Some((id, _, _)) => {
-            // znane konto (także usunięte — wraca): nowy token i zakresy; nazwa, powiązania i wybór stacji bez zmian,
-            // operator — jeśli podany (odnowienie tokenu klubowego)
+            // known account (also a removed one — it comes back): new token and scopes; name, links and station selection
+            // unchanged, operator — if given (club token renewal)
             conn.execute(
                 "UPDATE account SET owner = ?2, scopes = ?3, updated_at = ?4, removed_at = NULL, operator = coalesce(?5, operator) WHERE id = ?1",
                 params![id, owner, scopes.join(" "), now, operator],
             )
-            .map_err(|x| format!("zapis konta: {x}"))?;
+            .map_err(|x| tr!("saving the account: {x}", "zapis konta: {x}"))?;
             *id
         }
         None => {
@@ -235,32 +257,40 @@ pub fn add_account(
                 "INSERT INTO account (name, base_url, owner, user_id, scopes, operator, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
                 params![name, cl.base(), owner, user_id, scopes.join(" "), operator, now],
             )
-            .map_err(|x| format!("zapis konta: {x}"))?;
+            .map_err(|x| tr!("saving the account: {x}", "zapis konta: {x}"))?;
             conn.last_insert_rowid()
         }
     };
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or("konto zniknęło")?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| tr!("the account disappeared", "konto zniknęło"))?;
     secrets::set(&acc.token_key(), token)?;
     let missing = NEEDED_SCOPES.iter().filter(|s| !scopes.iter().any(|x| x == *s)).map(|s| s.to_string()).collect();
     Ok((acc, missing, existing.is_some()))
 }
 
-/// Operator łączności na stacjach konta (token klubowy); pusty — konto osobiste.
-/// Token w sejfie przechodzi pod klucz z nowym operatorem (klucz zależy od operatora — schemat 12).
+/// Operator of QSOs on the account's stations (club token); empty — personal account.
+/// The token in the vault moves to the key with the new operator (the key depends on the operator — schema 12).
 pub fn set_operator(conn: &Connection, id: i64, operator: Option<&str>) -> Result<(), String> {
     let op = operator.map(|o| o.trim().to_uppercase()).filter(|o| !o.is_empty());
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| format!("nie ma konta {id}"))?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| tr!("no account {id}", "nie ma konta {id}"))?;
     if acc.operator == op {
         return Ok(());
     }
     let token = acc.token()?;
     conn.execute("UPDATE account SET operator = ?2 WHERE id = ?1", params![id, op]).map_err(|x| {
-        if x.to_string().contains("UNIQUE") { format!("konto z operatorem {} już jest na liście", op.clone().unwrap_or_default()) } else { x.to_string() }
+        if x.to_string().contains("UNIQUE") {
+            tr!(
+                "an account with operator {} is already on the list",
+                "konto z operatorem {} już jest na liście",
+                op.clone().unwrap_or_default()
+            )
+        } else {
+            x.to_string()
+        }
     })?;
     let new_key = token_key(&acc.base_url, acc.user_id, op.as_deref());
     secrets::set(&new_key, &token)?;
     if secrets::get(&new_key)?.as_deref() != Some(token.as_str()) {
-        return Err("zapis tokenu pod nowym operatorem się nie udał".into());
+        return Err(tr!("saving the token under the new operator failed", "zapis tokenu pod nowym operatorem się nie udał"));
     }
     if new_key != acc.token_key() {
         secrets::delete(&acc.token_key())?;
@@ -268,31 +298,31 @@ pub fn set_operator(conn: &Connection, id: i64, operator: Option<&str>) -> Resul
     Ok(())
 }
 
-/// Nazwa konta na liście (27.11 — dotąd tylko przy dodawaniu; konto Agnieszki „SN0LPU” → „SN0LPU op SQ8BWA”). Tylko w loggerze.
+/// Account name on the list (previously only set when adding, e.g. "SN0LPU" → "SN0LPU op SQ8BWA"). Only in the logger.
 pub fn rename_account(conn: &Connection, id: i64, name: &str) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("nazwa konta nie może być pusta".into());
+        return Err(tr!("the account name cannot be empty", "nazwa konta nie może być pusta"));
     }
     let n = conn
         .execute("UPDATE account SET name = ?2, updated_at = ?3 WHERE id = ?1 AND removed_at IS NULL", params![id, name, db::now_iso()])
         .map_err(e)?;
     if n != 1 {
-        return Err(format!("nie ma konta {id}"));
+        return Err(tr!("no account {id}", "nie ma konta {id}"));
     }
     Ok(())
 }
 
-/// Wybór stacji Waveloga konta; None — z powrotem reguła domyślna.
+/// Selection of the account's Wavelog stations; None — back to the default rule.
 pub fn set_stations(conn: &Connection, id: i64, stations: Option<&[i64]>) -> Result<(), String> {
     let v = stations.map(|s| serde_json::to_string(s).unwrap_or_default());
     conn.execute("UPDATE account SET stations = ?2 WHERE id = ?1", params![id, v]).map_err(e)?;
     Ok(())
 }
 
-/// Stacje do synchronizacji i pominięte. Jawny wybór — według niego. Domyślnie: konto osobiste — wszystkie; token klubowy
-/// (operator ustawiony) — tylko stacje, które odpowiadają lokalizacjom loggera (już powiązane albo o tych samych danych),
-/// żeby nie wciągnąć całego logu klubu z cudzymi łącznościami.
+/// Stations to synchronize and skipped ones. Explicit selection — according to it. Default: personal account — all;
+/// club token (operator set) — only stations matching the logger's locations (already linked or with the same data),
+/// so as not to pull in the whole club log with other people's QSOs.
 pub fn select_stations(conn: &Connection, acc: &Account, all: &[Value]) -> Result<(Vec<Value>, Vec<Value>), String> {
     let chosen = acc.chosen();
     let (mut sel, mut skip) = (Vec::new(), Vec::new());
@@ -308,7 +338,8 @@ pub fn select_stations(conn: &Connection, acc: &Account, all: &[Value]) -> Resul
     Ok((sel, skip))
 }
 
-/// Stacje konta dla okna wyboru: dane stacji, czy wybrana (teraz i domyślnie), lokalizacja loggera, która jej odpowiada.
+/// The account's stations for the selection dialog: station data, whether selected (now and by default), the matching
+/// logger location.
 pub fn station_choices(conn: &Connection, acc: &Account, all: &[Value]) -> Result<Vec<Value>, String> {
     let chosen = acc.chosen();
     let mut out = Vec::new();
@@ -329,21 +360,22 @@ pub fn station_choices(conn: &Connection, acc: &Account, all: &[Value]) -> Resul
     Ok(out)
 }
 
-/// Usuwa konto: token z sejfu, konto ukryte; powiązania lokalizacji i łączności zostają (wracają z ponownym dodaniem).
+/// Removes an account: token deleted from the vault, account hidden; location and QSO links stay (they come back when
+/// the account is added again).
 pub fn remove_account(conn: &mut Connection, id: i64) -> Result<(), String> {
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| format!("nie ma konta {id}"))?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == id).ok_or_else(|| tr!("no account {id}", "nie ma konta {id}"))?;
     let tx = conn.transaction().map_err(e)?;
-    // konto tylko ukryte (schemat 9): powiązania łączności i lokalizacji zostają — ponowne dodanie tego samego konta
-    // (adres + user_id) je przywraca; dopóki go nie ma, nic nie jest wysyłane ani pobierane (list_accounts go nie widzi)
+    // the account is only hidden (schema 9): QSO and location links stay — adding the same account again (URL + user_id)
+    // restores them; until then nothing is sent or downloaded (list_accounts does not see it)
     let n = tx.execute("UPDATE account SET removed_at = ?2 WHERE id = ?1 AND removed_at IS NULL", params![id, db::now_iso()]).map_err(e)?;
     if n != 1 {
-        return Err(format!("nie ma konta {id}"));
+        return Err(tr!("no account {id}", "nie ma konta {id}"));
     }
     tx.commit().map_err(e)?;
     secrets::delete(&acc.token_key())
 }
 
-// ---------------------------------------------------------------- raport
+// ---------------------------------------------------------------- report
 
 #[derive(Default, serde::Serialize)]
 pub struct Bucket {
@@ -351,9 +383,9 @@ pub struct Bucket {
     pub ex: Vec<String>,
 }
 
-/// Przykład w raporcie jako klucz napisu z argumentami (30.11: przy angielskim interfejsie raport był po polsku). Okno tłumaczy
-/// `sync.ex.<klucz>` z {0}, {1}…; wiersz poleceń i dziennik — po polsku z `EX_PL`. Argumenty to dane (znaki, nazwy, numery);
-/// teksty błędów Waveloga i sieci zostają, jak przyszły. Separator U+001F — nie występuje w danych łączności.
+/// A report example as a string key with arguments (so the report follows the window's language). The window translates
+/// `sync.ex.<key>` with {0}, {1}…; the command line and the log — in Polish from `EX_PL`. Arguments are data (callsigns,
+/// names, numbers); Wavelog and network error texts stay as received. Separator U+001F — never occurs in QSO data.
 const EX_SEP: char = '\u{1f}';
 fn ex(key: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut s = format!("{EX_SEP}{key}");
@@ -363,7 +395,7 @@ fn ex(key: &str, args: &[&dyn std::fmt::Display]) -> String {
     }
     s
 }
-/// Wzorce polskie (te same co `sync.ex.*` w frontend/i18n/pl.js — test sprawdza zgodność).
+/// Polish patterns (the same as `sync.ex.*` in frontend/i18n/pl.js — a test checks they match).
 pub const EX_PL: &[(&str, &str)] = &[
     ("linked_shared", "{0} → lokalizacja {1} (wspólna z innym tokenem tej stacji)"),
     ("linked", "{0} → lokalizacja {1}"),
@@ -388,7 +420,7 @@ pub const EX_PL: &[(&str, &str)] = &[
     ("foreign", "Wavelog #{0}: stacja {1} spoza listy stacji konta"),
     ("push_interrupted", "wysyłka przerwana: {0}"),
 ];
-/// Przykład po polsku (wiersz poleceń, dziennik); zwykły tekst bez zmian.
+/// The example in Polish (command line, log); plain text unchanged.
 pub fn ex_text(s: &str) -> String {
     let Some(rest) = s.strip_prefix(EX_SEP) else { return s.to_string() };
     let mut it = rest.split(EX_SEP);
@@ -400,7 +432,7 @@ pub fn ex_text(s: &str) -> String {
     }
     out
 }
-/// Różnice pól bez słów (do przykładów raportu): „pole: „a” → „b”” — znaczenie stron mówi wzorzec.
+/// Field differences without words (for report examples): `field: „a” → „b”` — the pattern says what the sides mean.
 fn diff_plain(keys: &[String], a: &Fields, b: &Fields, sep: &str) -> String {
     keys.iter()
         .map(|k| format!("{k}: „{}” {sep} „{}”", a.get(k).map(String::as_str).unwrap_or(""), b.get(k).map(String::as_str).unwrap_or("")))
@@ -416,18 +448,18 @@ impl Bucket {
     }
 }
 
-/// Raport przebiegu — w oknie tytuły kubełków tłumaczy interfejs (klucz = nazwa pola), przykłady to dane łączności.
+/// Report of a run — in the window the UI translates the bucket titles (key = field name); examples are QSO data.
 #[derive(Default, serde::Serialize)]
 pub struct Report {
     pub dry_run: bool,
     pub stations_linked: Bucket,
     pub stations_new: Bucket,
-    /// lokalizacje z loggera, dla których powstała (albo została znaleziona) stacja w Wavelogu
+    /// logger locations for which a Wavelog station was created (or found)
     pub stations_created: Bucket,
-    /// lokalizacje zmienione w oknie — nazwa / QTH wysłane do stacji Waveloga
+    /// locations changed in the window — name / QTH sent to the Wavelog station
     pub stations_updated: Bucket,
     pub stations_notes: Bucket,
-    /// stacje konta pominięte (wybór stacji przy koncie / domyślnie dla tokenu klubowego)
+    /// skipped account stations (station selection of the account / default for a club token)
     pub stations_skipped: Bucket,
     pub remote_total: usize,
     pub unchanged: usize,
@@ -455,15 +487,15 @@ pub struct Report {
     pub plan_patch: usize,
     pub plan_delete: usize,
     pub seconds: f64,
-    /// „sync” (pełny przebieg) albo „push” (sama wysyłka po zapisie)
+    /// "sync" (full run) or "push" (upload only, after a save)
     pub mode: String,
-    /// wysyłka przerwana błędem połączenia (brak sieci) — reszta czeka, okno ponowi
+    /// upload interrupted by a connection error (no network) — the rest waits, the window retries
     pub interrupted: bool,
-    /// po samej wysyłce: stan wysyłki łączności, których dotyczyła (uuid, stan dla okna) — bez przeładowania logu
+    /// after an upload-only run: upload state of the QSOs involved (uuid, state for the window) — no log reload
     pub states: Vec<(String, String)>,
-    /// sama wysyłka przeniosła pola z Waveloga (scalenie) — okno musi wczytać log na nowo
+    /// the upload-only run brought fields from Wavelog (merge) — the window must reload the log
     pub fields_changed: bool,
-    /// wszystkie różnice przy pierwszym powiązaniu (do analizy: `logger --sync --diffs <plik>`), nie do okna
+    /// all differences at the first link (for analysis: `logger --sync --diffs <file>`), not for the window
     #[serde(skip)]
     pub link_diff_all: Vec<Value>,
 }
@@ -477,55 +509,55 @@ impl Report {
                     println!("    {}", ex_text(s));
                 }
                 if x.n > x.ex.len() {
-                    println!("    … i {} więcej", x.n - x.ex.len());
+                    println!("    … and {} more", x.n - x.ex.len());
                 }
             }
         };
-        b("stacje powiązane z lokalizacjami", &self.stations_linked);
-        b("nowe lokalizacje ze stacji Waveloga", &self.stations_new);
-        b("stacje założone w Wavelogu dla lokalizacji z loggera", &self.stations_created);
-        b("stacje zmienione w Wavelogu (nazwa, QTH z loggera)", &self.stations_updated);
-        b("uwagi o stacjach", &self.stations_notes);
-        b("stacje pominięte (wybór stacji konta)", &self.stations_skipped);
-        println!("łączności w Wavelogu: {}", self.remote_total);
-        println!("bez zmian: {}", self.unchanged);
-        b("powiązane teraz z istniejącymi lokalnie", &self.linked_now);
+        b("stations linked to locations", &self.stations_linked);
+        b("new locations from Wavelog stations", &self.stations_new);
+        b("stations created in Wavelog for logger locations", &self.stations_created);
+        b("stations changed in Wavelog (name, QTH from the logger)", &self.stations_updated);
+        b("notes about stations", &self.stations_notes);
+        b("skipped stations (account station selection)", &self.stations_skipped);
+        println!("QSOs in Wavelog: {}", self.remote_total);
+        println!("unchanged: {}", self.unchanged);
+        b("now linked to existing local QSOs", &self.linked_now);
         if !self.link_diffs.is_empty() {
             let s: Vec<String> = self.link_diffs.iter().map(|(k, n)| format!("{k} {n}")).collect();
-            println!("  różnice pól przy powiązaniu (nic nie nadpisano): {}", s.join(", "));
-            b("  przykłady różnic", &self.link_diff_ex);
+            println!("  field differences at linking (nothing overwritten): {}", s.join(", "));
+            b("  examples of differences", &self.link_diff_ex);
         }
-        b("dopisane z Waveloga", &self.inserted);
-        b("zmienione w Wavelogu — przeniesione tutaj", &self.remote_edits);
-        b("usunięte w Wavelogu — usunięte tutaj (znacznik, do odwrócenia)", &self.remote_deleted);
-        b("zmienione po obu stronach — scalone (różne pola)", &self.merged);
-        b("KONFLIKTY (do decyzji)", &self.conflicts);
-        b("oznaczone jako wysłane, a w Wavelogu ich nie ma (do decyzji)", &self.sent_but_missing);
-        b("zaimportowane, nigdy niewysłane — nie wysyłam bez decyzji", &self.never_sent_imported);
-        b("powiązane ze stacją, której konto już nie widzi", &self.foreign_station);
+        b("added from Wavelog", &self.inserted);
+        b("changed in Wavelog — brought here", &self.remote_edits);
+        b("deleted in Wavelog — deleted here (marker, reversible)", &self.remote_deleted);
+        b("changed on both sides — merged (different fields)", &self.merged);
+        b("CONFLICTS (to decide)", &self.conflicts);
+        b("marked as sent, but missing in Wavelog (to decide)", &self.sent_but_missing);
+        b("imported, never sent — not sent without a decision", &self.never_sent_imported);
+        b("linked to a station the account no longer sees", &self.foreign_station);
         if self.no_station_total > 0 {
-            println!("łączności znaków tego konta z lokalizacji bez stacji w Wavelogu (pominięte): {}", self.no_station_total);
+            println!("QSOs of this account's callsigns from locations without a Wavelog station (skipped): {}", self.no_station_total);
             for x in &self.no_station.ex {
                 println!("    {x}");
             }
         }
         if self.not_sent_off > 0 {
-            println!("nie wysyłane (wyłączone przy zapisie albo decyzja): {}", self.not_sent_off);
+            println!("not sent (switched off when saved, or a decision): {}", self.not_sent_off);
         }
         if dry_run {
-            println!("PRÓBA (--dry-run): nic nie zapisano; do wysłania: {} nowych, {} zmian, {} usunięć", self.plan_post, self.plan_patch, self.plan_delete);
+            println!("DRY RUN (--dry-run): nothing saved; to send: {} new, {} changes, {} deletions", self.plan_post, self.plan_patch, self.plan_delete);
         } else {
-            b("wysłane nowe", &self.posted);
-            b("wysłane, a Wavelog już je miał — powiązane", &self.post_dup_linked);
-            b("wysłane zmiany", &self.patched);
-            b("Wavelog zapisał inaczej, niż wysłałam", &self.stored_differently);
-            b("usunięte w Wavelogu", &self.deleted_remote);
+            b("sent new", &self.posted);
+            b("sent, but Wavelog already had them — linked", &self.post_dup_linked);
+            b("sent changes", &self.patched);
+            b("Wavelog stored differently than sent", &self.stored_differently);
+            b("deleted in Wavelog", &self.deleted_remote);
         }
-        b("BŁĘDY", &self.errors);
+        b("ERRORS", &self.errors);
     }
 }
 
-// ---------------------------------------------------------------- pola i klucze
+// ---------------------------------------------------------------- fields and keys
 
 fn s(v: &Value) -> String {
     match v {
@@ -604,7 +636,7 @@ struct Local {
     start: String,
     end: Option<String>,
     freq: Option<f64>,
-    t: HashMap<&'static str, String>, // pola tekstowe jak w TEXT_FIELDS + band, grid
+    t: HashMap<&'static str, String>, // text fields as in TEXT_FIELDS + band, grid
     my_grid: String,
     my_pota: String,
     my_wwff: String,
@@ -619,32 +651,32 @@ struct Local {
     deleted: bool,
     snapshot: Option<String>,
     version: i64,
-    /// wersje ASCII pól tekstowych (kolumny `*_ascii`, schemat 5) — z QLoga to je QLog wysłał do Waveloga; do Waveloga
-    /// idzie teraz wersja z polskimi literami (Wavelog pokazuje zwykłe pola), a ASCII w Wavelogu (łączności z QLoga
-    /// jeszcze niewyrównane) liczy się jako zgodna — patrz `local_same`
+    /// ASCII versions of text fields (`*_ascii` columns, schema 5) — for QSOs from QLog these are what QLog sent to
+    /// Wavelog; now the version with Polish letters goes to Wavelog (Wavelog shows the plain fields), and ASCII in Wavelog
+    /// (QLog QSOs not yet realigned) counts as equal — see `local_same`
     ascii: HashMap<&'static str, String>,
     uuid: String,
-    /// pola do wysłania mimo wersji ASCII w Wavelogu (wyrównanie polskich liter, kolumna `wavelog_force`)
+    /// fields to send despite the ASCII version in Wavelog (Polish letters realignment, `wavelog_force` column)
     force: HashSet<String>,
 }
 
-/// Pola tekstowe, które QLog trzyma w dwóch wersjach (ASCII / międzynarodowa).
+/// Text fields QLog keeps in two versions (ASCII / international).
 const INTL_FIELDS: [&str; 4] = ["name", "qth", "comment", "notes"];
 
-/// Równość pola z porównania: pusta częstotliwość tutaj to „nie wiadomo”, a Wavelog wpisuje wtedy domyślną dla pasma
-/// (próba 20.11: 1320 łączności z maja 2026, 3 700 000 / 7 100 000 Hz) — to nie różnica.
+/// Field equality in comparisons: an empty frequency here means "unknown", and Wavelog then stores the band's default
+/// (a trial: 1320 QSOs with 3 700 000 / 7 100 000 Hz) — that is not a difference.
 fn same_field(k: &str, local: &str, other: &str) -> bool {
     local == other || (k == "freq_hz" && local.is_empty())
 }
 
-/// Wersja ASCII pola tekstowego łączności (z kolumny albo wyliczona).
+/// ASCII version of a QSO text field (from the column or computed).
 fn ascii_of(l: &Local, k: &str) -> Option<String> {
     l.ascii.get(k).cloned().or_else(|| l.t.get(k).and_then(|v| to_ascii(v)))
 }
 
-/// Równość wartości TUTAJ (`local`, z `local_fields`) z wartością z Waveloga (`other`): jak `same_field`, a w polach
-/// tekstowych także wersja ASCII tej łączności — Wavelog ma ją w łącznościach wysłanych przez QLog (bez polskich liter),
-/// a to nie jest zmiana do wysłania ani konflikt. Wyrównanie (polskie litery do Waveloga) — osobno, jawnie.
+/// Equality of the value HERE (`local`, from `local_fields`) with the Wavelog value (`other`): like `same_field`, and in
+/// text fields also the QSO's ASCII version — Wavelog has it in QSOs sent by QLog (without Polish letters), and that is
+/// neither a change to send nor a conflict. Realignment (Polish letters to Wavelog) — separately, explicitly.
 fn local_same(l: &Local, k: &str, local: &str, other: &str) -> bool {
     same_field(k, local, other)
         || (INTL_FIELDS.contains(&k) && !l.force.contains(k) && ascii_of(l, k).is_some_and(|a| a.trim() == other))
@@ -663,10 +695,10 @@ fn local_fields(l: &Local) -> Fields {
     f.insert("freq_hz".into(), mhz_to_hz(l.freq));
     f.insert("gridsquare".into(), l.t["grid"].to_uppercase());
     for k in TEXT_FIELDS {
-        // wersja z polskimi literami — ta idzie do Waveloga (ASCII w Wavelogu: `local_same`)
+        // the version with Polish letters — this one goes to Wavelog (ASCII in Wavelog: `local_same`)
         f.insert(k.into(), l.t[k].trim().to_string());
     }
-    // para zgodna z ADIF, jak zapisuje Wavelog (QLog: MODE=FT2 → MFSK/FT2)
+    // ADIF-compliant pair, as Wavelog stores it (QLog: MODE=FT2 → MFSK/FT2)
     let (m, s) = adif_pair(&l.t["mode"], &l.t["submode"]);
     f.insert("mode".into(), m);
     f.insert("submode".into(), s);
@@ -687,10 +719,10 @@ fn local_loc_key(l: &Local) -> LocKey {
     )
 }
 
-/// Stacje dla lokalizacji z 4-znakowym lokatorem (np. „KO11” z WSJT-X) bez własnej stacji: stacje tego znaku z tymi
-/// samymi referencjami, których lokator się od niego zaczyna (próba 20.11: 13 łączności FT4/FT2 „KO11” byłoby
-/// dopisanych z Waveloga drugi raz — Wavelog trzyma je przy „Dom” KO11BB). Bywa ich kilka (u Marka „Dom” KO11BB
-/// i „LLOTA” KO11GE) — wtedy rozstrzyga Wavelog: łączność jest kandydatem na każdej, wiąże się z tą, na której jest.
+/// Stations for a location with a 4-character locator (e.g. "KO11" from WSJT-X) without its own station: stations of
+/// that callsign with the same references whose locator starts with it (otherwise FT4/FT2 QSOs logged at "KO11" were
+/// added from Wavelog a second time — Wavelog keeps them at "Dom" KO11BB). There may be several (e.g. "Dom" KO11BB and
+/// "LLOTA" KO11GE) — then Wavelog decides: the QSO is a candidate on each and links to the one it is on.
 fn prefix_stations(lk: &LocKey, loc_station: &HashMap<LocKey, i64>) -> Vec<i64> {
     if lk.1.len() != 4 {
         return Vec::new();
@@ -707,7 +739,8 @@ fn prefix_stations(lk: &LocKey, loc_station: &HashMap<LocKey, i64>) -> Vec<i64> 
 
 fn no_station_label(lk: &LocKey) -> String {
     let refs: Vec<&str> = [lk.2.as_str(), lk.3.as_str(), lk.4.as_str()].into_iter().filter(|x| !x.is_empty()).collect();
-    format!("{} {} {}", lk.0, if lk.1.is_empty() { "bez lokatora" } else { lk.1.as_str() }, refs.join(" ")).trim_end().to_string()
+    let grid = if lk.1.is_empty() { tr!("no locator", "bez lokatora") } else { lk.1.clone() };
+    format!("{} {} {}", lk.0, grid, refs.join(" ")).trim_end().to_string()
 }
 
 fn match_key(sid: i64, f: &Fields) -> Option<MatchKey> {
@@ -760,7 +793,7 @@ fn load_locals(tx: &Connection) -> Result<Vec<Local>, String> {
                 ascii: {
                     let mut a = HashMap::new();
                     for (i, k) in INTL_FIELDS.iter().enumerate() {
-                        // tylko tekst (QLog mógł zapisać liczbę — wtedy porównanie zwykłą kolumną)
+                        // text only (QLog may have stored a number — then the plain column is compared)
                         if let Some(rusqlite::types::Value::Text(t)) = r.get::<_, Option<rusqlite::types::Value>>(36 + i)? {
                             a.insert(*k, t);
                         }
@@ -783,7 +816,7 @@ fn text_or_null(v: &str) -> Sql {
     if v.is_empty() { Sql::Null } else { Sql::Text(v.to_string()) }
 }
 
-// ---------------------------------------------------------------- stacje ↔ lokalizacje
+// ---------------------------------------------------------------- stations ↔ locations
 
 struct StInfo {
     sid: i64,
@@ -799,7 +832,7 @@ struct StInfo {
 
 fn station_info(st: &Value) -> StInfo {
     let sid = num(&st["id"]).unwrap_or(0);
-    let name = { let n = s(&st["name"]); if n.is_empty() { format!("stacja {sid}") } else { n } };
+    let name = { let n = s(&st["name"]); if n.is_empty() { tr!("station {sid}", "stacja {sid}") } else { n } };
     let (p, w, so) = (s(&st["pota"]).to_uppercase(), s(&st["wwff"]).to_uppercase(), s(&st["sota"]).to_uppercase());
     let (mut sig, mut info) = (s(&st["sig"]).to_uppercase(), s(&st["sig_info"]).to_uppercase());
     if (sig == "POTA" && info == p) || (sig == "WWFF" && info == w) || (sig == "SOTA" && info == so) {
@@ -809,19 +842,19 @@ fn station_info(st: &Value) -> StInfo {
     StInfo { sid, call: s(&st["callsign"]).to_uppercase(), grid: s(&st["gridsquare"]).to_uppercase(), name, p, w, so, sig, info }
 }
 
-/// Jak stacja Waveloga trafia do lokalizacji loggera (bez zapisu).
+/// How a Wavelog station maps to a logger location (no writes).
 enum LocMatch {
-    /// już powiązana z tą stacją
+    /// already linked to this station
     Linked,
-    /// wolna lokalizacja o tych samych danych — zostanie powiązana
+    /// a free location with the same data — will be linked
     Free,
-    /// te same dane co lokalizacja powiązana z inną stacją (nazwa) — łączności trafią tam
+    /// the same data as a location linked to another station (name) — QSOs go there
     Taken(String),
 }
 
 fn find_location(c: &Connection, acc: i64, si: &StInfo) -> Result<Option<(i64, LocMatch)>, String> {
-    // powiązana z tym kontem albo z innym tokenem tego samego właściciela (klubu) na tym serwerze — numery stacji są
-    // właściciela, więc to ta sama stacja (schemat 12: tokeny SN0LPU Marka i Agnieszki → jedna lokalizacja)
+    // linked to this account or to another token of the same owner (club) on this server — station ids belong to the
+    // owner, so it is the same station (schema 12: two members' tokens of one club station → one location)
     if let Some(lid) = c
         .query_row(
             "SELECT l.id FROM location l JOIN location_account la ON la.location_id = l.id JOIN account a ON a.id = la.account_id
@@ -863,9 +896,9 @@ fn link_stations(tx: &Transaction, acc: i64, stations: &[Value], rep: &mut Repor
         let label = format!("„{name}” #{sid} ({call} {grid})");
         match find_location(tx, acc, &si)? {
             Some((lid, LocMatch::Linked)) => {
-                // zmiana nazwy w oknie jeszcze niewysłana (bez sieci) — nie cofać jej nazwą z Waveloga
+                // a rename in the window not yet sent (no network) — do not revert it with the Wavelog name
                 tx.execute("UPDATE location SET name = ?2, updated_at = ?3 WHERE id = ?1 AND name <> ?2 AND wavelog_patch = 0", params![lid, name, now]).map_err(e)?;
-                // stacja dotąd tylko przy innym tokenie tego klubu — teraz także przy tym
+                // the station was so far only with another token of this club — now also with this one
                 if tx.execute("INSERT OR IGNORE INTO location_account (location_id, account_id) VALUES (?1, ?2)", params![lid, acc]).map_err(e)? == 1 {
                     rep.stations_linked.add(ex("linked_shared", &[&label, &lid]));
                 }
@@ -897,7 +930,7 @@ fn link_stations(tx: &Transaction, acc: i64, stations: &[Value], rep: &mut Repor
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'wavelog', ?13, ?13)",
             params![call, name, grid, s(&st["city"]), p, w, so, sig, info, (has_any == 0) as i64, sid, acc, now],
         )
-        .map_err(|x| format!("lokalizacja ze stacji {label}: {x}"))?;
+        .map_err(|x| tr!("location from station {label}: {x}", "lokalizacja ze stacji {label}: {x}"))?;
         let lid = tx.last_insert_rowid();
         tx.execute("INSERT OR IGNORE INTO location_account (location_id, account_id) VALUES (?1, ?2)", params![lid, acc]).map_err(e)?;
         rep.stations_new.add(ex("new_loc", &[&label, &lid]));
@@ -906,7 +939,7 @@ fn link_stations(tx: &Transaction, acc: i64, stations: &[Value], rep: &mut Repor
     Ok(map)
 }
 
-// ---------------------------------------------------------------- nowe lokalizacje → stacje Waveloga (24.11)
+// ---------------------------------------------------------------- new locations → Wavelog stations
 
 fn has_pending_stations(conn: &Connection, acc_id: i64) -> Result<bool, String> {
     conn.query_row(
@@ -922,12 +955,13 @@ fn has_scope(acc: &Account, scope: &str) -> bool {
     acc.scopes.split(|c: char| c == ',' || c.is_whitespace()).any(|x| x == scope)
 }
 
-/// Lokalizacje założone w oknie, czekające na stację w Wavelogu (konto z `station:write`). Stacja o tych samych danych już
-/// jest — tylko powiązanie (bez duplikatu). Inaczej `POST /station` (kraj i strefy z innej stacji tego znaku, bez niej —
-/// z tabeli cty.csv, podane przy zapisie), potem dopięcie do aktywnego logbooka (`PATCH /logbook/{id}` z pełną listą
-/// stacji; zakres `logbook:write`) — Wavelog sam tego nie robi przy zakładaniu przez API. Bez połączenia: czeka do
-/// następnego przebiegu. Odmowa (token klubowy poniżej oficera, brak zakresu, błąd danych): lokalizacja zostaje lokalna
-/// z uwagą, a synchronizacja powiąże ją, gdy ktoś założy w Wavelogu stację o tych samych danych.
+/// Locations created in the window, waiting for a Wavelog station (account with `station:write`). A station with the
+/// same data already exists — only linked (no duplicate). Otherwise `POST /station` (country and zones from another
+/// station of this callsign; without one — from cty.csv, given when saved), then attached to the active logbook
+/// (`PATCH /logbook/{id}` with the full station list; scope `logbook:write`) — Wavelog does not do that itself when a
+/// station is created via the API. No connection: waits for the next run. Refusal (club token below officer, missing
+/// scope, bad data): the location stays local with a note, and sync links it once someone creates a station with the
+/// same data in Wavelog.
 fn create_pending_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &mut Report) -> Result<(), String> {
     patch_changed_stations(conn, acc, cl, rep)?;
     type Row = (i64, String, String, String, String, String, String, String, String, String, Option<i64>, Option<i64>, Option<i64>);
@@ -963,7 +997,7 @@ fn create_pending_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &
     let mut stations = match list_stations() {
         Ok(Some(v)) => v,
         Ok(None) | Err(_) => {
-            eprintln!("konto „{}”: lista stacji niedostępna — nowe lokalizacje czekają", acc.name);
+            eprintln!("account \"{}\": station list unavailable — new locations wait", acc.name);
             return Ok(());
         }
     };
@@ -982,7 +1016,11 @@ fn create_pending_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &
                 let sib = stations.iter().find(|st| s(&st["callsign"]).eq_ignore_ascii_case(call));
                 let pick = |k: &str, own: Option<i64>| sib.and_then(|x| num(&x[k])).or(own);
                 let (Some(dxcc), Some(cq), Some(itu)) = (pick("dxcc", l.10), pick("cq", l.11), pick("itu", l.12)) else {
-                    refuse(lid, &label, "nieznany kraj DXCC albo strefy CQ/ITU znaku — załóż stację w Wavelogu ręcznie".into(), rep)?;
+                    let why = tr!(
+                        "unknown DXCC country or CQ/ITU zones of the callsign — create the station in Wavelog manually",
+                        "nieznany kraj DXCC albo strefy CQ/ITU znaku — załóż stację w Wavelogu ręcznie"
+                    );
+                    refuse(lid, &label, why, rep)?;
                     continue;
                 };
                 let mut body = json!({"name": name, "callsign": call, "gridsquare": l.3, "city": l.4, "dxcc": dxcc, "cq": cq, "itu": itu});
@@ -994,18 +1032,23 @@ fn create_pending_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &
                 let r = match cl.request("POST", "station", Some(&body)) {
                     Ok(r) => r,
                     Err(x) => {
-                        eprintln!("lokalizacja {label}: {x} — spróbuję w następnym przebiegu");
+                        eprintln!("location {label}: {x} — will retry on the next run");
                         rep.interrupted = true;
                         return Ok(());
                     }
                 };
                 if r.status == 409 {
-                    // „identyczna już jest” — ktoś założył ją przed chwilą: lista od nowa i powiązanie
+                    // "an identical one already exists" — someone just created it: reload the list and link
                     stations = list_stations()?.unwrap_or_default();
                     match stations.iter().find(|st| same(st, l)).and_then(|st| num(&st["id"])) {
                         Some(sid) => (sid, true),
                         None => {
-                            refuse(lid, &label, format!("Wavelog: taka stacja już jest, ale nie umiem jej znaleźć ({})", r.error_text()), rep)?;
+                            let why = tr!(
+                                "Wavelog: such a station already exists, but I cannot find it ({})",
+                                "Wavelog: taka stacja już jest, ale nie umiem jej znaleźć ({})",
+                                r.error_text()
+                            );
+                            refuse(lid, &label, why, rep)?;
                             continue;
                         }
                     }
@@ -1015,8 +1058,14 @@ fn create_pending_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &
                 } else {
                     let code = r.body["error"]["code"].as_str().unwrap_or("");
                     let why = match code {
-                        "insufficient_club_permission" => "token klubowy bez uprawnień oficera — stację zakłada oficer klubu; synchronizacja powiąże ją z tą lokalizacją".to_string(),
-                        "insufficient_scope" => "token bez zakresu station:write — nowy token z tym zakresem albo stacja założona ręcznie".to_string(),
+                        "insufficient_club_permission" => tr!(
+                            "club token without officer rights — the club officer creates the station; sync will link it to this location",
+                            "token klubowy bez uprawnień oficera — stację zakłada oficer klubu; synchronizacja powiąże ją z tą lokalizacją"
+                        ),
+                        "insufficient_scope" => tr!(
+                            "token without the station:write scope — a new token with this scope, or create the station manually",
+                            "token bez zakresu station:write — nowy token z tym zakresem albo stacja założona ręcznie"
+                        ),
                         _ => r.error_text(),
                     };
                     refuse(lid, &label, why, rep)?;
@@ -1024,13 +1073,14 @@ fn create_pending_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &
                 }
             }
         };
-        // ta stacja już ma lokalizację w loggerze — nie wiążę drugi raz (find_location rozpoznaje po stacji)
+        // this station already has a location in the logger — not linked twice (find_location recognizes by station)
         let other: Option<String> = conn
             .query_row("SELECT name FROM location WHERE account_id = ?1 AND wavelog_station_id = ?2", params![acc.id, sid], |r| r.get(0))
             .optional()
             .map_err(e)?;
         if let Some(o) = other {
-            refuse(lid, &label, format!("stacja #{sid} jest już powiązana z lokalizacją „{o}”"), rep)?;
+            let why = tr!("station #{sid} is already linked to location \"{o}\"", "stacja #{sid} jest już powiązana z lokalizacją „{o}”");
+            refuse(lid, &label, why, rep)?;
             continue;
         }
         let note = if existed { None } else { link_logbook(cl, acc, sid) };
@@ -1039,7 +1089,7 @@ fn create_pending_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &
             params![lid, sid, note, now],
         )
         .map_err(e)?;
-        // jawny wybór stacji konta — nowa stacja do niego dochodzi (inaczej jej łączności by nie wyszły)
+        // explicit station selection of the account — the new station is added to it (otherwise its QSOs would not go out)
         if let Some(mut c) = acc.chosen() {
             c.insert(sid);
             let mut v: Vec<i64> = c.into_iter().collect();
@@ -1047,14 +1097,14 @@ fn create_pending_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &
             set_stations(conn, acc.id, Some(&v))?;
         }
         let ex_msg = ex(if existed { "created_existing" } else { "created" }, &[&label, &sid, &note.as_deref().map(|n| format!(" — {n}")).unwrap_or_default()]);
-        eprintln!("konto „{}”: {}", acc.name, ex_text(&ex_msg));
+        eprintln!("account \"{}\": {}", acc.name, ex_text(&ex_msg));
         rep.stations_created.add(ex_msg);
     }
     Ok(())
 }
 
-/// Nazwa i QTH zmienione w oknie → `PATCH /station/{id}` (name, city). Bez sieci — czeka; odmowa — uwaga przy lokalizacji,
-/// a następna synchronizacja przywróci nazwę z Waveloga (żeby obie strony się zgadzały).
+/// Name and QTH changed in the window → `PATCH /station/{id}` (name, city). No network — waits; refusal — a note on the
+/// location, and the next sync restores the name from Wavelog (so both sides agree).
 fn patch_changed_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &mut Report) -> Result<(), String> {
     let rows: Vec<(i64, i64, String, String)> = {
         let mut st = conn
@@ -1068,7 +1118,7 @@ fn patch_changed_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &m
         let r = match cl.request("PATCH", &format!("station/{sid}"), Some(&json!({"name": name, "city": qth}))) {
             Ok(r) => r,
             Err(x) => {
-                eprintln!("lokalizacja „{name}”: {x} — zmiana stacji w następnym przebiegu");
+                eprintln!("location \"{name}\": {x} — station change on the next run");
                 rep.interrupted = true;
                 return Ok(());
             }
@@ -1078,23 +1128,29 @@ fn patch_changed_stations(conn: &Connection, acc: &Account, cl: &Client, rep: &m
             None
         } else {
             let why = match r.body["error"]["code"].as_str().unwrap_or("") {
-                "insufficient_club_permission" => "token klubowy bez uprawnień oficera — nazwę stacji zmienia oficer klubu".to_string(),
-                "insufficient_scope" => "token bez zakresu station:write".to_string(),
+                "insufficient_club_permission" => tr!(
+                    "club token without officer rights — the club officer changes the station name",
+                    "token klubowy bez uprawnień oficera — nazwę stacji zmienia oficer klubu"
+                ),
+                "insufficient_scope" => tr!("token without the station:write scope", "token bez zakresu station:write"),
                 _ => r.error_text(),
             };
             rep.errors.add(ex("station_update_refused", &[&name, &sid, &why]));
-            Some(format!("zmiana nazwy/QTH nie poszła do Waveloga: {why}"))
+            Some(tr!("the name/QTH change did not reach Wavelog: {why}", "zmiana nazwy/QTH nie poszła do Waveloga: {why}"))
         };
         conn.execute("UPDATE location SET wavelog_patch = 0, wavelog_note = ?2, updated_at = ?3 WHERE id = ?1", params![lid, note, now]).map_err(e)?;
     }
     Ok(())
 }
 
-/// Dopina stację do aktywnego logbooka. Zwraca uwagę, gdy się nie udało (stacja i tak działa — łączności są w Wavelogu,
-/// tylko nie widać ich w widoku logbooka, dopóki ktoś jej nie dopnie).
+/// Attaches the station to the active logbook. Returns a note when that failed (the station works anyway — the QSOs are
+/// in Wavelog, they are just not visible in the logbook view until someone attaches it).
 fn link_logbook(cl: &Client, acc: &Account, sid: i64) -> Option<String> {
     if !has_scope(acc, "logbook:write") {
-        return Some("token bez zakresu logbook:write — dopnij stację do logbooka w Wavelogu".into());
+        return Some(tr!(
+            "token without the logbook:write scope — attach the station to the logbook in Wavelog",
+            "token bez zakresu logbook:write — dopnij stację do logbooka w Wavelogu"
+        ));
     }
     let r = match cl.request("GET", "logbook", None) {
         Ok(r) if r.ok() => r,
@@ -1102,7 +1158,10 @@ fn link_logbook(cl: &Client, acc: &Account, sid: i64) -> Option<String> {
         Err(x) => return Some(format!("logbook: {x}")),
     };
     let Some(lb) = r.body["data"].as_array().and_then(|a| a.iter().find(|x| x["active"].as_bool() == Some(true))).cloned() else {
-        return Some("konto nie ma aktywnego logbooka — dopnij stację w Wavelogu".into());
+        return Some(tr!(
+            "the account has no active logbook — attach the station in Wavelog",
+            "konto nie ma aktywnego logbooka — dopnij stację w Wavelogu"
+        ));
     };
     let mut ids: Vec<i64> = lb["station_ids"].as_array().map(|a| a.iter().filter_map(num).collect()).unwrap_or_default();
     if ids.contains(&sid) {
@@ -1112,11 +1171,11 @@ fn link_logbook(cl: &Client, acc: &Account, sid: i64) -> Option<String> {
     let lname = s(&lb["name"]);
     match cl.request("PATCH", &format!("logbook/{}", num(&lb["id"]).unwrap_or(0)), Some(&json!({"station_ids": ids}))) {
         Ok(r) if r.ok() => {
-            eprintln!("  stacja #{sid} dopięta do logbooka „{lname}”");
+            eprintln!("  station #{sid} attached to logbook \"{lname}\"");
             None
         }
-        Ok(r) => Some(format!("nie dopięta do logbooka „{lname}”: {}", r.error_text())),
-        Err(x) => Some(format!("nie dopięta do logbooka „{lname}”: {x}")),
+        Ok(r) => Some(tr!("not attached to logbook \"{lname}\": {}", "nie dopięta do logbooka „{lname}”: {}", r.error_text())),
+        Err(x) => Some(tr!("not attached to logbook \"{lname}\": {x}", "nie dopięta do logbooka „{lname}”: {x}")),
     }
 }
 
@@ -1129,58 +1188,61 @@ fn loc_key_of(tx: &Connection, lid: i64) -> Result<LocKey, String> {
     .map_err(e)
 }
 
-// ---------------------------------------------------------------- przenoszenie łączności do innej lokalizacji (24.11)
+// ---------------------------------------------------------------- moving QSOs to another location
 
-/// Wynik przenoszenia (próba albo naprawdę). Etykieta = „data czas ZNAK pasmo”.
+/// Result of a move (dry run or real). Label = "date time CALL band".
 #[derive(Default, serde::Serialize)]
 pub struct MoveReport {
-    /// tylko w loggerze (jeszcze nie w Wavelogu) — przeniesione lokalnie, wysyłka pójdzie na stację nowej lokalizacji
+    /// only in the logger (not yet in Wavelog) — moved locally, the upload goes to the new location's station
     pub local: Vec<String>,
-    /// w Wavelogu, bez żadnych wysyłek i potwierdzeń — usuwane tam i wysyłane na nowo na stację nowej lokalizacji
+    /// in Wavelog, without any uploads or confirmations — deleted there and sent again to the new location's station
     pub wavelog: Vec<String>,
-    /// już w tej lokalizacji
+    /// already in this location
     pub same: Vec<String>,
-    /// nieruszane: (uuid, etykieta, powód)
+    /// left untouched: (uuid, label, reason)
     pub blocked: Vec<(String, String, String)>,
-    /// przeniesione naprawdę
+    /// actually moved
     pub done: usize,
 }
 
-/// Pola ADIF z wysyłkami i potwierdzeniami (Wavelog, AdifHelper): wartość Y/M/Q/R/V = coś już poszło albo przyszło.
-const QSL_FIELDS: [(&str, &str); 14] = [
-    ("qsl_sent", "karta QSL wysłana"), ("qsl_rcvd", "karta QSL otrzymana"), ("lotw_qsl_sent", "LoTW wysłana"),
-    ("lotw_qsl_rcvd", "LoTW potwierdzona"), ("eqsl_qsl_sent", "eQSL wysłana"), ("eqsl_qsl_rcvd", "eQSL potwierdzona"),
-    ("qrzcom_qso_upload_status", "QRZ.com wysłana"), ("qrzcom_qso_download_status", "QRZ.com potwierdzona"),
-    ("clublog_qso_upload_status", "Club Log wysłana"), ("hrdlog_qso_upload_status", "HRDLog wysłana"),
-    ("dcl_qsl_sent", "DCL wysłana"), ("dcl_qsl_rcvd", "DCL potwierdzona"), ("hamqth_qso_upload_status", "HamQTH wysłana"),
-    ("hamlogeu_qso_upload_status", "HAMLOG.EU wysłana"),
+/// ADIF fields with uploads and confirmations (Wavelog, AdifHelper): value Y/M/Q/R/V = something already went out or
+/// came in. (field, English label, Polish label)
+const QSL_FIELDS: [(&str, &str, &str); 14] = [
+    ("qsl_sent", "QSL card sent", "karta QSL wysłana"), ("qsl_rcvd", "QSL card received", "karta QSL otrzymana"),
+    ("lotw_qsl_sent", "LoTW sent", "LoTW wysłana"), ("lotw_qsl_rcvd", "LoTW confirmed", "LoTW potwierdzona"),
+    ("eqsl_qsl_sent", "eQSL sent", "eQSL wysłana"), ("eqsl_qsl_rcvd", "eQSL confirmed", "eQSL potwierdzona"),
+    ("qrzcom_qso_upload_status", "QRZ.com sent", "QRZ.com wysłana"),
+    ("qrzcom_qso_download_status", "QRZ.com confirmed", "QRZ.com potwierdzona"),
+    ("clublog_qso_upload_status", "Club Log sent", "Club Log wysłana"), ("hrdlog_qso_upload_status", "HRDLog sent", "HRDLog wysłana"),
+    ("dcl_qsl_sent", "DCL sent", "DCL wysłana"), ("dcl_qsl_rcvd", "DCL confirmed", "DCL potwierdzona"),
+    ("hamqth_qso_upload_status", "HamQTH sent", "HamQTH wysłana"), ("hamlogeu_qso_upload_status", "HAMLOG.EU sent", "HAMLOG.EU wysłana"),
 ];
 
-/// Stan wysyłek i potwierdzeń jednej łączności w Wavelogu: lista ustawionych („LoTW wysłana”, …). Odczyt przez listę ADIF
-/// (`format=adif`, rosnąco po numerze; `since_id = numer − 1`, jedna łączność) — JSON API tych pól nie podaje.
+/// Upload and confirmation state of one QSO in Wavelog: the list of the ones set ("LoTW sent", …). Read via the ADIF list
+/// (`format=adif`, ascending by id; `since_id = id − 1`, one QSO) — the JSON API does not return these fields.
 fn qsl_state(cl: &Client, wl_id: i64, sid: i64) -> Result<Vec<String>, String> {
     let r = cl.request("GET", &format!("qso?format=adif&station_id={sid}&since_id={}&per_page=1", wl_id - 1), None)?;
     if !r.ok() {
-        return Err(format!("nie umiem odczytać stanu potwierdzeń: {}", r.error_text()));
+        return Err(tr!("cannot read the confirmation state: {}", "nie umiem odczytać stanu potwierdzeń: {}", r.error_text()));
     }
     let d = &r.body["data"];
     if num(&d["lastfetchedid"]) != Some(wl_id) {
-        return Err(format!("łączności #{wl_id} nie ma w Wavelogu na stacji #{sid}"));
+        return Err(tr!("QSO #{wl_id} is not in Wavelog on station #{sid}", "łączności #{wl_id} nie ma w Wavelogu na stacji #{sid}"));
     }
     let recs = crate::wsjtx::parse_adif(d["adif"].as_str().unwrap_or(""));
-    let rec = recs.first().ok_or_else(|| format!("pusty zapis ADIF łączności #{wl_id}"))?;
+    let rec = recs.first().ok_or_else(|| tr!("empty ADIF record of QSO #{wl_id}", "pusty zapis ADIF łączności #{wl_id}"))?;
     Ok(QSL_FIELDS
         .iter()
-        .filter(|(f, _)| rec.get(*f).is_some_and(|v| matches!(v.trim().to_uppercase().as_str(), "Y" | "M" | "Q" | "R" | "V")))
-        .map(|(_, l)| l.to_string())
+        .filter(|(f, _, _)| rec.get(*f).is_some_and(|v| matches!(v.trim().to_uppercase().as_str(), "Y" | "M" | "Q" | "R" | "V")))
+        .map(|(_, en, pl)| (if crate::tr::pl() { pl } else { en }).to_string())
         .collect())
 }
 
-/// Przenosi łączności do lokalizacji `loc_id` (ten sam znak). Niewysłane — tylko lokalnie. Wysłane do Waveloga: najpierw
-/// odczyt stanu wysyłek i potwierdzeń; bez żadnych — usunięcie w Wavelogu i lokalnie „do wysłania” (wysyłka postawi je na
-/// stacji nowej lokalizacji z jej lokatorem i referencjami; API PATCH zmienia tylko stację, zostawia stare MY_*).
-/// Z czymkolwiek wysłanym/potwierdzonym — nieruszane (decyzja Marka 24.11: stanu LoTW/eQSL/QRZ w Wavelogu nie tracimy).
-/// `dry_run` — tylko klasyfikacja (z odczytem Waveloga), bez zmian.
+/// Moves QSOs to location `loc_id` (same callsign). Unsent — locally only. Sent to Wavelog: first the upload and
+/// confirmation state is read; with none — deleted in Wavelog and locally "to send" (the upload puts them on the new
+/// location's station with its locator and references; API PATCH changes only the station and keeps the old MY_*).
+/// With anything sent/confirmed — left untouched (the LoTW/eQSL/QRZ state in Wavelog must not be lost).
+/// `dry_run` — classification only (with a Wavelog read), no changes.
 pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: bool) -> Result<MoveReport, String> {
     type L = (String, String, String, String, String, String, String, Option<i64>, Option<i64>);
     let loc: L = conn
@@ -1191,10 +1253,10 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
         )
         .optional()
         .map_err(e)?
-        .ok_or_else(|| format!("nie ma lokalizacji {loc_id}"))?;
+        .ok_or_else(|| tr!("no location {loc_id}", "nie ma lokalizacji {loc_id}"))?;
     let g6 = |g: &str| g.chars().take(6).collect::<String>().to_uppercase();
     let mut rep = MoveReport::default();
-    // (uuid, etykieta, wl_id, wl_acc, wl_station)
+    // (uuid, label, wl_id, wl_acc, wl_station)
     let mut remote: Vec<(String, String, i64, i64, i64)> = Vec::new();
     let mut local_u: Vec<String> = Vec::new();
     for u in uuids {
@@ -1216,7 +1278,13 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
         }
         let label = format!("{} {} {}", q.2.replace('T', " "), q.1, q.3);
         if q.0 != loc.0 {
-            rep.blocked.push((u.clone(), label, format!("inny znak stacji ({}) niż lokalizacji ({})", q.0, loc.0)));
+            let why = tr!(
+                "station callsign ({}) differs from the location's ({})",
+                "inny znak stacji ({}) niż lokalizacji ({})",
+                q.0,
+                loc.0
+            );
+            rep.blocked.push((u.clone(), label, why));
             continue;
         }
         if g6(&q.4) == g6(&loc.1) && q.5 == loc.2 && q.6 == loc.3 && q.7 == loc.4 && q.9 == loc.6 && (q.8 == loc.5 || loc.5.is_empty()) {
@@ -1226,13 +1294,17 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
         match (q.10, q.11, q.12) {
             (Some(id), Some(acc), Some(sid)) => {
                 if q.13 == "conflict" {
-                    rep.blocked.push((u.clone(), label, "najpierw rozstrzygnij konflikt z Wavelogiem".into()));
+                    rep.blocked.push((u.clone(), label, tr!("resolve the conflict with Wavelog first", "najpierw rozstrzygnij konflikt z Wavelogiem")));
                 } else if loc.8.is_none()
                     || !conn
                         .query_row("SELECT EXISTS (SELECT 1 FROM location_account WHERE location_id = ?1 AND account_id = ?2)", params![loc_id, acc], |r| r.get::<_, bool>(0))
                         .map_err(e)?
                 {
-                    rep.blocked.push((u.clone(), label, "nowa lokalizacja nie ma stacji w Wavelogu na koncie tej łączności — usunięta tam, nie miałaby dokąd wrócić".into()));
+                    let why = tr!(
+                        "the new location has no Wavelog station on this QSO's account — deleted there, it would have nowhere to go back to",
+                        "nowa lokalizacja nie ma stacji w Wavelogu na koncie tej łączności — usunięta tam, nie miałaby dokąd wrócić"
+                    );
+                    rep.blocked.push((u.clone(), label, why));
                 } else {
                     remote.push((u.clone(), label, id, acc, sid));
                 }
@@ -1243,7 +1315,7 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
             }
         }
     }
-    // odczyt stanu potwierdzeń (i przy próbie, i naprawdę — tuż przed usunięciem)
+    // read the confirmation state (both in a dry run and for real — right before deleting)
     let accounts = list_accounts(conn)?;
     let mut clients: HashMap<i64, Option<Client>> = HashMap::new();
     let mut ok_remote: Vec<(String, String, i64, i64)> = Vec::new();
@@ -1254,12 +1326,13 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
             Some(Client::new(&a.base_url, &t))
         });
         let Some(cl) = cl.as_ref() else {
-            rep.blocked.push((u, label, "konto Waveloga tej łączności jest usunięte albo bez tokenu".into()));
+            let why = tr!("this QSO's Wavelog account is removed or has no token", "konto Waveloga tej łączności jest usunięte albo bez tokenu");
+            rep.blocked.push((u, label, why));
             continue;
         };
         match qsl_state(cl, id, sid) {
             Ok(v) if v.is_empty() => ok_remote.push((u, label, id, acc)),
-            Ok(v) => rep.blocked.push((u, label, format!("w Wavelogu: {}", v.join(", ")))),
+            Ok(v) => rep.blocked.push((u, label, tr!("in Wavelog: {}", "w Wavelogu: {}", v.join(", ")))),
             Err(x) => rep.blocked.push((u, label, x)),
         }
     }
@@ -1294,23 +1367,23 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
         tx.commit().map_err(e)?;
     }
     for (u, label, id, acc) in ok_remote {
-        let cl = clients.get(&acc).and_then(|c| c.as_ref()).ok_or("brak klienta Waveloga")?;
+        let cl = clients.get(&acc).and_then(|c| c.as_ref()).ok_or_else(|| tr!("no Wavelog client", "brak klienta Waveloga"))?;
         match cl.request("DELETE", &format!("qso/{id}"), None) {
             Ok(r) if r.ok() || r.status == 404 => {
                 rep.done += set_loc(conn, &u, true)?;
-                eprintln!("przeniesienie: {label} — usunięta w Wavelogu (#{id}), do wysłania na stację lokalizacji {loc_id}");
+                eprintln!("move: {label} — deleted in Wavelog (#{id}), to be sent to the station of location {loc_id}");
             }
-            Ok(r) => rep.blocked.push((u, label, format!("usunięcie w Wavelogu odrzucone: {}", r.error_text()))),
+            Ok(r) => rep.blocked.push((u, label, tr!("deletion in Wavelog refused: {}", "usunięcie w Wavelogu odrzucone: {}", r.error_text()))),
             Err(x) => rep.blocked.push((u, label, x)),
         }
     }
     Ok(rep)
 }
 
-// ---------------------------------------------------------------- uzgadnianie (w transakcji)
+// ---------------------------------------------------------------- reconciliation (in a transaction)
 
-/// Powiązanie z łącznością w Wavelogu. Stan zapisywany tylko, gdy łączność nie zmieniła się w oknie od początku
-/// przebiegu (ta sama `sync_version`); inaczej „queued” — nowsza zmiana pójdzie w następnym przebiegu.
+/// Link to a QSO in Wavelog. The state is saved only when the QSO has not changed in the window since the start of the
+/// run (same `sync_version`); otherwise "queued" — the newer change goes out on the next run.
 fn save_link(c: &Connection, l: &mut Local, acc: i64, rid: i64, sid: i64, rf: &Fields, state: &str) -> Result<(), String> {
     let snap = serde_json::to_string(rf).map_err(e)?;
     c.execute(
@@ -1328,7 +1401,7 @@ fn save_link(c: &Connection, l: &mut Local, acc: i64, rid: i64, sid: i64, rf: &F
     Ok(())
 }
 
-/// Stan wysyłki — tylko gdy łączność nie zmieniła się w oknie od początku przebiegu (patrz `save_link`).
+/// Upload state — only when the QSO has not changed in the window since the start of the run (see `save_link`).
 fn set_state(c: &Connection, l: &mut Local, state: &str, err: Option<&str>) -> Result<(), String> {
     c.execute("UPDATE qso SET sync_state = ?2, sync_error = ?3 WHERE id = ?1 AND sync_version = ?4", params![l.id, state, err, l.version])
         .map_err(e)?;
@@ -1336,8 +1409,8 @@ fn set_state(c: &Connection, l: &mut Local, state: &str, err: Option<&str>) -> R
     Ok(())
 }
 
-/// Przed wysyłką: czy łączność jest nadal taka, jak przy uzgadnianiu (okno mogło ją w międzyczasie zmienić albo
-/// usunąć — wtedy czeka do następnego przebiegu, który zobaczy nowy stan).
+/// Before upload: whether the QSO is still as it was at reconciliation (the window may have changed or deleted it
+/// meanwhile — then it waits for the next run, which sees the new state).
 fn unchanged_since_start(c: &Connection, l: &Local) -> Result<bool, String> {
     let r: Option<(i64, bool)> = c
         .query_row("SELECT sync_version, deleted_at IS NOT NULL FROM qso WHERE id = ?1", [l.id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -1353,10 +1426,10 @@ fn diff_text(keys: &[String], a: &Fields, b: &Fields, la: &str, lb: &str) -> Str
         .join("; ")
 }
 
-/// Kolumna bazy dla pola z porównania (Fields) i wartość do zapisu; None = pole nie do zapisu lokalnie.
+/// Database column for a comparison field (Fields) and the value to store; None = field not stored locally.
 fn column_value(k: &str, v: &str) -> Result<Option<(&'static str, Sql)>, String> {
     Ok(Some(match k {
-        "start" => ("start_utc", iso_from_key(v).map(Sql::Text).ok_or_else(|| format!("zły czas z Waveloga: {v}"))?),
+        "start" => ("start_utc", iso_from_key(v).map(Sql::Text).ok_or_else(|| tr!("bad time from Wavelog: {v}", "zły czas z Waveloga: {v}"))?),
         "freq_hz" => ("freq_mhz", if v.is_empty() { Sql::Null } else { Sql::Real(v.parse::<f64>().unwrap_or(0.0) / 1e6) }),
         "gridsquare" => ("grid", text_or_null(v)),
         "call" => ("call", text_or_null(v)),
@@ -1379,8 +1452,8 @@ fn column_value(k: &str, v: &str) -> Result<Option<(&'static str, Sql)>, String>
     }))
 }
 
-/// Wartości z Waveloga do lokalnej łączności (tylko podane pola) — w bazie i w pamięci (PATCH w tym samym
-/// przebiegu liczy różnice z pamięci; bez tego cofnąłby zmianę z Waveloga).
+/// Values from Wavelog into the local QSO (only the given fields) — in the database and in memory (a PATCH in the same
+/// run computes differences from memory; without this it would revert the Wavelog change).
 fn apply_remote(c: &Connection, l: &mut Local, keys: &[String], rf: &Fields) -> Result<(), String> {
     for k in keys {
         let v = &rf[k];
@@ -1388,7 +1461,7 @@ fn apply_remote(c: &Connection, l: &mut Local, keys: &[String], rf: &Fields) -> 
             c.execute(&format!("UPDATE qso SET {col} = ?2 WHERE id = ?1"), params![l.id, val]).map_err(e)?;
         }
         if let Some(&kk) = INTL_FIELDS.iter().find(|f| **f == k.as_str()) {
-            // nowa wartość z Waveloga — wersja ASCII od nowa (stara nie może jej zasłaniać w porównaniu)
+            // new value from Wavelog — ASCII version recomputed (the old one must not mask it in comparisons)
             let a = to_ascii(v);
             c.execute(&format!("UPDATE qso SET {k}_ascii = ?2 WHERE id = ?1"), params![l.id, a]).map_err(e)?;
             match a {
@@ -1413,8 +1486,8 @@ fn apply_remote(c: &Connection, l: &mut Local, keys: &[String], rf: &Fields) -> 
     Ok(())
 }
 
-/// Konflikt do decyzji (kolumna `sync_conflict`): rodzaj, pola (podstawa / tutaj / Wavelog) i stan Waveloga,
-/// z którym porównano — rozstrzygnięcie nie potrzebuje ponownego pobierania.
+/// Conflict to decide (`sync_conflict` column): kind, fields (base / here / Wavelog) and the Wavelog state it was
+/// compared with — resolving it needs no new download.
 fn conflict_json(kind: &str, fields: &[(String, String, String, String)], rf: Option<&Fields>) -> String {
     json!({
         "kind": kind,
@@ -1430,10 +1503,10 @@ fn set_conflict(c: &Connection, l: &mut Local, msg: &str, cj: &str) -> Result<()
     Ok(())
 }
 
-/// Zmiany z Waveloga w łączności już powiązanej.
+/// Changes from Wavelog in an already linked QSO.
 fn reconcile_linked(tx: &Transaction, l: &mut Local, rf: &Fields, rep: &mut Report) -> Result<(), String> {
     if l.deleted {
-        // usunięta tutaj: usunięcie pójdzie do Waveloga (queued / error); inaczej — zostawiam i zgłaszam
+        // deleted here: the deletion goes to Wavelog (queued / error); otherwise — keep it and report
         if !matches!(l.state.as_str(), "queued" | "error") {
             rep.conflicts.add(ex("deleted_here_kept", &[&desc(l)]));
         }
@@ -1453,10 +1526,10 @@ fn reconcile_linked(tx: &Transaction, l: &mut Local, rf: &Fields, rep: &mut Repo
         l.snapshot = Some(snap_json);
         return Ok(());
     }
-    // zmieniona także tutaj (queued / error / nierozstrzygnięty konflikt): scalanie trójstronne względem podstawy
+    // changed here too (queued / error / unresolved conflict): three-way merge against the base
     let lf = local_fields(l);
     let empty = String::new();
-    let mut theirs: Vec<String> = Vec::new(); // zmienione tylko w Wavelogu → tutaj
+    let mut theirs: Vec<String> = Vec::new(); // changed only in Wavelog → here
     let mut clash: Vec<(String, String, String, String)> = Vec::new();
     for k in &changed {
         let (b, lv, rv) = (snap.get(k).unwrap_or(&empty), lf.get(k).unwrap_or(&empty), &rf[k]);
@@ -1471,15 +1544,19 @@ fn reconcile_linked(tx: &Transaction, l: &mut Local, rf: &Fields, rep: &mut Repo
     }
     apply_remote(tx, l, &theirs, rf)?;
     if !clash.is_empty() {
-        // podstawa zostaje (następny przebieg policzy od nowa); pola tylko z Waveloga już przeniesione
+        // the base stays (the next run recomputes); fields changed only in Wavelog are already brought here
         let keys: Vec<String> = clash.iter().map(|x| x.0.clone()).collect();
-        let msg = format!("zmieniona w obu miejscach — {}", diff_text(&keys, &lf, rf, "tu", "Wavelog"));
+        let msg = if crate::tr::pl() {
+            format!("zmieniona w obu miejscach — {}", diff_text(&keys, &lf, rf, "tu", "Wavelog"))
+        } else {
+            format!("changed in both places — {}", diff_text(&keys, &lf, rf, "here", "Wavelog"))
+        };
         let ex_both = ex("conflict_both", &[&desc(l), &diff_plain(&keys, &lf, rf, "/")]);
         set_conflict(tx, l, &msg, &conflict_json("fields", &clash, Some(rf)))?;
         rep.conflicts.add(ex_both);
         return Ok(());
     }
-    // bez sprzeczności: nowa podstawa = stan Waveloga; co zmienione tylko tutaj, pójdzie w PATCH
+    // no clash: new base = Wavelog state; whatever changed only here goes out in a PATCH
     let mut merged = lf.clone();
     for k in &theirs {
         merged.insert(k.clone(), rf[k].clone());
@@ -1509,7 +1586,7 @@ fn insert_remote(tx: &Transaction, acc: i64, sid: i64, lid: i64, station_call: &
             Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?, x.get(5)?))
         })
         .map_err(e)?;
-    // pozostałe pola Waveloga (strefy, satelity, DOK, …) do adif_extra; freq_rx z Hz na MHz jak w ADIF
+    // remaining Wavelog fields (zones, satellites, DOK, …) to adif_extra; freq_rx from Hz to MHz as in ADIF
     let mapped = ["id", "station_id", "qso_date", "freq", "call", "band", "gridsquare"];
     let mut extra = Map::new();
     if let Some(o) = r.as_object() {
@@ -1547,7 +1624,7 @@ fn insert_remote(tx: &Transaction, acc: i64, sid: i64, lid: i64, station_call: &
             rid, acc, sid, serde_json::to_string(rf).map_err(e)?, format!("{acc}:{rid}"), now
         ],
     )
-    .map_err(|x| format!("dopisanie łączności Wavelog #{rid}: {x}"))?;
+    .map_err(|x| tr!("adding Wavelog QSO #{rid}: {x}", "dopisanie łączności Wavelog #{rid}: {x}"))?;
     let qid = tx.last_insert_rowid();
     for k in INTL_FIELDS {
         if let Some(a) = to_ascii(&rf[k]) {
@@ -1558,7 +1635,7 @@ fn insert_remote(tx: &Transaction, acc: i64, sid: i64, lid: i64, station_call: &
     Ok(())
 }
 
-// ---------------------------------------------------------------- wysyłka
+// ---------------------------------------------------------------- upload
 
 fn api_body(l: &Local, lf: &Fields, only: Option<&HashSet<String>>) -> Map<String, Value> {
     let want = |k: &str| only.map_or(true, |o| o.contains(k));
@@ -1572,7 +1649,7 @@ fn api_body(l: &Local, lf: &Fields, only: Option<&HashSet<String>>) -> Map<Strin
                 m.insert("qso_date_off".into(), json!(&end[..10]));
                 m.insert("time_off".into(), json!(&end[11..]));
             }
-            // tylko liczba całkowita w hercach: „14.074” Wavelog czyta jak 14 Hz, a 14.074 w PATCH jak 0
+            // integer hertz only: Wavelog reads "14.074" as 14 Hz, and 14.074 in a PATCH as 0
             "freq_hz" if want(k) && !v.is_empty() => {
                 m.insert("freq".into(), json!(v.parse::<i64>().unwrap_or(0)));
             }
@@ -1621,8 +1698,8 @@ fn find_remote(cl: &Client, sid: i64, l: &Local) -> Result<Option<Value>, String
     }))
 }
 
-/// Lokator → (szerokość, długość) jak `qra2latlong` Waveloga (application/libraries/Qra.php): dopełnienie do 10 znaków
-/// („55AA00AA” / „MM00AA” / „55AA” / „MM”) i lewy dolny róg tak dopełnionego pola. Zły lokator — None.
+/// Locator → (latitude, longitude) like Wavelog's `qra2latlong` (application/libraries/Qra.php): padded to 10 characters
+/// ("55AA00AA" / "MM00AA" / "55AA" / "MM") and the lower-left corner of the padded square. Bad locator — None.
 fn wavelog_latlon(grid: &str) -> Option<(f64, f64)> {
     let g = grid.trim().to_uppercase();
     let pad = match g.len() {
@@ -1646,8 +1723,8 @@ fn wavelog_latlon(grid: &str) -> Option<(f64, f64)> {
     Some((lat, lon))
 }
 
-/// Dystans krótką drogą w km jak `calc_distance` Waveloga (kosinusy na kuli, mile × 1,609344, zaokrąglenie do 0,1;
-/// ten sam lokator — 0). Któryś lokator pusty albo zły — None (Wavelog wtedy też nie liczy).
+/// Short-path distance in km like Wavelog's `calc_distance` (spherical law of cosines, miles × 1.609344, rounded to 0.1;
+/// the same locator — 0). Either locator empty or bad — None (Wavelog does not compute it either).
 pub fn wavelog_distance_km(my: &str, dx: &str) -> Option<f64> {
     let (a, b) = (wavelog_latlon(my)?, wavelog_latlon(dx)?);
     let r = f64::to_radians;
@@ -1667,15 +1744,15 @@ fn push_post(c: &Connection, cl: &Client, acc: i64, l: &mut Local, sid: i64, rep
     if !l.operator.trim().is_empty() {
         body.insert("operator".into(), json!(l.operator.trim().to_uppercase()));
     }
-    // dystans (km) — JSON API go nie liczy, a import ADIF tak (24.11, uwaga sesji QLog); liczony jak w Wavelogu. Tylko przy
-    // dopisaniu: PATCH go nie zmienia, GET nie zwraca (do porównań się nie liczy)
+    // distance (km) — the JSON API does not compute it, while the ADIF import does; computed as in Wavelog. Only on
+    // insert: PATCH does not change it, GET does not return it (not part of comparisons)
     if let Some(d) = wavelog_distance_km(&l.my_grid, l.t.get("grid").map(String::as_str).unwrap_or("")) {
         body.insert("distance".into(), json!(d));
     }
     let r = cl.request("POST", "qso", Some(&Value::Object(body)))?;
     if r.ok() {
         let d = &r.body["data"];
-        let rid = num(&d["id"]).ok_or_else(|| format!("{}: Wavelog przyjął, ale nie podał numeru", desc(l)))?;
+        let rid = num(&d["id"]).ok_or_else(|| tr!("{}: Wavelog accepted it but returned no id", "{}: Wavelog przyjął, ale nie podał numeru", desc(l)))?;
         let rf = remote_fields(d);
         save_link(c, l, acc, rid, sid, &rf, "synced")?;
         let keys: Vec<String> = lf.keys().cloned().collect();
@@ -1713,7 +1790,7 @@ fn push_patch(c: &Connection, cl: &Client, l: &mut Local, rep: &mut Report) -> R
         let acc = l.wl_acc.unwrap_or(0);
         save_link(c, l, acc, id, sid, &rf, "synced")?;
         if !l.force.is_empty() {
-            // wyrównanie wysłane — znacznik zbędny
+            // realignment sent — the marker is no longer needed
             c.execute("UPDATE qso SET wavelog_force = NULL WHERE id = ?1", [l.id]).map_err(e)?;
             l.force.clear();
         }
@@ -1722,8 +1799,8 @@ fn push_patch(c: &Connection, cl: &Client, l: &mut Local, rep: &mut Report) -> R
         check_stored(l, &lf, &keys, &rf, rep);
         rep.patched.add(format!("{}: {}", desc(l), keys.join(", ")));
     } else if r.status == 404 {
-        let msg = "zmieniona tutaj, a w Wavelogu usunięta";
-        set_conflict(c, l, msg, &conflict_json("deleted_remote", &[], None))?;
+        let msg = tr!("changed here, but deleted in Wavelog", "zmieniona tutaj, a w Wavelogu usunięta");
+        set_conflict(c, l, &msg, &conflict_json("deleted_remote", &[], None))?;
         rep.conflicts.add(ex("changed_here_deleted_remote", &[&desc(l)]));
     } else {
         let msg = r.error_text();
@@ -1746,33 +1823,33 @@ fn push_delete(c: &Connection, cl: &Client, l: &mut Local, rep: &mut Report) -> 
     Ok(())
 }
 
-// ---------------------------------------------------------------- przebieg
+// ---------------------------------------------------------------- run
 
-/// Postęp przebiegu dla okna: etap („stations”, „download”, „reconcile”, „push”) i licznik (zrobione, wszystkie).
+/// Progress of a run for the window: stage ("stations", "download", "reconcile", "push") and counter (done, total).
 pub type Progress<'a> = &'a dyn Fn(&str, usize, usize);
 
 pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progress) -> Result<Report, String> {
     let t0 = std::time::Instant::now();
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| format!("nie ma konta {acc_id}"))?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| tr!("no account {acc_id}", "nie ma konta {acc_id}"))?;
     let token = acc.token()?;
     let cl = Client::new(&acc.base_url, &token);
     let mut rep = Report { dry_run, mode: "sync".into(), ..Default::default() };
 
-    eprintln!("konto „{}” ({}): stacje", acc.name, acc.base_url);
+    eprintln!("account \"{}\" ({}): stations", acc.name, acc.base_url);
     progress("stations", 0, 0);
     if !dry_run {
         create_pending_stations(conn, &acc, &cl, &mut rep)?;
     }
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| format!("nie ma konta {acc_id}"))?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| tr!("no account {acc_id}", "nie ma konta {acc_id}"))?;
     let r = cl.request("GET", "station", None)?;
     if !r.ok() {
-        return Err(format!("lista stacji: {}", r.error_text()));
+        return Err(tr!("station list: {}", "lista stacji: {}", r.error_text()));
     }
     let all_stations: Vec<Value> = r.body["data"].as_array().cloned().unwrap_or_default();
     if all_stations.is_empty() {
-        return Err("konto nie ma w Wavelogu żadnej stacji".into());
+        return Err(tr!("the account has no station in Wavelog", "konto nie ma w Wavelogu żadnej stacji"));
     }
-    // stacja usunięta w Wavelogu (24.11: Marek usunął testową #28) — lokalizacja odpięta z uwagą, nie wysyła już na nią
+    // station deleted in Wavelog — the location is unlinked with a note and no longer sends to it
     if !dry_run {
         let ids: HashSet<i64> = all_stations.iter().filter_map(|x| num(&x["id"])).collect();
         let linked: Vec<(i64, i64, String)> = {
@@ -1786,8 +1863,8 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
             v
         };
         for (lid, sid, name) in linked.into_iter().filter(|x| !ids.contains(&x.1)) {
-            // kilka tokenów tej stacji: ten jej nie widzi (np. członek wypisany z klubu) — odpięty tylko ten token;
-            // ostatni — stacja odpięta od lokalizacji
+            // several tokens for this station: this one does not see it (e.g. a member left the club) — only this token is
+            // unlinked; the last one — the station is unlinked from the location
             conn.execute("DELETE FROM location_account WHERE location_id = ?1 AND account_id = ?2", params![lid, acc.id]).map_err(e)?;
             let others: Option<i64> = conn
                 .query_row(
@@ -1801,16 +1878,16 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
             if let Some(other) = others {
                 conn.execute("UPDATE location SET account_id = ?2 WHERE id = ?1 AND account_id = ?3", params![lid, other, acc.id]).map_err(e)?;
                 rep.stations_notes.add(ex("token_unlinked", &[&name, &acc.name, &sid]));
-                eprintln!("lokalizacja „{name}” ({lid}): token „{}” nie widzi stacji #{sid} — odpięty", acc.name);
+                eprintln!("location \"{name}\" ({lid}): token \"{}\" does not see station #{sid} — unlinked", acc.name);
                 continue;
             }
             conn.execute(
                 "UPDATE location SET wavelog_station_id = NULL, wavelog_patch = 0, wavelog_note = ?2, updated_at = ?3 WHERE id = ?1",
-                params![lid, format!("stacja #{sid} usunięta w Wavelogu"), db::now_iso()],
+                params![lid, tr!("station #{sid} deleted in Wavelog", "stacja #{sid} usunięta w Wavelogu"), db::now_iso()],
             )
             .map_err(e)?;
             rep.stations_notes.add(ex("station_gone", &[&name, &sid]));
-            eprintln!("lokalizacja „{name}” ({lid}): stacji #{sid} nie ma już w Wavelogu — odpięta");
+            eprintln!("location \"{name}\" ({lid}): station #{sid} no longer in Wavelog — unlinked");
         }
     }
     let (stations, skipped) = select_stations(conn, &acc, &all_stations)?;
@@ -1820,19 +1897,21 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     }
     let station_ids: Vec<i64> = stations.iter().filter_map(|x| num(&x["id"])).collect();
     if station_ids.is_empty() {
-        return Err(format!(
+        return Err(tr!(
+            "none of the account's {} stations is selected — ⚙ → Wavelog → \"Stations…\" at the account (club token: by default only stations matching the logger's locations)",
             "żadna z {} stacji konta nie jest wybrana — ⚙ → Wavelog → „Stacje…” przy koncie (token klubowy: domyślnie tylko stacje odpowiadające lokalizacjom loggera)",
             all_stations.len()
         ));
     }
     let skipped_ids: HashSet<i64> = skipped.iter().filter_map(|x| num(&x["id"])).collect();
     let station_call: HashMap<i64, String> = stations.iter().filter_map(|x| Some((num(&x["id"])?, s(&x["callsign"]).to_uppercase()))).collect();
-    eprintln!("łączności ({} stacji)", station_ids.len());
+    eprintln!("QSOs ({} stations)", station_ids.len());
     progress("download", 0, 0);
     let remote = cl.all_qsos(&station_ids, &|n, total| progress("download", n, total))?;
     rep.remote_total = remote.len();
 
-    // IMMEDIATE: blokada zapisu od początku — zapis z okna poczeka (busy_timeout), zamiast unieważnić transakcję
+    // IMMEDIATE: write lock from the start — a write from the window waits (busy_timeout) instead of invalidating the
+    // transaction
     progress("reconcile", 0, remote.len());
     let t_tx = std::time::Instant::now();
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
@@ -1846,15 +1925,15 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
 
     let mut locals = load_locals(&tx)?;
     let routes = station_routes(&tx, &acc)?;
-    // inne konta tego serwera (także usunięte): numer łączności w Wavelogu jest wspólny dla serwera — łączność powiązana
-    // przez inny token (np. drugi token klubu) to ta sama, nie nowa do dopisania (schemat 12)
+    // other accounts on this server (including removed ones): the Wavelog QSO id is shared by the server — a QSO linked by
+    // another token (e.g. a second club token) is the same one, not a new one to add (schema 12)
     let server_accs: HashSet<i64> = {
         let mut st = tx.prepare("SELECT id FROM account WHERE base_url = ?1 AND id <> ?2").map_err(e)?;
         let v = st.query_map(params![acc.base_url, acc_id], |r| r.get(0)).map_err(e)?.collect::<Result<_, _>>().map_err(e)?;
         v
     };
-    // tylko do uzgadniania zmian; o usunięciu w Wavelogu rozstrzyga konto, które łączność powiązało (token członka klubu
-    // nie widzi cudzych łączności)
+    // only for reconciling changes; deletion in Wavelog is decided by the account that linked the QSO (a club member's
+    // token does not see other people's QSOs)
     let mut shared: HashMap<i64, usize> = HashMap::new();
     let mut by_wl: HashMap<i64, usize> = HashMap::new();
     let mut cand: HashMap<MatchKey, Vec<usize>> = HashMap::new();
@@ -1864,7 +1943,7 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     let mut ambiguous: Vec<(usize, LocKey)> = Vec::new();
     for (i, l) in locals.iter().enumerate() {
         match (l.wl_acc, l.wl_id) {
-            // powiązane z pominiętą stacją — poza tym przebiegiem (nie „usunięte w Wavelogu”)
+            // linked to a skipped station — outside this run (not "deleted in Wavelog")
             (Some(a), Some(_)) if a == acc_id && l.wl_station.is_some_and(|s| skipped_ids.contains(&s)) => {}
             (Some(a), Some(id)) if a == acc_id => {
                 by_wl.insert(id, i);
@@ -1887,7 +1966,7 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
                     1 => local_sid.push((i, sids[0])),
                     0 if acc_calls.contains(&lk.0) => *no_station.entry(no_station_label(&lk)).or_default() += 1,
                     0 => {}
-                    // kilka możliwych stacji: dopasowanie poniżej; niedopasowana — „bez stacji” (nie zgaduję, gdzie wysłać)
+                    // several possible stations: matched below; unmatched — "no station" (no guessing where to send)
                     _ => ambiguous.push((i, lk)),
                 }
             }
@@ -1906,8 +1985,8 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
             reconcile_linked(&tx, &mut locals[i], &rf, &mut rep)?;
             continue;
         }
-        // najbliższa co do sekundy spośród wolnych z minuty ±1 — QLog ma pary w tej samej minucie (FT8), zachłanne
-        // „pierwsza wolna” łączyło je na krzyż
+        // the closest to the second among free ones within minute ±1 — QLog has pairs in the same minute (FT8), a greedy
+        // "first free" matched them crosswise
         let rsec = secs(&rf["start"]);
         let found = match_key(sid, &rf).and_then(|k| {
             let mut best: Option<(i64, usize)> = None;
@@ -1964,7 +2043,7 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     }
     rep.no_station_total = no_station.values().sum();
 
-    // powiązane, których Wavelog już nie ma
+    // linked ones that Wavelog no longer has
     let station_set: HashSet<i64> = station_ids.iter().copied().collect();
     let now = db::now_iso();
     for &i in by_wl.values() {
@@ -1973,10 +2052,10 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
             continue;
         }
         if l.deleted && l.state == "synced" {
-            // usunięcie już potwierdzone przez Wavelog — nic do zgłaszania, także gdy stacji już nie ma (24.11: SP0TEST na
-            // usuniętej potem stacji #28 liczyła się jako „na stacjach spoza konta”)
+            // deletion already confirmed by Wavelog — nothing to report, also when the station is gone (a QSO on a station
+            // deleted later used to count as "on stations outside the account")
         } else if !station_set.contains(&l.wl_station.unwrap_or(-1)) {
-            // stacji konto nie widzi — czekające usunięcie też tu (nie da się go potwierdzić)
+            // the account does not see the station — a pending deletion also lands here (it cannot be confirmed)
             rep.foreign_station.add(desc(l));
         } else if l.deleted {
             set_state(&tx, l, "synced", None)?;
@@ -1985,19 +2064,19 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
             l.deleted = true;
             rep.remote_deleted.add(desc(l));
         } else {
-            let msg = "usunięta w Wavelogu, a zmieniona tutaj";
-            set_conflict(&tx, l, msg, &conflict_json("deleted_remote", &[], None))?;
+            let msg = tr!("deleted in Wavelog, but changed here", "usunięta w Wavelogu, a zmieniona tutaj");
+            set_conflict(&tx, l, &msg, &conflict_json("deleted_remote", &[], None))?;
             rep.conflicts.add(ex("deleted_remote_changed_here", &[&desc(l)]));
         }
     }
 
-    // niepowiązane lokalne na stacjach konta: do wysłania, do decyzji (stan zapisany — lista w oknie) albo wyłączone
+    // unlinked local QSOs on the account's stations: to send, to decide (state saved — list in the window) or switched off
     let mut posts: Vec<(usize, i64)> = Vec::new();
     for &(i, sid) in &local_sid {
         if claimed.contains(&i) {
             continue;
         }
-        // stacja z kilkoma tokenami: łączność innego operatora wyśle (i oceni) jego token
+        // a station with several tokens: another operator's QSO is sent (and judged) by their token
         if route(&routes, sid, &locals[i].operator).is_some_and(|a| a != acc_id) {
             continue;
         }
@@ -2010,7 +2089,7 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
             ("synced" | "queued" | "conflict" | "missing", _) => {
                 rep.sent_but_missing.add(desc(l));
                 if l.state != "missing" {
-                    let msg = "oznaczona jako wysłana, a w Wavelogu jej nie ma";
+                    let msg = tr!("marked as sent, but missing in Wavelog", "oznaczona jako wysłana, a w Wavelogu jej nie ma");
                     tx.execute("UPDATE qso SET sync_state = 'missing', sync_error = ?2 WHERE id = ?1", params![l.id, msg]).map_err(e)?;
                     l.state = "missing".into();
                 }
@@ -2025,7 +2104,7 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
         }
     }
     posts.sort_by(|a, b| locals[a.0].start.cmp(&locals[b.0].start));
-    // zmiany i usunięcia powiązanych; nieudane wcześniej („error”) — ponownie
+    // changes and deletions of linked ones; earlier failures ("error") — again
     let mine = |l: &Local| {
         l.wl_acc == Some(acc_id) && l.wl_id.is_some() && matches!(l.state.as_str(), "queued" | "error")
             && !l.wl_station.is_some_and(|s| skipped_ids.contains(&s))
@@ -2044,11 +2123,11 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     }
     tx.commit().map_err(e)?;
 
-    // wysyłka — każda łączność osobno zapisana; błąd połączenia przerywa (reszta poczeka do następnego razu);
-    // łączność zmieniona w oknie po uzgadnianiu — pominięta w tym przebiegu
+    // upload — each QSO saved separately; a connection error stops it (the rest waits for next time);
+    // a QSO changed in the window after reconciliation — skipped in this run
     let n = posts.len() + patches.len() + deletes.len();
     if n > 0 {
-        eprintln!("wysyłka: {} nowych, {} zmian, {} usunięć", posts.len(), patches.len(), deletes.len());
+        eprintln!("upload: {} new, {} changes, {} deletions", posts.len(), patches.len(), deletes.len());
     }
     let mut done = 0;
     let res: Result<(), String> = (|| {
@@ -2089,9 +2168,9 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     Ok(rep)
 }
 
-// ---------------------------------------------------------------- sama wysyłka (po zapisie w oknie)
+// ---------------------------------------------------------------- upload only (after a save in the window)
 
-/// Stacje konta ↔ lokalizacje z ostatniej pełnej synchronizacji (bez pytania Waveloga).
+/// Account stations ↔ locations from the last full sync (without asking Wavelog).
 fn account_loc_station(conn: &Connection, acc_id: i64) -> Result<HashMap<LocKey, i64>, String> {
     let mut st = conn
         .prepare(
@@ -2107,8 +2186,8 @@ fn account_loc_station(conn: &Connection, acc_id: i64) -> Result<HashMap<LocKey,
     Ok(map)
 }
 
-/// Stacje z kilkoma tokenami (schemat 12): numer stacji → (konto, operator konta, czy konto główne lokalizacji). Tylko
-/// tokeny tego samego właściciela na tym serwerze co `acc` (numery stacji są właściciela), bez usuniętych.
+/// Stations with several tokens (schema 12): station id → (account, account operator, whether the location's main
+/// account). Only tokens of the same owner on the same server as `acc` (station ids belong to the owner), no removed ones.
 fn station_routes(conn: &Connection, acc: &Account) -> Result<HashMap<i64, Vec<(i64, String, bool)>>, String> {
     let mut st = conn
         .prepare(
@@ -2129,9 +2208,9 @@ fn station_routes(conn: &Connection, acc: &Account) -> Result<HashMap<i64, Vec<(
     Ok(map)
 }
 
-/// Którym tokenem wysłać nową łączność na stację: tokenem jej operatora (członek klubu — Wavelog i tak wpisze jego znak),
-/// inaczej kontem głównym lokalizacji (zwykle oficer — zostawia operatora z programu), inaczej pierwszym. None — stacja
-/// bez powiązań (wtedy decyduje dotychczasowa reguła: konto, które ją widzi).
+/// Which token sends a new QSO to the station: its operator's token (a club member — Wavelog enters their callsign
+/// anyway), otherwise the location's main account (usually the officer — keeps the operator from the program), otherwise
+/// the first one. None — station without links (then the old rule decides: the account that sees it).
 fn route(routes: &HashMap<i64, Vec<(i64, String, bool)>>, sid: i64, operator: &str) -> Option<i64> {
     let v = routes.get(&sid)?;
     let op = operator.trim().to_uppercase();
@@ -2143,26 +2222,26 @@ fn route(routes: &HashMap<i64, Vec<(i64, String, bool)>>, sid: i64, operator: &s
     v.iter().find(|x| x.2).or_else(|| v.iter().min_by_key(|x| x.0)).map(|x| x.0)
 }
 
-/// Sama wysyłka: nowe, zmienione i usunięte łączności konta — bez pobierania całego logu (to robi `sync`). Wymaga
-/// pierwszej pełnej synchronizacji (powiązanie lokalizacji ze stacjami). Przed wysłaniem zmiany odczytuje z Waveloga
-/// tę jedną łączność: zmieniona tam — scalanie trójstronne jak w `sync` (konflikt zamiast nadpisania), usunięta tam —
-/// konflikt. Bez połączenia: nic nie zmienia w stanach, `interrupted` — okno ponowi później.
-/// Stanów „hold” / „missing” nie ustala (to wymaga pełnego porównania z Wavelogiem).
+/// Upload only: new, changed and deleted QSOs of the account — without downloading the whole log (that is `sync`).
+/// Requires a first full sync (locations linked to stations). Before sending a change it reads that one QSO from
+/// Wavelog: changed there — three-way merge as in `sync` (a conflict instead of overwriting), deleted there — a conflict.
+/// No connection: no state changes, `interrupted` — the window retries later.
+/// Does not set "hold" / "missing" (that needs a full comparison with Wavelog).
 pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Report, String> {
     let t0 = std::time::Instant::now();
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| format!("nie ma konta {acc_id}"))?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| tr!("no account {acc_id}", "nie ma konta {acc_id}"))?;
     let mut rep = Report { mode: "push".into(), ..Default::default() };
-    // nowe lokalizacje z okna: stacja w Wavelogu zaraz po zapisie (bez sieci — w następnym przebiegu)
+    // new locations from the window: Wavelog station right after the save (no network — on the next run)
     if has_pending_stations(conn, acc_id)? {
         let token = acc.token()?;
         create_pending_stations(conn, &acc, &Client::new(&acc.base_url, &token), &mut rep)?;
     }
-    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| format!("nie ma konta {acc_id}"))?;
+    let acc = list_accounts(conn)?.into_iter().find(|a| a.id == acc_id).ok_or_else(|| tr!("no account {acc_id}", "nie ma konta {acc_id}"))?;
     if acc.last_sync.is_none() {
-        return Ok(rep); // jeszcze bez pierwszej synchronizacji — nie wiadomo, która lokalizacja to która stacja
+        return Ok(rep); // no first sync yet — unknown which location is which station
     }
     let mut loc_station = account_loc_station(conn, acc_id)?;
-    // jawny wybór stacji: niewybrane bez wysyłki (domyślny wybór tokenu klubowego wynika z powiązań lokalizacji)
+    // explicit station selection: unselected ones get no upload (a club token's default follows the location links)
     let chosen = acc.chosen();
     if let Some(c) = &chosen {
         loc_station.retain(|_, sid| c.contains(sid));
@@ -2199,11 +2278,11 @@ pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Re
     let n = posts.len() + patches.len() + deletes.len();
     if n == 0 {
         rep.seconds = t0.elapsed().as_secs_f64();
-        return Ok(rep); // nic do wysłania — bez sieci też bez błędu
+        return Ok(rep); // nothing to send — no error even without network
     }
     let token = acc.token()?;
     let cl = Client::new(&acc.base_url, &token);
-    eprintln!("konto „{}”: sama wysyłka — {} nowych, {} zmian, {} usunięć", acc.name, posts.len(), patches.len(), deletes.len());
+    eprintln!("account \"{}\": upload only — {} new, {} changes, {} deletions", acc.name, posts.len(), patches.len(), deletes.len());
     let mut touched: Vec<usize> = Vec::new();
     let mut done = 0;
     let res: Result<(), String> = (|| {
@@ -2226,8 +2305,8 @@ pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Re
             let r = cl.request("GET", &format!("qso/{id}"), None)?;
             if r.status == 404 {
                 let l = &mut locals[i];
-                let msg = "zmieniona tutaj, a w Wavelogu usunięta";
-                set_conflict(conn, l, msg, &conflict_json("deleted_remote", &[], None))?;
+                let msg = tr!("changed here, but deleted in Wavelog", "zmieniona tutaj, a w Wavelogu usunięta");
+                set_conflict(conn, l, &msg, &conflict_json("deleted_remote", &[], None))?;
                 rep.conflicts.add(ex("changed_here_deleted_remote", &[&desc(l)]));
                 continue;
             }
@@ -2239,7 +2318,7 @@ pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Re
             }
             let rf = remote_fields(&r.body["data"]);
             if snap_of(&locals[i]) != rf {
-                // zmieniona też w Wavelogu od ostatniej synchronizacji — scalanie albo konflikt, jak w pełnym przebiegu
+                // also changed in Wavelog since the last sync — merge or conflict, as in a full run
                 let before = rep.merged.n;
                 let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
                 reconcile_linked(&tx, &mut locals[i], &rf, &mut rep)?;
@@ -2274,9 +2353,9 @@ pub fn push(conn: &mut Connection, acc_id: i64, progress: Progress) -> Result<Re
     Ok(rep)
 }
 
-// ---------------------------------------------------------------- decyzje
+// ---------------------------------------------------------------- decisions
 
-/// Łączności do decyzji (konflikty, „wysłane według QLoga”, a w Wavelogu brak, nigdy niewysłane z importu) i błędy.
+/// QSOs to decide (conflicts, "sent according to QLog" but missing in Wavelog, never sent from an import) and errors.
 pub fn count_pending(conn: &Connection) -> Result<i64, String> {
     conn.query_row(
         "SELECT count(*) FROM qso WHERE deleted_at IS NULL AND sync_state IN ('conflict', 'missing', 'hold', 'error')",
@@ -2298,7 +2377,7 @@ pub struct Pending {
     pub source: String,
     pub error: Option<String>,
     pub conflict: Option<Value>,
-    /// powiązana z łącznością w Wavelogu (błąd zmiany / usunięcia — nie da się „nie wysyłać”)
+    /// linked to a QSO in Wavelog (a change / deletion error — "do not send" is not possible)
     pub linked: bool,
 }
 
@@ -2324,14 +2403,14 @@ pub fn list_pending(conn: &Connection) -> Result<Vec<Pending>, String> {
     rows.collect::<Result<_, _>>().map_err(e)
 }
 
-/// Decyzja dla wybranych łączności — wszystkie albo żadna (łączność w innym stanie, niż wymaga decyzja = błąd):
-///   send        — wyślij (missing / hold / off / error bez powiązania; także z importu)
-///   off         — nie wysyłaj (missing / hold / local / send / error bez powiązania)
-///   keep_mine   — konflikt pól: zostaje wersja stąd, pójdzie do Waveloga
-///   take_remote — konflikt pól: wersja z Waveloga
-///   send_again  — usunięta w Wavelogu, a zmieniona tutaj: wyślij jako nową
-///   delete_here — usunięta w Wavelogu, a zmieniona tutaj: usuń też tutaj
-/// Każda decyzja podbija `sync_version` (przebieg w toku jej nie nadpisze).
+/// Decision for the selected QSOs — all or none (a QSO in a state other than the decision requires = error):
+///   send        — send (missing / hold / off / error without a link; also from an import)
+///   off         — do not send (missing / hold / local / send / error without a link)
+///   keep_mine   — field conflict: the version from here stays and goes to Wavelog
+///   take_remote — field conflict: the Wavelog version
+///   send_again  — deleted in Wavelog, but changed here: send as new
+///   delete_here — deleted in Wavelog, but changed here: delete here too
+/// Every decision bumps `sync_version` (a run in progress will not overwrite it).
 pub fn resolve(conn: &mut Connection, uuids: &[String], action: &str) -> Result<usize, String> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
     let now = db::now_iso();
@@ -2344,10 +2423,16 @@ pub fn resolve(conn: &mut Connection, uuids: &[String], action: &str) -> Result<
             )
             .optional()
             .map_err(e)?;
-        let Some((id, state, wl_id, cj)) = row else { return Err(format!("nie ma łączności {u} (albo jest usunięta)")) };
+        let Some((id, state, wl_id, cj)) = row else { return Err(tr!("no QSO {u} (or it is deleted)", "nie ma łączności {u} (albo jest usunięta)")) };
         let cj: Value = cj.as_deref().and_then(|x| serde_json::from_str(x).ok()).unwrap_or(Value::Null);
         let kind = cj["kind"].as_str().unwrap_or("");
-        let bad = || format!("łączność {u}: decyzja „{action}” nie pasuje do stanu „{state}”{}", if kind.is_empty() { String::new() } else { format!(" ({kind})") });
+        let bad = || {
+            let k = if kind.is_empty() { String::new() } else { format!(" ({kind})") };
+            tr!(
+                "QSO {u}: decision \"{action}\" does not match state \"{state}\"{k}",
+                "łączność {u}: decyzja „{action}” nie pasuje do stanu „{state}”{k}"
+            )
+        };
         let set = |st: &str| -> Result<(), String> {
             tx.execute(
                 "UPDATE qso SET sync_state = ?2, sync_error = NULL, sync_conflict = NULL, sync_version = sync_version + 1, updated_at = ?3 WHERE id = ?1",
@@ -2360,7 +2445,7 @@ pub fn resolve(conn: &mut Connection, uuids: &[String], action: &str) -> Result<
             "send" if wl_id.is_none() && matches!(state.as_str(), "missing" | "hold" | "off" | "error" | "local") => set("send")?,
             "off" if wl_id.is_none() && matches!(state.as_str(), "missing" | "hold" | "local" | "send" | "error") => set("off")?,
             "keep_mine" | "take_remote" if state == "conflict" && kind == "fields" => {
-                let remote: Fields = serde_json::from_value(cj["remote"].clone()).map_err(|x| format!("łączność {u}: zapis konfliktu: {x}"))?;
+                let remote: Fields = serde_json::from_value(cj["remote"].clone()).map_err(|x| tr!("QSO {u}: conflict record: {x}", "łączność {u}: zapis konfliktu: {x}"))?;
                 if action == "take_remote" {
                     let keys: Vec<String> = cj["fields"].as_array().into_iter().flatten().filter_map(|f| f["field"].as_str().map(String::from)).collect();
                     for k in keys.iter().filter(|k| remote.contains_key(*k)) {
@@ -2372,8 +2457,8 @@ pub fn resolve(conn: &mut Connection, uuids: &[String], action: &str) -> Result<
                         }
                     }
                 }
-                // nowa podstawa = stan Waveloga z chwili konfliktu; różnice (moje pola) pójdą w PATCH, a jeśli Wavelog
-                // od tego czasu znów się zmienił — następny przebieg scali albo zgłosi ponownie
+                // new base = the Wavelog state at the time of the conflict; differences (my fields) go out in a PATCH, and
+                // if Wavelog changed again since then — the next run merges or reports again
                 tx.execute("UPDATE qso SET wavelog_snapshot = ?2 WHERE id = ?1", params![id, serde_json::to_string(&remote).map_err(e)?]).map_err(e)?;
                 set("queued")?;
             }
@@ -2390,7 +2475,7 @@ pub fn resolve(conn: &mut Connection, uuids: &[String], action: &str) -> Result<
                 set("synced")?;
             }
             "send" | "off" | "keep_mine" | "take_remote" | "send_again" | "delete_here" => return Err(bad()),
-            _ => return Err(format!("nieznana decyzja: {action}")),
+            _ => return Err(tr!("unknown decision: {action}", "nieznana decyzja: {action}")),
         }
     }
     tx.commit().map_err(e)?;
@@ -2400,9 +2485,9 @@ pub fn resolve(conn: &mut Connection, uuids: &[String], action: &str) -> Result<
 #[cfg(test)]
 mod tests {
     #[test]
-    fn dystans_jak_wavelog() {
+    fn distance_like_wavelog() {
         use super::wavelog_distance_km as d;
-        // wzorzec: calc_distance(qra2latlong(…), "K") z Waveloga (dev, PHP 8.5 w kontenerze), 24.11
+        // reference: calc_distance(qra2latlong(…), "K") from Wavelog (dev, PHP 8.5 in a container)
         for (a, b, km) in [("KO11BB44", "JN99LQ", 271.3), ("KO11BB", "FN31", 6865.7), ("KO11BB", "KO11BB", 0.0), ("KO11", "PM95", 8513.5),
                            ("KO01XH", "KN19EV", 160.2), ("KO11BB44", "JO90US", 172.1), ("KO11BB", "RF80", 17683.5), ("JN99LQ", "KO11BB44", 271.3)] {
             assert_eq!(d(a, b), Some(km), "{a} → {b}");
@@ -2420,23 +2505,23 @@ mod ex_tests {
     use super::*;
 
     #[test]
-    fn przyklady_klucz_i_tekst() {
+    fn examples_key_and_text() {
         let s = ex("linked", &[&"„Dom” #5 (SQ8BWM KO11EG)", &16]);
         assert!(s.starts_with('\u{1f}'));
         assert_eq!(ex_text(&s), "„Dom” #5 (SQ8BWM KO11EG) → lokalizacja 16");
-        assert_eq!(ex_text("zwykły tekst"), "zwykły tekst");
-        assert_eq!(ex_text(&ex("nieznany", &[&1, &"a"])), "nieznany 1 a", "klucz spoza listy — nie ginie");
+        assert_eq!(ex_text("plain text"), "plain text");
+        assert_eq!(ex_text(&ex("unknown", &[&1, &"a"])), "unknown 1 a", "key not on the list — not lost");
     }
 
-    /// Wzorce w Ruście (wiersz poleceń) i w pl.js (okno) — te same; każdy klucz z EX_PL ma wersję angielską.
+    /// Patterns in Rust (command line) and in pl.js (window) are the same; every EX_PL key has an English version.
     #[test]
-    fn wzorce_zgodne_z_oknem() {
+    fn patterns_match_window() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../frontend/i18n");
         let pl = std::fs::read_to_string(dir.join("pl.js")).unwrap();
         let en = std::fs::read_to_string(dir.join("en.js")).unwrap();
         for (k, v) in EX_PL {
-            assert!(pl.contains(&format!("\"sync.ex.{k}\": \"{v}\",")), "pl.js: sync.ex.{k} inny niż w EX_PL");
-            assert!(en.contains(&format!("\"sync.ex.{k}\": \"")), "en.js: brak sync.ex.{k}");
+            assert!(pl.contains(&format!("\"sync.ex.{k}\": \"{v}\",")), "pl.js: sync.ex.{k} differs from EX_PL");
+            assert!(en.contains(&format!("\"sync.ex.{k}\": \"")), "en.js: missing sync.ex.{k}");
         }
     }
 }

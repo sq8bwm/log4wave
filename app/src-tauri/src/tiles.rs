@@ -1,10 +1,10 @@
-//! Kafelki OpenStreetMap dla mapy w panelu korespondenta (25.11, Marek: „zróbmy mapę” — OSM, decyzja 19.11).
-//! Pobiera je program (nie okno): własny User-Agent i pamięć na dysku obok bazy (`kafelki/z/x/y.png`) — zgodnie z zasadami
-//! korzystania z kafelków OSM (https://operations.osmfoundation.org/policies/tiles/): identyfikacja programu, pamięć
-//! podręczna, najwyżej 2 pobrania naraz, bez pobierania hurtowego. Świeże 14 dni; starsze odświeżane, a bez sieci —
-//! z pamięci, nawet stare. Do okna jako data: URL (jak zdjęcia korespondentów).
+//! OpenStreetMap tiles for the map in the contacted-station panel.
+//! The program fetches them (not the window): own User-Agent and an on-disk cache next to the database
+//! (`kafelki/z/x/y.png`) — as the OSM tile usage policy requires (https://operations.osmfoundation.org/policies/tiles/):
+//! identify the program, cache, at most 2 downloads at once, no bulk downloading. Fresh for 14 days; older ones are
+//! refreshed, and without network served from the cache even when old. To the window as data: URLs (like station photos).
 //!
-//! Adres serwera do testów: zmienna środowiskowa `LOGGER_TILE_URL` (np. `http://127.0.0.1:9/{z}/{x}/{y}.png`).
+//! Server address for tests: environment variable `LOGGER_TILE_URL` (e.g. `http://127.0.0.1:9/{z}/{x}/{y}.png`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
@@ -25,7 +25,7 @@ fn data_url(b: &[u8]) -> String {
     format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))
 }
 
-/// Kafelek z/x/y jako data: URL. Zły numer — błąd; bez sieci i bez kopii — błąd (okno zostawia puste pole).
+/// Tile z/x/y as a data: URL. Bad number — error; no network and no cached copy — error (the window leaves a blank square).
 pub fn tile(db_path: &Path, z: u32, x: u32, y: u32) -> Result<String, String> {
     if z > 19 || (x as u64) >= (1u64 << z) || (y as u64) >= (1u64 << z) {
         return Err(format!("zły kafelek {z}/{x}/{y}"));
@@ -36,7 +36,7 @@ pub fn tile(db_path: &Path, z: u32, x: u32, y: u32) -> Result<String, String> {
     if let (Some(b), true) = (&cached, fresh) {
         return Ok(data_url(b));
     }
-    // najwyżej MAX_PARALLEL pobrań naraz (zasady OSM)
+    // at most MAX_PARALLEL downloads at once (OSM policy)
     {
         let (m, cv) = &SLOTS;
         let mut n = m.lock().unwrap_or_else(|e| e.into_inner());
@@ -62,7 +62,7 @@ pub fn tile(db_path: &Path, z: u32, x: u32, y: u32) -> Result<String, String> {
             }
             Ok(data_url(&b))
         }
-        // bez sieci — stara kopia lepsza niż nic
+        // no network — an old copy is better than nothing
         Err(e) => cached.map(|b| data_url(&b)).ok_or(e),
     }
 }
@@ -78,7 +78,7 @@ fn fetch(z: u32, x: u32, y: u32) -> Result<Vec<u8>, String> {
         .call()
         .map_err(|e| format!("kafelek {z}/{x}/{y}: {e}"))?;
     if !resp.content_type().starts_with("image/") {
-        return Err(format!("kafelek {z}/{x}/{y}: to nie obrazek ({})", resp.content_type()));
+        return Err(tr!("tile {z}/{x}/{y}: not an image ({})", "kafelek {z}/{x}/{y}: to nie obrazek ({})", resp.content_type()));
     }
     let mut b = Vec::new();
     use std::io::Read;

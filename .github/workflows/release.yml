@@ -1,30 +1,30 @@
-# Budowanie instalatorów: Linux (deb, rpm, AppImage), Windows (msi, exe), macOS (dmg — Apple i Intel).
-# Ręcznie (Actions → Wydanie → Run workflow): same pliki do pobrania z przebiegu (artefakty), bez wydania.
-# Znacznik v* (np. v0.2.0): szkic wydania (Release) z instalatorami — do przejrzenia i opublikowania ręcznie.
-name: Wydanie
+# Builds the installers: Linux (deb, rpm, AppImage), Windows (msi, exe), macOS (dmg — Apple silicon and Intel).
+# Manually (Actions → Release → Run workflow): only downloadable files from the run (artifacts), no release.
+# Tag v* (e.g. v0.2.0): a draft release with the installers — to be reviewed and published manually.
+name: Release
 
 on:
   workflow_dispatch:
     inputs:
       system:
-        description: "System (repozytorium prywatne: minuty macOS liczą się do limitu dziesięciokrotnie)"
+        description: "System (private repository: macOS minutes count ten times against the quota)"
         type: choice
-        options: [wszystkie, windows, linux, macos]
-        default: wszystkie
+        options: [all, windows, linux, macos]
+        default: all
   push:
     tags: ["v*"]
 
-# jeden przebieg na znacznik naraz — drugi czeka w kolejce (2.12.2026, v0.1.1: zdarzenie znacznika zginęło w awarii GitHuba,
-# budowa uruchomiona ręcznie, a spóźnione zdarzenie przyszło kilka minut później — drugi przebieg nie zobaczył szkicu
-# pierwszego, bo lista wydań w API była opóźniona, i założył drugi szkic)
+# one run per tag at a time — a second one waits in the queue (v0.1.1: the tag event got lost in a GitHub outage, the build
+# was started manually, and the late event arrived a few minutes later — the second run did not see the first one's draft
+# because the release list in the API lagged, and created a second draft)
 concurrency:
-  group: wydanie-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # jeden szkic wydania na znacznik, zanim ruszą budowy (2.12.2026: przy v0.1.0 każda budowa szukała szkicu sama i powstały
-  # dwa — Linux w jednym, Windows i macOS w drugim). Szkic już istniejący jest używany ponownie (ponowne uruchomienie zadania).
-  szkic:
+  # one draft release per tag, before the builds start (with v0.1.0 every build looked for the draft on its own and two were
+  # created — Linux in one, Windows and macOS in the other). An existing draft is reused (re-running the job).
+  draft:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -39,29 +39,29 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          # ten sam commit pod tym znacznikiem już zbudowany wcześniejszym udanym przebiegiem (ten czekał za nim w kolejce) — bez drugiej
-          # budowy i drugiego szkicu. Celowa ponowna budowa tego samego commitu: najpierw usunąć tamten przebieg (gh run delete).
+          # the same commit under this tag was already built by an earlier successful run (this one waited behind it in the queue) —
+          # no second build and no second draft. To rebuild the same commit on purpose, delete that run first (gh run delete).
           done=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --commit "$GITHUB_SHA" --status success --limit 20 \
             --json databaseId,headBranch --jq "map(select(.databaseId != $GITHUB_RUN_ID and .headBranch == \"$TAG\")) | length")
           if [ "$done" != "0" ]; then
-            echo "::notice::$TAG ($GITHUB_SHA) już zbudowany udanym przebiegiem — pomijam"
+            echo "::notice::$TAG ($GITHUB_SHA) already built by a successful run — skipping"
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -1)
           [ -n "$id" ] || id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="$TAG" -F draft=true --jq .id)
-          echo "szkic wydania $TAG: $id"
+          echo "draft release $TAG: $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
-  budowanie:
-    needs: szkic
-    # bez znacznika (uruchomienie ręczne) zadanie „szkic” jest pominięte — budowa i tak rusza, bez wydania
-    if: ${{ !cancelled() && needs.szkic.result != 'failure' && needs.szkic.outputs.skip != 'true' }}
+  build:
+    needs: draft
+    # without a tag (manual run) the "draft" job is skipped — the build still runs, without a release
+    if: ${{ !cancelled() && needs.draft.result != 'failure' && needs.draft.outputs.skip != 'true' }}
     permissions:
       contents: write
     strategy:
       fail-fast: false
-      # wybór systemu przy ręcznym uruchomieniu (29.11: próba instalatora na Windows bez budowania macOS); znacznik v* — wszystkie
+      # system choice for a manual run (e.g. trying the Windows installer without building macOS); tag v* — all of them
       matrix:
         include: ${{ fromJSON(
           inputs.system == 'windows' && '[{"platform":"windows-latest","args":"","rust_targets":""}]' ||
@@ -73,23 +73,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Biblioteki systemowe (Linux)
+      - name: System libraries (Linux)
         if: startsWith(matrix.platform, 'ubuntu')
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      # rigctld z Hamliba w instalatorze Windows (1.12.2026, Marek: SP8X — FTDX10, FTX-1, FT-991A przez USB): Log4Wave sam
-      # go uruchamia (src-tauri/src/rigctld.rs; katalog `hamlib` obok programu, tauri.windows.conf.json). Oficjalne wydanie
-      # Hamliba, suma SHA256 sprawdzona z SHA256SUM-w64-4.7.2 wydania; FTX-1 (model 1051) jest od 4.7.
-      - name: Hamlib (rigctld) do instalatora Windows
+      # Hamlib's rigctld in the Windows installer (for radios over USB, e.g. FTDX10, FTX-1, FT-991A): Log4Wave starts it
+      # itself (src-tauri/src/rigctld.rs; `hamlib` directory next to the program, tauri.windows.conf.json). Official Hamlib
+      # release, SHA256 checked against the release's SHA256SUM-w64-4.7.2; FTX-1 (model 1051) is supported since 4.7.
+      - name: Hamlib (rigctld) for the Windows installer
         if: startsWith(matrix.platform, 'windows')
         shell: pwsh
         run: |
           $v = "4.7.2"; $sha = "8553bc6c5c6032e8debf99c017e98f58fed7e07e7c25d04815dc3e8bbe3304c7"
           Invoke-WebRequest "https://github.com/Hamlib/Hamlib/releases/download/$v/hamlib-w64-$v.zip" -OutFile hamlib.zip
           $got = (Get-FileHash hamlib.zip -Algorithm SHA256).Hash.ToLower()
-          if ($got -ne $sha) { throw "suma Hamlib $v się nie zgadza: $got" }
+          if ($got -ne $sha) { throw "Hamlib $v checksum mismatch: $got" }
           Expand-Archive hamlib.zip -DestinationPath hamlib-zip
           $src = "hamlib-zip/hamlib-w64-$v"; $dst = "app/src-tauri/hamlib"
           New-Item -ItemType Directory -Force $dst | Out-Null
@@ -116,13 +116,13 @@ jobs:
           projectPath: app
           tauriScript: npx -y @tauri-apps/cli@2
           args: ${{ matrix.args }}
-          # pliki do szkicu z zadania „szkic”; bez znacznika puste — bez wydania
-          releaseId: ${{ needs.szkic.outputs.id }}
+          # files go to the draft from the "draft" job; empty without a tag — no release
+          releaseId: ${{ needs.draft.outputs.id }}
 
-      # instalatory do pobrania z przebiegu (tauri-action@v0 sam ich nie dołącza)
+      # installers downloadable from the run (tauri-action@v0 does not attach them itself)
       - uses: actions/upload-artifact@v4
         with:
-          name: instalatory-${{ matrix.platform }}${{ matrix.rust_targets && format('-{0}', matrix.rust_targets) || '' }}
+          name: installers-${{ matrix.platform }}${{ matrix.rust_targets && format('-{0}', matrix.rust_targets) || '' }}
           if-no-files-found: error
           path: |
             app/src-tauri/target/**/release/bundle/deb/*.deb

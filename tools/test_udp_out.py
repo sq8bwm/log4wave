@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Test wysyłki łączności przez UDP (krok 6) — całość przez program, na kopii bazy, porty testowe 22060–22062 i 22380.
-NIGDY 12060 (RadioDyplom Bridge / HamConnect): datagram na żywą usługę to prawdziwa łączność w logu akcji.
+"""Test of sending QSOs over UDP — end to end through the program, on a copy of the database, test ports 22060–22062 and
+22380. NEVER 12060 (RadioDyplom Bridge / HamConnect): a datagram to the live service is a real QSO in the award log.
 
-1) `logger --udp-send <uuid> --to …` — format ADIF (jak BBLogger → HamAward) i WSJT-X „Logged ADIF”; polskie litery
-   i długość pól w znakach; wersja ASCII; znacznik `udp_sent_at`.
-2) Łączność z WSJT-X (nasłuch) idzie dalej do celu UDP; cel = własny adres nasłuchu nie zapętla (własne datagramy pomijane).
+1) `logger --udp-send <uuid> --to …` — ADIF format (like BBLogger → HamAward) and WSJT-X "Logged ADIF"; Polish letters
+   and field lengths in characters; ASCII version; the `udp_sent_at` marker.
+2) A QSO from WSJT-X (listener) is forwarded to the UDP target; target = our own listen address does not loop (own
+   datagrams are skipped).
 
-Użycie: test_udp_out.py <baza loggera>   (tylko odczyt — test pracuje na kopii, konta z kopii usuwane)
+Usage: test_udp_out.py <logger database>   (read only — the test works on a copy, accounts are removed from the copy)
 """
 import json, os, re, socket, sqlite3, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
-# katalog danych programu tymczasowy — test nigdy nie sięga do prawdziwego ~/.local/share (26.11: test bez --db przeniósł
-# prawdziwy katalog danych przy zmianie nazwy na Log4Wave)
-os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-dane.")
+# backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
+os.environ["LOG4WAVE_LANG"] = "pl"
+# temporary program data directory — the test never touches the real ~/.local/share (a test without --db once moved
+# the real data directory during the rename to Log4Wave)
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-data.")
 T = tempfile.mkdtemp(prefix="logger-test-udpout.")
 DB = os.path.join(T, "log.sqlite")
 P_ADIF, P_WSJTX, P_FWD, P_LISTEN = 22060, 22061, 22062, 22380
@@ -36,7 +39,7 @@ def rx(port):
 
 
 def adif_fields(text):
-    """Pola rekordu ADIF z długością w ZNAKACH (jak mostek: substr na tekście)."""
+    """ADIF record fields with lengths in CHARACTERS (like the bridge: substr on text)."""
     out, i = {}, 0
     while True:
         m = re.compile(r"<([A-Za-z0-9_]+):(\d+)(?::[A-Za-z])?>").search(text, i)
@@ -59,7 +62,7 @@ src.close()
 dst.executescript("UPDATE location SET account_id=NULL, wavelog_station_id=NULL; UPDATE qso SET wavelog_id=NULL, wavelog_account_id=NULL; DELETE FROM account;")
 dst.commit()
 dst.close()
-subprocess.run([LOGGER, "--stats", "--db", DB], capture_output=True, check=True)   # migracja do bieżącego schematu
+subprocess.run([LOGGER, "--stats", "--db", DB], capture_output=True, check=True)   # migrate to the current schema
 dst = sqlite3.connect(DB)
 now = "2026-11-23T21:00:00.000Z"
 dst.execute("""INSERT INTO qso (uuid, station_callsign, operator, call, start_utc, end_utc, freq_mhz, band, mode, submode, rst_sent, rst_rcvd,
@@ -70,22 +73,22 @@ dst.commit()
 dst.close()
 subprocess.run([LOGGER, "--stats", "--db", DB], capture_output=True, check=True)
 
-print("1) wysyłka zapisanej łączności:")
+print("1) sending a saved QSO:")
 ra, rw = rx(P_ADIF), rx(P_WSJTX)
 r = subprocess.run([LOGGER, "--udp-send", "udp-1", "--to", f"127.0.0.1:{P_ADIF}", "--db", DB], capture_output=True, text=True)
 res = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
-ok(res and res[0]["sent"] and res[0]["sent"][0]["ok"], f"wynik: {res}")
+ok(res and res[0]["sent"] and res[0]["sent"][0]["ok"], f"result: {res}")
 d, _ = ra.recvfrom(65536)
 t = d.decode("utf-8")
 f = adif_fields(t)
-ok(t.startswith("<CALL:6>SP9JMP ") and t.rstrip().endswith("<EOR>"), "goły rekord ADIF z <EOR> (mostek: dekoder ADIF po „<nazwa:długość>”)")
-ok(f.get("STATION_CALLSIGN") == "SN0LPU" and f.get("OPERATOR") == "SQ8BWM", f"stacja i operator: {f.get('STATION_CALLSIGN')} / {f.get('OPERATOR')}")
+ok(t.startswith("<CALL:6>SP9JMP ") and t.rstrip().endswith("<EOR>"), "bare ADIF record with <EOR> (bridge: ADIF decoder on \"<name:length>\")")
+ok(f.get("STATION_CALLSIGN") == "SN0LPU" and f.get("OPERATOR") == "SQ8BWM", f"station and operator: {f.get('STATION_CALLSIGN')} / {f.get('OPERATOR')}")
 ok((f.get("QSO_DATE"), f.get("TIME_ON"), f.get("BAND"), f.get("MODE"), f.get("SUBMODE"), f.get("FREQ")) == ("20261123", "201507", "80m", "SSB", "LSB", "3.7294"),
-   f"data, czas co do sekundy, pasmo, emisja, częstotliwość: {[f.get(k) for k in ('QSO_DATE', 'TIME_ON', 'BAND', 'MODE', 'SUBMODE', 'FREQ')]}")
+   f"date, time to the second, band, mode, frequency: {[f.get(k) for k in ('QSO_DATE', 'TIME_ON', 'BAND', 'MODE', 'SUBMODE', 'FREQ')]}")
 ok(f.get("NAME") == "Łukasz" and f.get("QTH") == "Łódź" and f.get("COMMENT") == "Śląsk <ok>",
-   f"polskie litery, długość w znakach, „<” w treści nie psuje odczytu: {f.get('NAME')}, {f.get('QTH')}, {f.get('COMMENT')}")
+   f"Polish letters, length in characters, \"<\" in the text does not break parsing: {f.get('NAME')}, {f.get('QTH')}, {f.get('COMMENT')}")
 c = sqlite3.connect(DB)
-ok(c.execute("SELECT udp_sent_at FROM qso WHERE uuid='udp-1'").fetchone()[0] is not None, "znacznik „wysłano UDP” w bazie")
+ok(c.execute("SELECT udp_sent_at FROM qso WHERE uuid='udp-1'").fetchone()[0] is not None, "\"sent over UDP\" marker in the database")
 subprocess.run([LOGGER, "--udp-send", "udp-1", "--to", f"127.0.0.1:{P_WSJTX}", "--udp-format", "wsjtx", "--ascii", "--db", DB], capture_output=True, text=True)
 d, _ = rw.recvfrom(65536)
 magic, schema, kind = struct.unpack(">III", d[:12])
@@ -94,12 +97,12 @@ ident = d[16:16 + n].decode()
 m = struct.unpack(">I", d[16 + n:20 + n])[0]
 body = d[20 + n:20 + n + m].decode()
 fw = adif_fields(body)
-ok((magic, kind) == (0xADBCCBDA, 12) and ident == "Log4Wave" and "<EOH>" in body, f"WSJT-X Logged ADIF: typ {kind}, id „{ident}”")
-ok(fw.get("NAME") == "Lukasz" and fw.get("QTH") == "Lodz" and fw.get("CALL") == "SP9JMP", f"wersja ASCII: {fw.get('NAME')}, {fw.get('QTH')}")
-r = subprocess.run([LOGGER, "--udp-send", "brak-takiej", "--to", f"127.0.0.1:{P_ADIF}", "--db", DB], capture_output=True, text=True)
-ok(r.returncode == 0 and '"sent":[]' in r.stdout.replace(" ", ""), "łączność, której nie ma — nic nie wysłane, bez błędu")
+ok((magic, kind) == (0xADBCCBDA, 12) and ident == "Log4Wave" and "<EOH>" in body, f"WSJT-X Logged ADIF: type {kind}, id \"{ident}\"")
+ok(fw.get("NAME") == "Lukasz" and fw.get("QTH") == "Lodz" and fw.get("CALL") == "SP9JMP", f"ASCII version: {fw.get('NAME')}, {fw.get('QTH')}")
+r = subprocess.run([LOGGER, "--udp-send", "no-such-uuid", "--to", f"127.0.0.1:{P_ADIF}", "--db", DB], capture_output=True, text=True)
+ok(r.returncode == 0 and '"sent":[]' in r.stdout.replace(" ", ""), "a QSO that does not exist — nothing sent, no error")
 
-print("2) łączność z WSJT-X: domyślnie nie idzie dalej; z opcją „też z WSJT-X” — idzie, bez pętli:")
+print("2) QSO from WSJT-X: not forwarded by default; with the \"also from WSJT-X\" option — forwarded, without a loop:")
 rf = rx(P_FWD)
 tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -122,16 +125,16 @@ def wsjtx_qso(call, hhmm, *flags):
 
 
 d, udp, added = wsjtx_qso("TE5TUN", "2030")
-ok(d is None and not udp and len(added) == 1, f"bez „też z WSJT-X”: zapisana ({len(added)}), dalej NIE wysłana (datagram: {d is not None}, zdarzenia: {udp})")
+ok(d is None and not udp and len(added) == 1, f"without \"also from WSJT-X\": saved ({len(added)}), NOT forwarded (datagram: {d is not None}, events: {udp})")
 d, udp, added = wsjtx_qso("TE5TUO", "2035", "--udp-from-udp")
 ff = {}
 if d:
     n = struct.unpack(">I", d[12:16])[0]
     m = struct.unpack(">I", d[16 + n:20 + n])[0]
     ff = adif_fields(d[20 + n:20 + n + m].decode())
-ok(ff.get("CALL") == "TE5TUO" and ff.get("STATION_CALLSIGN") == "SQ8BWM" and ff.get("OPERATOR") == "SQ8BWM", f"z opcją: przekazana dalej {ff.get('CALL')} {ff.get('STATION_CALLSIGN')}/{ff.get('OPERATOR')}")
-ok(len(udp) == 1 and len(udp[0]["sent"]) == 2 and all(x["ok"] for x in udp[0]["sent"]), f"zdarzenie „udp” do okna: {udp}")
-ok(c.execute("SELECT count(*) FROM qso WHERE call='TE5TUO'").fetchone()[0] == 1, "cel = własny adres nasłuchu: łączność raz (własny datagram pominięty)")
-print(f"katalog {T}")
-print(f"NIEUDANE: {fails}" if fails else "wszystko OK")
+ok(ff.get("CALL") == "TE5TUO" and ff.get("STATION_CALLSIGN") == "SQ8BWM" and ff.get("OPERATOR") == "SQ8BWM", f"with the option: forwarded {ff.get('CALL')} {ff.get('STATION_CALLSIGN')}/{ff.get('OPERATOR')}")
+ok(len(udp) == 1 and len(udp[0]["sent"]) == 2 and all(x["ok"] for x in udp[0]["sent"]), f"\"udp\" event to the window: {udp}")
+ok(c.execute("SELECT count(*) FROM qso WHERE call='TE5TUO'").fetchone()[0] == 1, "target = own listen address: the QSO once (own datagram skipped)")
+print(f"directory {T}")
+print(f"FAILED: {fails}" if fails else "all OK")
 sys.exit(1 if fails else 0)

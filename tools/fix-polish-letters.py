@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Jednorazowe wyrównanie polskich liter w Wavelogu (21.11.2026, Marek: „zróbmy skrypt wyrównania”).
+"""One-off alignment of Polish letters in Wavelog.
 
-QLog wysyłał do Waveloga wersje ASCII imienia, QTH, komentarza i notatek („Lukasz”), a logger trzyma wersję z polskimi
-literami („Łukasz”) i obok ASCII (kolumny *_ascii, schemat 5). Skrypt oznacza łączności, w których Wavelog ma DOKŁADNIE
-wersję ASCII (ostatnio widziany stan, `wavelog_snapshot`), znacznikiem `wavelog_force` + `sync_state = 'queued'` —
-synchronizacja wyśle wtedy te pola z polskimi literami (PATCH tylko tych pól; zapis sprawdzany: „Wavelog zapisał
-inaczej, niż wysłano”). Znacznik znika po udanej wysyłce.
+QLog sent Wavelog the ASCII versions of name, QTH, comment and notes ("Lukasz"), while the logger keeps the version with
+Polish letters ("Łukasz") and the ASCII one next to it (*_ascii columns, schema 5). The script marks QSOs where Wavelog
+has EXACTLY the ASCII version (last seen state, `wavelog_snapshot`) with `wavelog_force` + `sync_state = 'queued'` —
+sync then sends those fields with Polish letters (PATCH of those fields only; the write is verified: "Wavelog stored
+something different than sent"). The marker is cleared after a successful send.
 
-Pomija: łączności nie „synced” (konflikty, kolejka, błędy), pola, w których Wavelog ma coś innego niż wersja ASCII
-(zmienione tam — nie nadpisuję), oraz teksty z zepsutymi znakami (podwójnie zakodowane UTF-8, np. „PaweÅ\\x82”) —
-te wypisuje do ręcznej poprawki.
+Skips: QSOs that are not "synced" (conflicts, queue, errors), fields where Wavelog has something other than the ASCII
+version (changed there — not overwritten), and texts with broken characters (double-encoded UTF-8, e.g. "PaweÅ\\x82") —
+those are listed for manual correction.
 
-Użycie:
-  fix-polish-letters.py --db <log.sqlite> --account <id>                  # raport, bez zmian
-  fix-polish-letters.py --db … --account … --apply --limit 1 [--call SQ8V] [--send]   # jedna (do obejrzenia)
-  fix-polish-letters.py --db … --account … --apply [--send]               # wszystkie
-  --send: po oznaczeniu pełna synchronizacja tego konta (`logger --sync --account <id> --json`) i podsumowanie.
-  Aplikacja może być otwarta, ale na czas --send lepiej ją zamknąć (inaczej sama też zacznie wysyłać).
+Usage:
+  fix-polish-letters.py --db <log.sqlite> --account <id>                  # report, no changes
+  fix-polish-letters.py --db … --account … --apply --limit 1 [--call SQ8V] [--send]   # one (to inspect)
+  fix-polish-letters.py --db … --account … --apply [--send]               # all
+  --send: after marking, a full sync of this account (`logger --sync --account <id> --json`) and a summary.
+  The app may be open, but better close it for --send (otherwise it starts sending on its own too).
 """
 import argparse, json, os, sqlite3, subprocess, sys
 
@@ -26,7 +26,7 @@ LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/de
 
 
 def broken(s):
-    """Podwójnie zakodowane UTF-8 („PaweÅ\\x82” = „Paweł”) albo znak zastępczy — tekst do ręcznej poprawki."""
+    """Double-encoded UTF-8 ("PaweÅ\\x82" = "Paweł") or a replacement character — text for manual correction."""
     if "�" in s:
         return True
     try:
@@ -40,25 +40,25 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--db", required=True)
     ap.add_argument("--account", type=int, required=True)
-    ap.add_argument("--apply", action="store_true", help="oznacz łączności (bez tego tylko raport)")
-    ap.add_argument("--limit", type=int, default=0, help="najwyżej tyle łączności (np. 1 — do obejrzenia w Wavelogu)")
-    ap.add_argument("--send", action="store_true", help="po oznaczeniu pełna synchronizacja konta")
-    ap.add_argument("--call", help="tylko łączności z tym znakiem (np. do obejrzenia jednej konkretnej)")
+    ap.add_argument("--apply", action="store_true", help="mark the QSOs (without it only a report)")
+    ap.add_argument("--limit", type=int, default=0, help="at most this many QSOs (e.g. 1 — to inspect in Wavelog)")
+    ap.add_argument("--send", action="store_true", help="after marking, a full sync of the account")
+    ap.add_argument("--call", help="only QSOs with this callsign (e.g. to inspect one specific QSO)")
     ap.add_argument("--examples", type=int, default=8)
     a = ap.parse_args()
     if a.send and not a.apply:
-        sys.exit("--send tylko razem z --apply")
+        sys.exit("--send only together with --apply")
 
     c = sqlite3.connect(a.db)
     ver = c.execute("PRAGMA user_version").fetchone()[0]
     if ver < 5:
-        sys.exit(f"baza ma schemat {ver} — najpierw otwórz ją nowym loggerem (np. `logger --stats --db …`), potrzebny schemat 5")
+        sys.exit(f"the database has schema {ver} — open it with a new logger first (e.g. `logger --stats --db …`), schema 5 is needed")
     acc = c.execute("SELECT id, name, base_url, last_sync FROM account WHERE id = ?", (a.account,)).fetchone()
     if not acc:
-        sys.exit(f"nie ma konta {a.account}")
+        sys.exit(f"no account {a.account}")
     if not acc[3]:
-        sys.exit(f"konto „{acc[1]}” nie miało jeszcze pełnej synchronizacji — najpierw ⟳ (powiązanie łączności z Wavelogiem)")
-    print(f"konto {acc[0]} „{acc[1]}” {acc[2]}, ostatnia synchronizacja {acc[3]}")
+        sys.exit(f"account \"{acc[1]}\" has not had a full sync yet — run ⟳ first (links QSOs with Wavelog)")
+    print(f"account {acc[0]} \"{acc[1]}\" {acc[2]}, last sync {acc[3]}")
 
     rows = c.execute(
         """SELECT id, uuid, call, start_utc, sync_state, sync_version, wavelog_snapshot,
@@ -76,9 +76,9 @@ def main():
         for f in FIELDS:
             v, s = (vals[f] or "").strip(), asc[f]
             if not v or s is None or v == s.strip():
-                continue                                   # brak polskich liter / brak wersji ASCII
+                continue                                   # no Polish letters / no ASCII version
             if (snap.get(f) or "") == v:
-                aligned += 1                               # Wavelog ma już wersję z polskimi literami
+                aligned += 1                               # Wavelog already has the version with Polish letters
                 continue
             if broken(v):
                 skip_broken.append(f"{start[:16]} {call} {f}: {v!r}")
@@ -96,20 +96,20 @@ def main():
         for f in want:
             per_field[f] += 1
 
-    print(f"łączności konta powiązanych z Wavelogiem: {len(rows)}")
-    print(f"pola już wyrównane (Wavelog ma polskie litery): {aligned}")
-    print(f"do wyrównania: {len(todo)} łączności (pola: " + ", ".join(f"{f} {n}" for f, n in per_field.items()) + ")")
-    for title, lst in [("pominięte — stan inny niż „synced” (konflikt, kolejka, błąd)", skip_state),
-                       ("pominięte — w Wavelogu coś innego niż wersja ASCII (zmienione tam, nie nadpisuję)", skip_changed),
-                       ("POMINIĘTE — zepsute znaki, do ręcznej poprawki", skip_broken)]:
+    print(f"account QSOs linked with Wavelog: {len(rows)}")
+    print(f"fields already aligned (Wavelog has Polish letters): {aligned}")
+    print(f"to align: {len(todo)} QSOs (fields: " + ", ".join(f"{f} {n}" for f, n in per_field.items()) + ")")
+    for title, lst in [("skipped — state other than \"synced\" (conflict, queue, error)", skip_state),
+                       ("skipped — Wavelog has something other than the ASCII version (changed there, not overwritten)", skip_changed),
+                       ("SKIPPED — broken characters, for manual correction", skip_broken)]:
         if lst:
             print(f"{title}: {len(lst)}")
-            for x in lst[: a.examples if "zepsute" not in title else len(lst)]:
+            for x in lst[: a.examples if lst is not skip_broken else len(lst)]:
                 print("    " + x)
     for x in todo[: a.examples]:
-        print("  np. " + x[3])
+        print("  e.g. " + x[3])
     if not a.apply:
-        print("RAPORT — nic nie zmieniono (oznaczenie: --apply)")
+        print("REPORT — nothing changed (to mark: --apply)")
         return
     chosen = todo[: a.limit] if a.limit else todo
     n = 0
@@ -120,20 +120,20 @@ def main():
                           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                    WHERE id = ? AND sync_state = 'synced' AND sync_version = ?""",
                 (json.dumps(want), qid, ver_)).rowcount
-    print(f"oznaczone: {n} z {len(chosen)}" + (" (reszta zmieniła się w międzyczasie — pominięta)" if n != len(chosen) else ""))
+    print(f"marked: {n} of {len(chosen)}" + (" (the rest changed in the meantime — skipped)" if n != len(chosen) else ""))
     for x in chosen[:3]:
         print("    " + x[3])
     if not a.send:
-        print("wyśle je najbliższa synchronizacja (⟳ w programie albo `logger --sync --account …`)")
+        print("the next sync will send them (⟳ in the app or `logger --sync --account …`)")
         return
-    print("pełna synchronizacja konta …", flush=True)
+    print("full sync of the account …", flush=True)
     r = subprocess.run([LOGGER, "--sync", "--account", str(a.account), "--json", "--db", a.db], capture_output=True, text=True)
     if r.returncode != 0:
-        sys.exit(f"synchronizacja nie powiodła się:\n{r.stderr[-2000:]}")
+        sys.exit(f"sync failed:\n{r.stderr[-2000:]}")
     rep = json.loads(r.stdout.strip().splitlines()[-1])["report"]
     left = c.execute("SELECT count(*) FROM qso WHERE wavelog_account_id = ? AND wavelog_force IS NOT NULL", (a.account,)).fetchone()[0]
-    print(f"wysłane zmiany: {rep['patched']['n']}, zapisane inaczej niż wysłane: {rep['stored_differently']['n']}, "
-          f"konflikty: {rep['conflicts']['n']}, błędy: {rep['errors']['n']}, nadal oznaczone: {left}")
+    print(f"changes sent: {rep['patched']['n']}, stored differently than sent: {rep['stored_differently']['n']}, "
+          f"conflicts: {rep['conflicts']['n']}, errors: {rep['errors']['n']}, still marked: {left}")
     for k in ["stored_differently", "conflicts", "errors"]:
         for x in rep[k]["ex"]:
             print(f"    {k}: {x}")

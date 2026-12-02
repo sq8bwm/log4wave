@@ -1,18 +1,18 @@
-// Zrzut okna do README — interfejs w trybie aplikacji (udawana część systemowa z test32.mjs), przykładowy log ze
-// zmyślonymi znakami, spoty z DX Cluster i z POTA, prawdziwe kafelki OpenStreetMap. Bez danych z prawdziwego logu
-// (frontend/data.js — nazwiska i adresy innych osób — nie jest wczytywany).
+// Window screenshot for the README — the UI in app mode (fake backend from test32.mjs), a sample log with
+// made-up callsigns, spots from DX Cluster and POTA, real OpenStreetMap tiles. No data from the real log
+// (frontend/data.js — other people's names and addresses — is not loaded).
 //   node screenshot-readme.mjs ../../docs/screenshot-en.png en
-// Kafelki pobierane z tile.openstreetmap.org (kilkanaście sztuk, pamięć podręczna w katalogu z KAFELKI, domyślnie /tmp).
+// Tiles are fetched from tile.openstreetmap.org (a dozen or so, cached in the directory from KAFELKI, /tmp by default).
 import { createRequire } from "module";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
 const puppeteer = require("puppeteer-core");
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 const [out, lang = "en"] = process.argv.slice(2);
-if (!out) { console.error("użycie: node screenshot-readme.mjs PLIK.png en|pl"); process.exit(2); }
+if (!out) { console.error("usage: node screenshot-readme.mjs FILE.png en|pl"); process.exit(2); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// udawana część systemowa — ta sama co w test32.mjs (jedno źródło)
+// fake backend — the same as in test32.mjs (single source)
 const src = readFileSync(new URL("test32.mjs", import.meta.url), "utf8");
 const fakeSrc = src.slice(src.indexOf("function fakeBackend("), src.indexOf("\n}\n", src.indexOf("function fakeBackend(")) + 2);
 const fakeBackend = new Function("return " + fakeSrc)();
@@ -23,14 +23,14 @@ async function tile(z, x, y) {
   const f = `${TILES}/${z}-${x}-${y}.png`;
   if (!existsSync(f)) {
     const r = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { headers: { "User-Agent": "Log4Wave README screenshot (https://github.com/sq8bwm/log4wave)" } });
-    if (!r.ok) throw new Error(`kafelek ${z}/${x}/${y}: HTTP ${r.status}`);
+    if (!r.ok) throw new Error(`tile ${z}/${x}/${y}: HTTP ${r.status}`);
     writeFileSync(f, Buffer.from(await r.arrayBuffer()));
     await sleep(200);
   }
   return "data:image/png;base64," + readFileSync(f).toString("base64");
 }
 
-// przykładowy log i scena — w przeglądarce, po fakeBackend
+// sample log and scene — in the browser, after fakeBackend
 function scene(lang) {
   const F = window.FAKE, H = F.handlers, now = Date.now();
   const home = lang === "pl" ? "Dom" : "Home";
@@ -63,14 +63,14 @@ function scene(lang) {
     ["TE1PA", 3300, "30m", 10.1150, "CW", "", { name: "Kees", grid: "JO22", country: "Netherlands" }],
   ];
   const log = L.map((r, i) => row(i, ...r));
-  log.push({ ...row(99, "TE7PARK", 46, "20m", 14.2860, "SSB", "USB", L[2][6]), st: "SQ8BWA", uuid: "r99" });   // jedna łączność — dwa znaki
+  log.push({ ...row(99, "TE7PARK", 46, "20m", 14.2860, "SSB", "USB", L[2][6]), st: "SQ8BWA", uuid: "r99" });   // one QSO — two callsigns
   H.list_qsos = () => log;
   H.list_locations = () => F.locs ??= [{ id: 5, callsign: "SQ8BWM", name: home, grid: "KO11BB", active: true, refs: [], qsos: log.length, account_id: 1, station_id: 31 },
     { id: 7, callsign: "SQ8BWA", name: home, grid: "KO11BB", active: true, refs: [], qsos: 1 }];
   H.map_tile = a => window.osmTile(a.z, a.x, a.y);
   H.spot_sources = () => null;
   H.system_locale = () => lang === "pl" ? "pl-PL" : "en-GB";
-  F.pending = [];   // nic do decyzji po synchronizacji
+  F.pending = [];   // nothing to decide after sync
   F.backups = [{ name: "log-dzienna.sqlite.gz", path: "/x", size: 10485760, created: new Date(now - 5 * 3600000).toISOString(), kind: "dzienna" }];
   const bl = H.backup_list; H.backup_list = () => ({ ...bl(), db: "~/.local/share/pl.sq8bwm.log4wave/log.sqlite" });
   localStorage.setItem("makieta-dxc", JSON.stringify({ sources: { pota: true, wwff: true, llota: true } }));
@@ -84,7 +84,7 @@ await p.exposeFunction("osmTile", tile);
 await p.evaluateOnNewDocument(fakeBackend, lang);
 await p.evaluateOnNewDocument(scene, lang);
 await p.setRequestInterception(true);
-p.on("request", r => /\/dane\.js$/.test(r.url()) ? r.abort() : r.continue());   // prywatny log — nigdy na zrzut
+p.on("request", r => /\/data\.js$/.test(r.url()) ? r.abort() : r.continue());   // private log — never in a screenshot
 await p.goto(`file://${ROOT}/frontend/index.html`); await sleep(800);
 
 await p.evaluate(() => {
@@ -102,11 +102,11 @@ await p.evaluate(() => {
   E({ type: "source", source: "POTA", ok: true, n: 64 }); E({ type: "source", source: "WWFF", ok: true, n: 12 }); E({ type: "source", source: "LLOTA", ok: true, n: 3 });
 });
 await sleep(500);
-// aktywator z listy spotów: radio na jego częstotliwość, znak, referencja, QTH i lokator z katalogu
+// activator from the spot list: radio to his frequency, callsign, reference, QTH and locator from the catalogue
 await p.evaluate(() => { const tr = [...document.querySelectorAll("#spots tr[data-spot]")].find(r => r.dataset.spot.startsWith("TE7PARK|")); tr.click(); });
-await sleep(4000);   // kafelki mapy
+await sleep(4000);   // map tiles
 const info = await p.evaluate(() => ({ call: $("call").value, ref: $("ref").value, qth: $("qth")?.value, grid: $("grid")?.value, tiles: $("map").querySelectorAll(".tiles img[src]").length,
   rows: document.querySelectorAll("#rows tr").length, spots: document.querySelectorAll("#spots tr[data-spot]").length }));
 await p.screenshot({ path: out });
-console.log(JSON.stringify(info), errors.length ? "błędy: " + errors.join(" | ") : "bez błędów strony");
+console.log(JSON.stringify(info), errors.length ? "errors: " + errors.join(" | ") : "no page errors");
 await b.close();

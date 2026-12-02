@@ -1,17 +1,17 @@
-# Pakiet AUR log4wave-bin
+# AUR package log4wave-bin
 
-Log4Wave dla Arch Linuksa z gotowej paczki `.deb` z wydania na GitHubie (to samo, co instaluje Debian i Ubuntu).
-Pakiet nie buduje programu — tylko rozpakowuje `.deb` i dokłada licencję.
+Log4Wave for Arch Linux from the prebuilt `.deb` of a GitHub release (the same one Debian and Ubuntu install).
+The package does not build the program — it only unpacks the `.deb` and adds the license.
 
-## Nowa wersja
+## New version
 
-1. Wersja w `app/src-tauri/tauri.conf.json` i `app/src-tauri/Cargo.toml`, commit.
-2. Znacznik: `git tag v0.2.0 && git push origin v0.2.0` — workflow „Wydanie” buduje wszystkie systemy i zakłada
-   **szkic** wydania z instalatorami. Przejrzeć i opublikować (Releases → Edit → Publish).
-3. `packaging/aur/update.sh 0.2.0` — pkgver, sumy SHA-256 i `.SRCINFO` (na Archu przez makepkg, gdzie indziej
-   w kontenerze `archlinux:base-devel`).
-4. Commit zmian w `packaging/aur/log4wave-bin/`.
-5. Wysyłka do AUR (konto AUR z kluczem ssh; pierwsze wysłanie zakłada pakiet):
+1. Version in `app/src-tauri/tauri.conf.json` and `app/src-tauri/Cargo.toml`, commit.
+2. Tag: `git tag v0.2.0 && git push origin v0.2.0` — the "Release" workflow builds all systems and creates
+   a **draft** release with the installers. Review it and publish (Releases → Edit → Publish).
+3. `packaging/aur/update.sh 0.2.0` — pkgver, SHA-256 sums and `.SRCINFO` (on Arch with makepkg, elsewhere
+   in an `archlinux:base-devel` container).
+4. Commit the changes in `packaging/aur/log4wave-bin/`.
+5. Push to AUR (an AUR account with an ssh key; the first push creates the package):
 
    ```
    git clone ssh://aur@aur.archlinux.org/log4wave-bin.git aur-log4wave-bin
@@ -19,9 +19,9 @@ Pakiet nie buduje programu — tylko rozpakowuje `.deb` i dokłada licencję.
    cd aur-log4wave-bin && git add PKGBUILD .SRCINFO && git commit -m "0.2.0" && git push
    ```
 
-## Sprawdzenie przed wysyłką
+## Check before pushing
 
-W czystym Archu (kontener):
+In a clean Arch (container):
 
 ```
 docker run --rm -it -v "$PWD/packaging/aur/log4wave-bin:/pkg:ro" archlinux:base-devel bash
@@ -31,8 +31,8 @@ namcap PKGBUILD *.pkg.tar.zst     # pacman -S namcap
 log4wave --version
 ```
 
-## Zależności
+## Dependencies
 
-Program potrzebuje WebKitGTK 4.1, GTK 3, libsoup 3 i D-Bus. Opcjonalnie: `hamlib` (radio przez USB — Log4Wave sam
-uruchamia `rigctld` z PATH) i dostawca Secret Service do tokenów Waveloga (`gnome-keyring`, KeePassXC, KWallet
-z obsługą Secret Service).
+The program needs WebKitGTK 4.1, GTK 3, libsoup 3 and D-Bus. Optional: `hamlib` (radio over USB — Log4Wave starts
+`rigctld` from PATH itself) and a Secret Service provider for the Wavelog tokens (`gnome-keyring`, KeePassXC, KWallet
+with Secret Service support).

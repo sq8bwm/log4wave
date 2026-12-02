@@ -1,5 +1,5 @@
-# Testy części systemowej (Rust) przy każdym wypchnięciu i prośbie o scalenie.
-name: Testy
+# Tests of the backend (Rust) on every push and pull request.
+name: Tests
 
 on:
   push:
@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Biblioteki systemowe
+      - name: System libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf

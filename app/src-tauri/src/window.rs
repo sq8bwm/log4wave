@@ -1,10 +1,10 @@
-//! Wielkość, położenie i maksymalizacja okna między uruchomieniami (30.11.2026, Marek: „zapamiętanie wielkości okna”).
+//! Window size, position and maximised state between runs.
 //!
-//! Plik `okno.json` obok bazy, zapis przy zamykaniu okna, odczyt na starcie (setup). Bez wtyczki tauri-plugin-window-state:
-//! jej zależność budowania (tauri-plugin ≥ 2.4 → najnowsze) podbija przy dodaniu całe Tauri (wry 0.58, webkit2gtk 3).
-//! Położenie wraca tylko wtedy, gdy okno zachodzi na któryś z obecnych monitorów — po odpięciu monitora (stacja dokująca)
-//! okno nie ląduje poza ekranem, tylko tam, gdzie postawi je system. Zmaksymalizowane: zapamiętana zostaje poprzednia
-//! wielkość zwykłego okna (po odmaksymalizowaniu wraca do niej). Wartości w pikselach fizycznych (jak podaje system).
+//! File `okno.json` next to the database, written when the window closes, read at startup (setup). No
+//! tauri-plugin-window-state: its build dependency (tauri-plugin ≥ 2.4 → latest) would bump all of Tauri when added
+//! (wry 0.58, webkit2gtk 3). The position is restored only when the window overlaps one of the current monitors — after
+//! a monitor is unplugged (docking station) the window does not land off-screen but where the system puts it. Maximised:
+//! the previous normal size is kept (un-maximising returns to it). Values in physical pixels (as the system reports).
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -27,8 +27,8 @@ fn read(file: &Path) -> Option<State> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }
 
-/// Czy okno (x, y, w, h) pokazuje na monitorze (mx, my, mw, mh) dość, żeby je złapać: co najmniej 120 × 40 px
-/// wspólnej części, i to od górnej krawędzi okna (pasek tytułu) — samo dolne 40 px nad ekranem się nie liczy.
+/// Whether the window (x, y, w, h) shows enough on monitor (mx, my, mw, mh) to grab it: at least 120 × 40 px in common,
+/// starting from the window's top edge (title bar) — only the bottom 40 px above the screen does not count.
 pub fn visible_on(s: &State, mx: i32, my: i32, mw: u32, mh: u32) -> bool {
     let (l, r) = (s.x.max(mx), (s.x + s.w as i32).min(mx + mw as i32));
     let top_in = s.y >= my && s.y + 40 <= my + mh as i32;
@@ -45,7 +45,7 @@ pub fn restore(win: &tauri::Window, file: &Path) {
     if monitors.iter().any(|m| visible_on(&s, m.position().x, m.position().y, m.size().width, m.size().height)) {
         let _ = win.set_position(tauri::PhysicalPosition::new(s.x, s.y));
     } else {
-        eprintln!("okno: zapisane położenie ({}, {}) poza obecnymi monitorami — położenie systemowe", s.x, s.y);
+        eprintln!("window: saved position ({}, {}) outside current monitors — system position", s.x, s.y);
     }
     if s.max {
         let _ = win.maximize();
@@ -53,7 +53,7 @@ pub fn restore(win: &tauri::Window, file: &Path) {
 }
 
 pub fn save(win: &tauri::Window, file: &Path) {
-    // zminimalizowane — system podaje położenie umowne (np. -32000 na Windows): zostaje poprzedni zapis
+    // minimised — the system reports a dummy position (e.g. -32000 on Windows): keep the previous record
     if win.is_minimized().unwrap_or(false) {
         return;
     }
@@ -67,7 +67,7 @@ pub fn save(win: &tauri::Window, file: &Path) {
     };
     if let Ok(text) = serde_json::to_string(&s) {
         if let Err(e) = std::fs::write(file, text) {
-            eprintln!("okno: zapis {}: {e}", file.display());
+            eprintln!("window: writing {}: {e}", file.display());
         }
     }
 }
@@ -77,21 +77,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn na_ekranie_czy_poza() {
+    fn on_screen_or_off() {
         let s = |x, y| State { x, y, w: 1500, h: 900, max: false };
-        // monitor 1920×1080 w (0,0)
+        // monitor 1920×1080 at (0,0)
         assert!(visible_on(&s(100, 100), 0, 0, 1920, 1080));
-        assert!(visible_on(&s(1700, 100), 0, 0, 1920, 1080), "prawie za prawą krawędzią, ale 220 px widać");
-        assert!(!visible_on(&s(1850, 100), 0, 0, 1920, 1080), "widać tylko 70 px — za mało");
-        assert!(!visible_on(&s(2000, 100), 0, 0, 1920, 1080), "na odpiętym drugim monitorze");
-        assert!(!visible_on(&s(100, -500), 0, 0, 1920, 1080), "pasek tytułu nad ekranem");
-        assert!(!visible_on(&s(100, 1060), 0, 0, 1920, 1080), "pasek tytułu pod ekranem");
-        // drugi monitor po prawej (1920,0) — okno na nim
+        assert!(visible_on(&s(1700, 100), 0, 0, 1920, 1080), "almost past the right edge, but 220 px visible");
+        assert!(!visible_on(&s(1850, 100), 0, 0, 1920, 1080), "only 70 px visible — too little");
+        assert!(!visible_on(&s(2000, 100), 0, 0, 1920, 1080), "on an unplugged second monitor");
+        assert!(!visible_on(&s(100, -500), 0, 0, 1920, 1080), "title bar above the screen");
+        assert!(!visible_on(&s(100, 1060), 0, 0, 1920, 1080), "title bar below the screen");
+        // second monitor on the right (1920,0) — window on it
         assert!(visible_on(&s(2000, 100), 1920, 0, 2560, 1440));
     }
 
     #[test]
-    fn zapis_odczyt() {
+    fn write_read() {
         let dir = std::env::temp_dir().join(format!("okno-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join(FILE);
@@ -99,7 +99,7 @@ mod tests {
         std::fs::write(&f, serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(read(&f), Some(s));
         std::fs::write(&f, "{zepsuty").unwrap();
-        assert_eq!(read(&f), None, "uszkodzony plik — bez odtwarzania, nie błąd");
+        assert_eq!(read(&f), None, "damaged file — no restore, not an error");
         std::fs::remove_file(&f).unwrap();
         std::fs::remove_dir(&dir).unwrap();
     }

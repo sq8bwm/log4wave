@@ -1,20 +1,21 @@
-# Wyniki kompilacji
+# Build output
 /app/src-tauri/target/
 /target/
 /app/src-tauri/gen/schemas/
-# Hamlib (rigctld) do instalatora Windows — pobierany przy budowaniu (.github/workflows/release.yml)
+# Hamlib (rigctld) for the Windows installer — downloaded during the build (.github/workflows/release.yml)
 /app/src-tauri/hamlib/
 node_modules/
 
-# Prywatne — nigdy do repozytorium (uwaga: w .gitignore komentarz tylko od początku wiersza)
-# kopia prawdziwego logu (testy synchronizacji)
+# Private — never in the repository (note: in .gitignore a comment only works at the start of a line)
+# copy of a real log (sync tests)
 /dane-proby/
-# wycinek prawdziwego logu (makieta; publiczne dane przykładowe: frontend/sample-data.js)
+# excerpt of a real log (mock-up; public sample data: frontend/sample-data.js)
 /frontend/data.js
-# notatki projektowe z adresami i szczegółami pracy
+# project notes with addresses and work details
 /WIZJA.md
 /do-sesji-*.md
 *.sqlite
 *.sqlite-*
 *.sqlite.gz
 logger.log
+__pycache__/

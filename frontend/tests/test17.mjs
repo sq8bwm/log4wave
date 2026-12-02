@@ -4,17 +4,17 @@ const puppeteer = require("puppeteer-core");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // testy sprawdzają polskie teksty
+await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // the tests check Polish UI texts
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(new URL("../index.html", import.meta.url).href);
 const dur = () => p.$eval("#qdur", e => e.value);
 await p.type("#call", "SP9DBL"); await p.keyboard.press("Tab");
-console.log("Tab z pola znaku trafia w:", await p.evaluate(() => document.activeElement.id), "(pola czasu pominięte)");
-await sleep(2200); console.log("biegnie:", await dur());
-await p.click("#qdur"); await sleep(1100); console.log("pojedynczy klik na Trwanie — nie zeruje:", await dur());
-await p.click("#qdur", { clickCount: 2 }); await sleep(100); console.log("dwuklik na Trwanie → od nowa:", await dur());
-await sleep(2200); await p.click("#qtime", { clickCount: 2 }); await sleep(100); console.log("dwuklik na Od → od nowa:", await dur(), "| fokus:", await p.evaluate(() => document.activeElement.id));
+console.log("Tab from the callsign field lands on:", await p.evaluate(() => document.activeElement.id), "(time fields skipped)");
+await sleep(2200); console.log("running:", await dur());
+await p.click("#qdur"); await sleep(1100); console.log("single click on Duration — no reset:", await dur());
+await p.click("#qdur", { clickCount: 2 }); await sleep(100); console.log("double click on Duration → restart:", await dur());
+await sleep(2200); await p.click("#qtime", { clickCount: 2 }); await sleep(100); console.log("double click on From → restart:", await dur(), "| focus:", await p.evaluate(() => document.activeElement.id));
 await p.click("#live"); await p.$eval("#qtime", e => e.focus()); await p.keyboard.type("1234");
-console.log("tryb ręczny: pole Od edytowalne:", await p.$eval("#qtime", e => !e.readOnly && e.tabIndex === 0));
-console.log("błędy strony:", errors.length ? errors : "brak");
+console.log("manual mode: From field editable:", await p.$eval("#qtime", e => !e.readOnly && e.tabIndex === 0));
+console.log("page errors:", errors.length ? errors : "none");
 await b.close();

@@ -1,26 +1,26 @@
-# Propozycje icons Log4Wave
+# Log4Wave icon proposals
 
-**DECYZJA 29.11.2026 (Marek: „tak zostawiamy”): w programie `knob-k20s` — line 20 px, krótsza od zewnątrz (5 px) i od środka (10 px) (Marek: „miałaś rację, że 20 będzie lepsze”;
-wcześniej przez chwilę k24); knob w pasku radia
-przerobiona na wzór icons. Komplet ikon: źródło SVG → PNG 1024 px → `npx @tauri-apps/cli icon … -o <katalog tymczasowy>` (z katalogu
-`aplikacja`), potem podmienić tylko pliki z listy `bundle.icon` + `icon.png`; po podmianie `touch src/main.rs` — inaczej cargo nie
-wbuduje nowej icons okna (nie śledzi plików ikon).**
+**DECISION: the program uses `knob-k20s` — a 20 px line, shortened from the outside (5 px) and from the inside (10 px)
+(20 px turned out better than the briefly used k24); the knob in the radio bar was redrawn to match the icon.
+Full icon set: SVG source → 1024 px PNG → `npx @tauri-apps/cli icon … -o <temporary directory>` (from the `app`
+directory), then replace only the files listed in `bundle.icon` + `icon.png`; after replacing run `touch src/main.rs` —
+otherwise cargo does not embed the new window icon (it does not track icon files).**
 
-Szkice z 29.11.2026, kolory obecnej icons: tło #1e1f22, pierścień gałki #4f9cf0, wskaźnik i waves #f0c674.
-Pliki SVG to źródła, PNG 256 px do obejrzenia; arkusze porównawcze pokazują też rozmiar 32 px (pasek zadań).
+Sketches in the colours of the current icon: background #1e1f22, knob ring #4f9cf0, pointer and waves #f0c674.
+SVG files are the sources, 256 px PNGs are for viewing; the comparison sheets also show the 32 px size (taskbar).
 
-- `0-current` — robocza ikona z gałki (dziś w programie).
-- `knob-k20s` — W PROGRAMIE od 29.11: line 20 px, krótsza z obu stron; arkusz `icons-k20s.png`.
-- `knob-k16`, `knob-k20`, `knob-k24` — current knob odtworzona jako SVG (k16 = current, line 16 px na 256) i z grubszą
-  kreską 20 / 24 px (29.11, Marek: „może w ikonie kreskę minimalnie pogrubić”); arkusz `icons-line.png`.
-- `1-knob-L` — pomysł Marka: wskaźnik gałki zagięty w L (wygląda trochę jak zegar na 3:00).
-- `2-waves-L`, `2b-waves-L`, `2c-waves-L` — pomysł Marka: dwie waves i L (logger). 2b/2c: waves grubsze, w fazie dół–góra–dół–góra,
-  L cieńsze, na środku; 2b z obwódką wokół L (wycina kanciaste dziury — odrzucona), 2c bez obwódki.
-- `3-L-with-wave` — L, którego podstawa jest falą (do dopracowania).
-- `4-knob-with-wave`, `4b`, `4c` — pierścień gałki z falą w środku; 4b/4c: fala od dołu do szczytu (4b — Marek: „chyba najlepsza”,
-  końce dotykają pierścienia; 4c — mniejsza fala z odstępem).
-- `5-log-with-wave` — kartka logu z dwiema liniami i falą.
+- `0-current` — the working icon made from the knob (in the program at that time).
+- `knob-k20s` — IN THE PROGRAM: 20 px line, shortened on both ends; sheet `icons-k20s.png`.
+- `knob-k16`, `knob-k20`, `knob-k24` — the current knob recreated as SVG (k16 = current, 16 px line at 256) and with
+  a thicker 20 / 24 px line (to make the line in the icon slightly bolder); sheet `icons-line.png`.
+- `1-knob-L` — idea: the knob pointer bent into an L (looks a bit like a clock at 3:00).
+- `2-waves-L`, `2b-waves-L`, `2c-waves-L` — idea: two waves and an L (logger). 2b/2c: thicker waves, in phase
+  down–up–down–up, thinner L in the middle; 2b with an outline around the L (cuts angular holes — rejected), 2c without.
+- `3-L-with-wave` — an L whose base is a wave (needs work).
+- `4-knob-with-wave`, `4b`, `4c` — the knob ring with a wave inside; 4b/4c: the wave from the bottom to the top
+  (4b — considered the best, its ends touch the ring; 4c — a smaller wave with a gap).
+- `5-log-with-wave` — a log sheet with two lines and a wave.
 
-Arkusze: `icon-proposals.png` (wszystkie), `icons-4-variants.png`, `icons-2-variants.png`.
-Gotową ikonę generuje się z wybranego SVG: `npx @tauri-apps/cli icon <plik>.png` (1024 px) — zapisuje komplet do
-`app/src-tauri/icons/`.
+Sheets: `icon-proposals.png` (all), `icons-4-variants.png`, `icons-2-variants.png`.
+The final icon is generated from the chosen SVG: `npx @tauri-apps/cli icon <file>.png` (1024 px) — it writes the full set
+to `app/src-tauri/icons/`.

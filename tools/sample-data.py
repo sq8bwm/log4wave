@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Dane przykładowe do makiety dla publicznego repozytorium (25.11): z prywatnego frontend/data.js (wycinek prawdziwego logu)
-robi frontend/sample-data.js — te same godziny, pasma, emisje, kraje i referencje parków (publiczne), ale zmyślone znaki
-(TE + litery z skrótu), imiona i QTH z listy, lokator ucięty do 4 znaków. Bez nazwisk, adresów i komentarzy korespondentów.
+"""Sample data for the mock-up in the public repository: from the private frontend/data.js (an excerpt of a real log)
+builds frontend/sample-data.js — the same times, bands, modes, countries and park references (public), but made-up
+callsigns (TE + letters from a hash), first names and QTH from a list, locator cut to 4 characters. No surnames, addresses
+or comments of the other stations.
 """
 import hashlib, json, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,6 +27,6 @@ for q in qsos:
     out.append(q)
 dst = os.path.join(ROOT, "frontend/sample-data.js")
 with open(dst, "w", encoding="utf-8") as f:
-    f.write("// Dane przykładowe makiety (zmyślone znaki TE…, imiona i QTH; tools/sample-data.py) — do publicznego repozytorium\n")
+    f.write("// Sample data for the mock-up (made-up TE… callsigns, names and QTHs; tools/sample-data.py) — for the public repository\n")
     f.write("const QSOS = " + json.dumps(out, ensure_ascii=False) + ";\n")
-print(f"{dst}: {len(out)} łączności")
+print(f"{dst}: {len(out)} QSOs")

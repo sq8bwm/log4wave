@@ -1,33 +1,35 @@
 #!/usr/bin/env python3
-"""Atrapa Wavelog REST API v2 — do testów synchronizacji loggera bez dotykania prawdziwego serwera.
+"""Wavelog REST API v2 mock — for testing the logger's sync without touching a real server.
 
-Odtwarza zachowanie z kodu Waveloga (master ca2ed3d, 7.11.2026; specyfikacja z 19.11.2026), łącznie z pułapkami:
-- Authorization: Bearer wl2_…; zakresy <zasób>:read|write|delete; GET /api/v2/token bez zakresu,
-- GET /api/v2/station (wszystkie stacje użytkownika, bez stronicowania),
-- POST /api/v2/station (jak Station_resource::create z dev 23.11: wymagane name, callsign, dxcc, cq, itu → 400; identyczna →
-  409; token klubowy poniżej oficera (poziom 9) → 403 insufficient_club_permission; nowa NIE trafia do logbooka),
-- GET /api/v2/logbook, PATCH /api/v2/logbook/{id} {station_ids: [...]} (pełna lista; klub — też tylko oficer),
-- PATCH /api/v2/station/{id} (name, city, …; klub — tylko oficer),
-- GET /api/v2/qso?format=adif: rosnąco po numerze, {exported, lastfetchedid, adif} z polami wysyłek/potwierdzeń
-  (lotw_qsl_sent, qrzcom_qso_upload_status… — w atrapie ustawiane przez /__test/edit); /__test/noadif — serwer bez ADIF (400),
-- GET /api/v2/qso: station_id (lista), callsign, qso_since/qso_until, since_id, page/per_page (max 5000, domyślnie 50),
-  kolejność JSON: qso_date DESC, id DESC; meta: page, per_page, count, total, total_pages, has_more,
-- POST /api/v2/qso: pojedyncza łączność z pól najwyższego poziomu + station_profile_id → 201 z łącznością;
-  duplikat (znak, minuta, pasmo, emisja główna, stacja) → 400 validation_error BEZ numeru istniejącej,
-  freq: liczba całkowita / tekst cyfr = Hz; tekst z kropką („14.074”) czytany jak Hz (14 Hz — pułapka),
-  my_* i station_callsign zawsze ze stacji,
-- PATCH /api/v2/qso/{id}: tylko podane pola; freq jako liczba zmiennoprzecinkowa JSON → 0 (pułapka),
-  zmiana qso_date+time_on ustawia time_off = time_on, jeśli time_off nie podano,
-- DELETE /api/v2/qso/{id}: twarde usunięcie, 204,
-- limit zapytań (opcja --limit N): N zapytań na 60 s na token i zasób → 429 + Retry-After.
+Reproduces the behaviour of the Wavelog code (master ca2ed3d, 7.11.2026; specification of 19.11.2026), traps included:
+- Authorization: Bearer wl2_…; scopes <resource>:read|write|delete; GET /api/v2/token needs no scope,
+- GET /api/v2/station (all of the user's stations, no paging),
+- POST /api/v2/station (like Station_resource::create in dev 23.11: name, callsign, dxcc, cq, itu required → 400;
+  identical → 409; club token below officer (level 9) → 403 insufficient_club_permission; the new one is NOT added to
+  a logbook),
+- GET /api/v2/logbook, PATCH /api/v2/logbook/{id} {station_ids: [...]} (full list; club — officer only too),
+- PATCH /api/v2/station/{id} (name, city, …; club — officer only),
+- GET /api/v2/qso?format=adif: ascending by id, {exported, lastfetchedid, adif} with upload/confirmation fields
+  (lotw_qsl_sent, qrzcom_qso_upload_status… — set in the mock through /__test/edit); /__test/noadif — server without
+  ADIF (400),
+- GET /api/v2/qso: station_id (list), callsign, qso_since/qso_until, since_id, page/per_page (max 5000, default 50),
+  JSON order: qso_date DESC, id DESC; meta: page, per_page, count, total, total_pages, has_more,
+- POST /api/v2/qso: a single QSO from top-level fields + station_profile_id → 201 with the QSO;
+  duplicate (callsign, minute, band, main mode, station) → 400 validation_error WITHOUT the existing id,
+  freq: integer / digit string = Hz; a string with a dot ("14.074") is read as Hz (14 Hz — a trap),
+  my_* and station_callsign always from the station,
+- PATCH /api/v2/qso/{id}: only the given fields; freq as a JSON float → 0 (a trap),
+  changing qso_date+time_on sets time_off = time_on if time_off is not given,
+- DELETE /api/v2/qso/{id}: hard delete, 204,
+- rate limit (option --limit N): N requests per 60 s per token and resource → 429 + Retry-After.
 
-Sterowanie testami (bez tokenu): POST /__test/reset|seed|edit|delete, GET /__test/state, GET /__test/log.
+Test control (no token): POST /__test/reset|seed|edit|delete, GET /__test/state, GET /__test/log.
 
-- token klubowy członka poniżej oficera (club_level < 9, member=ZNAK — twórca tokenu): jak Qso_resource z dev (od 3.1):
-  lista i pojedyncza łączność tylko z OPERATOR = member (cudza → 404), POST zawsze z operatorem member; token klubowy
-  oficera: operator z programu, pusty albo równy znakowi stacji → member,
+- club token of a member below officer (club_level < 9, member=CALL — the token's creator): like Qso_resource in dev
+  (since 3.1): list and single QSO only with OPERATOR = member (someone else's → 404), POST always with operator member;
+  officer's club token: operator from the program, empty or equal to the station callsign → member,
 
-Uruchomienie: mock.py --port 18080 --token wl2_<40 hex>=SQ8BWM:1[:zakresy,…,club_level=5,member=SQ8BWA] [--limit 10]
+Run: mock.py --port 18080 --token wl2_<40 hex>=SQ8BWM:1[:scopes,…,club_level=5,member=SQ8BWA] [--limit 10]
 """
 import argparse, json, re, threading, time
 from collections import defaultdict, deque
@@ -37,18 +39,18 @@ from urllib.parse import urlparse, parse_qs
 LOCK = threading.Lock()
 STATE = {"stations": [], "qsos": [], "next_id": 1, "next_station": 1, "logbooks": []}
 TOKENS = {}          # token -> {"owner", "user_id", "scopes"}
-# /lookup: callbook serwera (jak HamQTH przez Wavelog); image domyślny HamQTH — do odfiltrowania po stronie loggera
+# /lookup: the server's callbook (like HamQTH through Wavelog); HamQTH default image — to be filtered out by the logger
 CALLBOOK = {
     "SP9JMP": {"callsign": "SP9JMP", "name": "Janek", "city": "Kraków", "gridsquare": "KN09XX", "cqz": "15", "ituz": "28",
                "email": "sp9jmp@example.org", "image": "https://www.hamqth.com/userfiles/s/sp/sp9jmp.jpg"},
     "SQ5RJA": {"callsign": "SQ5RJA", "name": "Rysiek", "city": "Łódź", "gridsquare": "JO91RS", "cqz": "15", "ituz": "28",
                "image": "https://www.hamqth.com/images/default/hexbeam1.png"},
 }
-LIMIT = None         # zapytań na WINDOW s na (token, zasób)
+LIMIT = None         # requests per WINDOW s per (token, resource)
 WINDOW = 60
 CALLS = defaultdict(deque)
-LOOKUPS = []         # znaki z /lookup (test pamięci wyników po stronie loggera)
-LOG = []             # (metoda, ścieżka, status) — do sprawdzania w testach
+LOOKUPS = []         # callsigns from /lookup (tests the logger's result cache)
+LOG = []             # (method, path, status) — checked by tests
 
 QSO_FIELDS = ["call", "band", "band_rx", "rst_sent", "rst_rcvd", "gridsquare", "name", "comment", "notes", "qth", "prop_mode",
               "sat_name", "sat_mode", "sota_ref", "pota_ref", "wwff_ref", "iota", "sig", "sig_info", "darc_dok", "state", "cnty",
@@ -76,7 +78,7 @@ def fmt_qso(q):
 
 
 def parse_freq(v, from_json_float_patch=False):
-    """Jak Logbook_model::parse_frequency: tylko int albo tekst; float z JSON w PATCH → 0."""
+    """Like Logbook_model::parse_frequency: only int or string; a JSON float in PATCH → 0."""
     if from_json_float_patch and isinstance(v, float):
         return 0
     if isinstance(v, bool) or v is None:
@@ -89,7 +91,7 @@ def parse_freq(v, from_json_float_patch=False):
         return 0
     num, suf = float(m.group(1)), m.group(2)
     mult = {"": 1, "K": 1e3, "M": 1e6, "G": 1e9}[suf]
-    return int(num * mult)   # „14.074” bez przyrostka = 14 Hz (pułapka z prawdziwego Waveloga)
+    return int(num * mult)   # "14.074" without a suffix = 14 Hz (a trap from the real Wavelog)
 
 
 def norm_date(d, t):
@@ -141,8 +143,8 @@ class H(BaseHTTPRequestHandler):
         parts = path[len("/api/v2"):].strip("/").split("/") if path != "/api/v2" else []
         resource = parts[0] if parts else ""
         if resource in ("", "status"):
-            return self.send(200, {"data": {"name": "Wavelog API (atrapa)", "status": "ok"}, "meta": {}})
-        # uwierzytelnienie
+            return self.send(200, {"data": {"name": "Wavelog API (mock)", "status": "ok"}, "meta": {}})
+        # authentication
         m = re.match(r"^Bearer\s+(\S+)$", self.headers.get("Authorization", ""), re.I)
         token = m.group(1) if m else self.headers.get("X-API-Key")
         if not token:
@@ -150,7 +152,7 @@ class H(BaseHTTPRequestHandler):
         if not re.match(r"^wl2_[0-9a-f]{40}$", token) or token not in TOKENS:
             return self.send(*api_error("invalid_token", "Invalid or revoked token", 401))
         tok = TOKENS[token]
-        # limit zapytań
+        # rate limit
         if LIMIT:
             key = (token, resource)
             now = time.time()
@@ -177,7 +179,7 @@ class H(BaseHTTPRequestHandler):
         with LOCK:
             mine = [s for s in STATE["stations"] if s["user_id"] == tok["user_id"]]
             mine_ids = {s["id"] for s in mine}
-            if resource == "lookup":            # jak Lookup_resource.php: zawsze 200; callbook — z CALLBOOK albo błąd
+            if resource == "lookup":            # like Lookup_resource.php: always 200; callbook — from CALLBOOK or an error
                 call = (q.get("callsign") or "").upper()
                 if not call:
                     return self.send(*api_error("bad_request", "callsign required", 400))
@@ -224,7 +226,7 @@ class H(BaseHTTPRequestHandler):
                         if k in b:
                             stn[k] = b[k]
                     return self.send(200, {"data": stn, "meta": {}})
-                return self.send(*api_error("method_not_allowed", "not in atrapa", 405))
+                return self.send(*api_error("method_not_allowed", "not in mock", 405))
             if resource == "logbook":
                 if club is not None and club < 9:
                     return self.send(*officer_only())
@@ -241,9 +243,9 @@ class H(BaseHTTPRequestHandler):
                         return self.send(*api_error("validation_error", "station_ids must be your station ids", 400))
                     lb["station_ids"] = list(ids)
                     return self.send(200, {"data": fmt(lb), "meta": {}})
-                return self.send(*api_error("method_not_allowed", "not in atrapa", 405))
+                return self.send(*api_error("method_not_allowed", "not in mock", 405))
             # --- qso ---
-            # członek klubu poniżej oficera widzi i zmienia tylko własne łączności (Qso_resource: is_restricted_club_member)
+            # a club member below officer sees and changes only their own QSOs (Qso_resource: is_restricted_club_member)
             self.only_op = tok.get("member") if club is not None and club < 9 else None
             self.tok = tok
             if method == "GET" and len(parts) == 1:
@@ -296,7 +298,7 @@ class H(BaseHTTPRequestHandler):
         fmt = q.get("format") or "json"
         if fmt not in ("json", "adif") or (fmt == "adif" and STATE.get("noadif")):
             return self.send(*api_error("validation_error", f'Unknown format "{fmt}". Allowed: json', 400))
-        if fmt == "adif":   # jak respond_qsos: rosnąco po numerze, lastfetchedid = największy numer
+        if fmt == "adif":   # like respond_qsos: ascending by id, lastfetchedid = the highest id
             rows.sort(key=lambda x: x["id"])
             per = min(int(q.get("per_page") or 1000), 5000)
             chunk = rows[:per]
@@ -322,7 +324,7 @@ class H(BaseHTTPRequestHandler):
         if st is None:
             return self.send(*api_error("forbidden", "station_profile_id does not belong to the API key owner", 403))
         if "qsos" in b:
-            return self.send(*api_error("validation_error", "bulk not implemented in atrapa", 400))
+            return self.send(*api_error("validation_error", "bulk not implemented in mock", 400))
         missing = [f for f in ("call", "band", "mode", "qso_date", "time_on") if not b.get(f)]
         if missing:
             return self.send(*api_error("validation_error", "Missing required fields", 400, {"missing": missing}))
@@ -348,14 +350,14 @@ class H(BaseHTTPRequestHandler):
         for f in QSO_FIELDS:
             if f not in ("call", "band") and f in b:
                 rec[f] = b[f]
-        # force_club_operator: token klubowy — pusty operator albo równy znakowi stacji → twórca tokenu; członek → zawsze on
+        # force_club_operator: club token — empty operator or equal to the station callsign → the token's creator; member → always them
         member = getattr(self, "tok", {}).get("member")
         if member:
             if not rec.get("operator") or str(rec["operator"]).upper() == st["callsign"].upper():
                 rec["operator"] = member
             if getattr(self, "only_op", None):
                 rec["operator"] = member
-        if "distance" in b:   # jak Wavelog: import bierze liczbę; JSON GET jej nie zwraca (tylko lista ADIF i stan atrapy)
+        if "distance" in b:   # like Wavelog: import takes the number; JSON GET does not return it (only the ADIF list and the mock state)
             rec["distance"] = b["distance"]
         STATE["next_id"] += 1
         STATE["qsos"].append(rec)
@@ -377,7 +379,7 @@ class H(BaseHTTPRequestHandler):
         if "freq" in b:
             rec["freq"] = parse_freq(b["freq"], from_json_float_patch=True)
         if "mode" in b:
-            mode = str(b["mode"])          # bez zmiany wielkości liter (jak w Wavelogu)
+            mode = str(b["mode"])          # case unchanged (as in Wavelog)
             main = SUBMODES.get(mode, mode)
             rec["mode"], rec["submode"] = main, (mode if main != mode else "")
         if "tx_pwr" in b:
@@ -399,25 +401,25 @@ class H(BaseHTTPRequestHandler):
             if path == "/__test/reset":
                 STATE.update({"stations": [], "qsos": [], "next_id": 1, "next_station": 1, "logbooks": []}); LOG.clear(); CALLS.clear()
                 return self.send(200, {"ok": True})
-            if path == "/__test/seed":          # {"stations":[...], "qsos":[...]} — pola jak w Wavelogu
+            if path == "/__test/seed":          # {"stations":[...], "qsos":[...]} — fields as in Wavelog
                 for s in b.get("stations", []):
                     STATE["stations"].append(s)
                 for lb in b.get("logbooks", []):      # {"id", "user_id", "name", "active", "station_ids"}
                     STATE["logbooks"].append(lb)
-                for x in b.get("qsos", []):          # z „id” (zrzut /__test/state) numer zostaje — powiązania przetrwają restart
+                for x in b.get("qsos", []):          # with "id" (a /__test/state dump) the id is kept — links survive a restart
                     x = dict(x)
                     if "id" not in x:
                         x["id"] = STATE["next_id"]
                     STATE["next_id"] = max(STATE["next_id"], x["id"] + 1)
                     STATE["qsos"].append(x)
                 return self.send(200, {"stations": len(STATE["stations"]), "qsos": len(STATE["qsos"]), "next_id": STATE["next_id"]})
-            if path == "/__test/edit":          # {"id":…, pola…} — zmiana „w Wavelogu” bez śladu (jak prawdziwy)
+            if path == "/__test/edit":          # {"id":…, fields…} — a change "in Wavelog" without a trace (like the real one)
                 rec = next((x for x in STATE["qsos"] if x["id"] == b["id"]), None)
                 if not rec:
                     return self.send(404, {"ok": False})
                 rec.update({k: v for k, v in b.items() if k != "id"})
                 return self.send(200, {"ok": True})
-            if path == "/__test/delstation":   # usunięcie stacji w Wavelogu (przez stronę) — razem z jej łącznościami
+            if path == "/__test/delstation":   # deleting a station in Wavelog (through the web UI) — together with its QSOs
                 STATE["stations"] = [x for x in STATE["stations"] if x["id"] != b["id"]]
                 STATE["qsos"] = [x for x in STATE["qsos"] if x["station_id"] != b["id"]]
                 return self.send(200, {"ok": True})
@@ -434,21 +436,21 @@ def main():
     global LIMIT, WINDOW
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=18080)
-    ap.add_argument("--token", action="append", default=[], help="wl2_…=ZNAK:user_id[:zakresy po przecinku]")
+    ap.add_argument("--token", action="append", default=[], help="wl2_…=CALL:user_id[:comma-separated scopes]")
     ap.add_argument("--limit", type=int, default=None)
-    ap.add_argument("--window", type=int, default=60, help="okno limitu w sekundach")
+    ap.add_argument("--window", type=int, default=60, help="rate limit window in seconds")
     a = ap.parse_args()
     LIMIT, WINDOW = a.limit, a.window
     for t in a.token:
         tok, rest = t.split("=", 1)
-        parts = rest.split(":", 2)   # zakresy same mają dwukropki (qso:read,…)
+        parts = rest.split(":", 2)   # scopes contain colons themselves (qso:read,…)
         scopes = parts[2].split(",") if len(parts) > 2 else ["qso:read", "qso:write", "qso:delete", "station:read"]
-        club = next((int(x.split("=")[1]) for x in scopes if x.startswith("club_level=")), None)   # token klubowy: poziom członka
-        member = next((x.split("=")[1].upper() for x in scopes if x.startswith("member=")), None)   # twórca tokenu klubowego
+        club = next((int(x.split("=")[1]) for x in scopes if x.startswith("club_level=")), None)   # club token: member level
+        member = next((x.split("=")[1].upper() for x in scopes if x.startswith("member=")), None)   # creator of the club token
         TOKENS[tok] = {"owner": parts[0], "user_id": int(parts[1]), "scopes": [x for x in scopes if "=" not in x], "club_level": club,
                        "member": member}
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
-    print(f"atrapa Waveloga na http://127.0.0.1:{a.port}", flush=True)
+    print(f"Wavelog mock at http://127.0.0.1:{a.port}", flush=True)
     srv.serve_forever()
 
 

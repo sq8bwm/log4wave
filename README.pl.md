@@ -81,6 +81,8 @@ Instalatory dla wszystkich systemów buduje też GitHub Actions (`.github/workfl
 
 ## Struktura
 
+Kod, komentarze i opisy zmian są po angielsku (starsze opisy zmian — po polsku).
+
 - `app/src-tauri/` — część systemowa (Rust, Tauri 2): baza, synchronizacja, CAT, UDP, cluster, mapa, katalogi.
 - `app/ui/` — okno (HTML/JS); źródło w `frontend/` (działa też w przeglądarce, na danych przykładowych).
 - `frontend/tests/` — testy okna (Chrome bez okna, `npm install` w tym katalogu, potem `run.sh`); zrzut do README:

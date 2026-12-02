@@ -1,12 +1,12 @@
-//! Spoty z serwisów programów (1.12.2026, Marek: „spoty z llota.app … pewnie też pota.app … oraz wwff.co/dx-cluster; do wyboru,
-//! w menu i w menu pod prawym myszki”): aktywacje często nie trafiają na DX Cluster (llota.app — „spoty nie wchodzą
-//! automatycznie na DX Cluster”, SQ9SZ w Guru-RF/OpenX6X00#81). Publiczne listy JSON, bez logowania:
-//!   POTA   https://api.pota.app/spot/activator        (spotTime UTC bez strefy, frequency w kHz jako tekst)
+//! Spots from the award programmes' services (selectable in the menu and the right-click menu): activations often do not
+//! reach the DX Cluster (llota.app spots "do not go to the DX Cluster automatically", Guru-RF/OpenX6X00#81). Public JSON
+//! lists, no login:
+//!   POTA   https://api.pota.app/spot/activator        (spotTime UTC without a zone, frequency in kHz as text)
 //!   WWFF   https://spots.wwff.co/static/spots.json     (spot_time — Unix, frequency_khz)
-//!   LLOTA  https://llota.app/api/spots                 (frequency w kHz albo MHz — jak formatFrequency strony; is_active=false — QRT)
-//! Co 60 s każde włączone źródło; do okna zdarzenia „dxc” {type: "spot", …, source: "POTA"} — ta sama lista co DX Cluster
-//! (dxcluster.rs), referencja i nazwa w komentarzu („POTA US-0619 Allegheny National Forest · …”), więc kliknięcie spotu wpisuje
-//! referencję jak dla spotu z clustra. Wysyłane tylko nowe i zmienione (klucz: źródło + znak + referencja).
+//!   LLOTA  https://llota.app/api/spots                 (frequency in kHz or MHz — like the site's formatFrequency; is_active=false — QRT)
+//! Every enabled source every 60 s; to the window as "dxc" events {type: "spot", …, source: "POTA"} — the same list as the
+//! DX Cluster (dxcluster.rs), reference and name in the comment ("POTA US-0619 Allegheny National Forest · …"), so clicking
+//! the spot fills in the reference as for a cluster spot. Only new and changed spots are sent (key: source + call + reference).
 use crate::dxcluster::Emit;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ pub const WWFF_URL: &str = "https://spots.wwff.co/static/spots.json";
 pub const LLOTA_URL: &str = "https://llota.app/api/spots";
 const EVERY: Duration = Duration::from_secs(60);
 
-/// Spot w postaci zdarzenia „dxc” (jak dxcluster.rs) + źródło.
+/// Spot as a "dxc" event (like dxcluster.rs) + source.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spot {
     pub source: &'static str,
@@ -39,7 +39,7 @@ pub struct Spot {
     pub name: String,
     pub comment: String,
     pub spotter: String,
-    /// UTC „YYYY-MM-DDTHH:MM”
+    /// UTC "YYYY-MM-DDTHH:MM"
     pub when: String,
     pub grid: Option<String>,
 }
@@ -71,7 +71,7 @@ fn f(v: &Value) -> Option<f64> {
         _ => None,
     }
 }
-/// ISO (z „Z” albo bez — UTC) albo znacznik Unix → „YYYY-MM-DDTHH:MM”
+/// ISO (with or without "Z" — UTC) or a Unix timestamp → "YYYY-MM-DDTHH:MM"
 fn when(v: &Value) -> String {
     if let Some(n) = v.as_i64() {
         return chrono::DateTime::from_timestamp(n, 0).map(|d| d.format("%Y-%m-%dT%H:%M").to_string()).unwrap_or_default();
@@ -104,7 +104,7 @@ pub fn parse_llota(v: &Value) -> Vec<Spot> {
     let list = v.as_array().cloned().or_else(|| v["data"].as_array().cloned()).or_else(|| v["spots"].as_array().cloned()).unwrap_or_default();
     list.iter().filter(|x| !matches!(x["is_active"], Value::Bool(false)) && x["is_active"].as_i64() != Some(0)).filter_map(|x| {
         let fq = f(&x["frequency"])?;
-        // ostatni wpis historii (komentarz, spotujący)
+        // latest history entry (comment, spotter)
         let last = x["history"].as_array().and_then(|h| h.iter().max_by_key(|e| s(&e["timestamp"])).cloned()).unwrap_or(Value::Null);
         Some(Spot {
             source: "LLOTA", call: s(&x["callsign"]).to_uppercase(), freq_khz: if fq < 1000.0 { fq * 1000.0 } else { fq }, mode: s(&x["mode"]),
@@ -127,7 +127,7 @@ fn fetch(url: &str) -> Result<Value, String> {
         .map_err(|e| format!("{url}: {e}"))
 }
 
-/// Adresy do testów (atrapy): LOGGER_SPOTS_POTA / _WWFF / _LLOTA.
+/// Addresses for tests (mocks): LOGGER_SPOTS_POTA / _WWFF / _LLOTA.
 fn url(env: &str, default: &'static str) -> String {
     std::env::var(env).unwrap_or_else(|_| default.to_string())
 }
@@ -136,7 +136,7 @@ pub fn start(emit: Emit) -> mpsc::Sender<SrcCfg> {
     let (tx, rx) = mpsc::channel::<SrcCfg>();
     std::thread::spawn(move || {
         let mut cfg = SrcCfg::default();
-        // ostatnio wysłane: (źródło, znak, referencja) → (częstotliwość, czas) — tylko nowe i zmienione do okna
+        // last sent: (source, call, reference) → (frequency, time) — only new and changed ones go to the window
         let mut seen: HashMap<(&'static str, String, String), (u64, String)> = HashMap::new();
         let mut errs: HashMap<&'static str, String> = HashMap::new();
         loop {
@@ -153,7 +153,7 @@ pub fn start(emit: Emit) -> mpsc::Sender<SrcCfg> {
                 match fetch(&u) {
                     Ok(v) => {
                         if errs.remove(name).is_some() {
-                            eprintln!("spoty {name}: znowu działa");
+                            eprintln!("spots {name}: working again");
                         }
                         let list = parse(&v);
                         let keys: Vec<_> = list.iter().map(|p| (name, p.call.clone(), p.reference.clone())).collect();
@@ -170,14 +170,14 @@ pub fn start(emit: Emit) -> mpsc::Sender<SrcCfg> {
                     }
                     Err(e) => {
                         if errs.get(name) != Some(&e) {
-                            eprintln!("spoty {name}: {e}");
+                            eprintln!("spots {name}: {e}");
                             emit(json!({"type": "source", "source": name, "ok": false, "error": e}));
                             errs.insert(name, e);
                         }
                     }
                 }
             }
-            // czekanie do następnego odczytu; nowa konfiguracja — od razu (włączone źródło pobierane bez czekania)
+            // wait for the next fetch; a new configuration — at once (a newly enabled source is fetched without waiting)
             match rx.recv_timeout(EVERY) {
                 Ok(n) => cfg = n,
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -196,11 +196,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pota_wwff_llota_na_spot() {
+    fn pota_wwff_llota_to_spot() {
         let p = parse_pota(&json!([{"activator": "k3es", "frequency": "7064.95", "mode": "CW", "reference": "US-0619",
             "name": "Allegheny National Forest", "spotTime": "2026-12-01T19:35:51", "comments": "539 tnx", "spotter": "WB3DDJ",
             "grid6": "FN01kl", "invalid": null}, {"activator": "X", "frequency": "14000", "invalid": true}]));
-        assert_eq!(p.len(), 1, "invalid pominięty");
+        assert_eq!(p.len(), 1, "invalid skipped");
         let e = p[0].event();
         assert_eq!((e["call"].as_str(), e["freq_khz"].as_f64(), e["time"].as_str(), e["date"].as_str(), e["source"].as_str()),
                    (Some("K3ES"), Some(7064.95), Some("1935"), Some("2026-12-01"), Some("POTA")));
@@ -212,7 +212,7 @@ mod tests {
             "reference_name": "Staw Posmyk", "updated_at": "2026-06-06T10:04:00Z", "is_active": true,
             "history": [{"timestamp": "2026-06-06T10:03:00Z", "comment": "QRV", "spotter_callsign": "SQ8BWM"}]},
             {"callsign": "SP4VIT", "frequency": 7155, "is_active": false}]));
-        assert_eq!(l.len(), 1, "QRT pominięty");
+        assert_eq!(l.len(), 1, "QRT skipped");
         assert_eq!((l[0].call.as_str(), l[0].freq_khz, l[0].spotter.as_str(), l[0].when.as_str()), ("SP8QC/P", 7155.0, "SQ8BWM", "2026-06-06T10:04"));
     }
 }

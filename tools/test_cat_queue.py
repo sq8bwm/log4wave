@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Test strojenia CAT przy wolnym radiu — atrapa rigctld jak wfweb: „F <Hz>” potwierdza od razu („RPRT 0”), ale do radia
-wykonuje po kolei, co CI_V_MS (jak wolne CI-V). Logger naśladuje kręcenie gałką (`logger --cat … --sweep`).
-24.11 Marek: radio przestawiało się długo po strojeniu, nawet po zamknięciu loggera — kolejka poleceń w wfweb.
+"""CAT tuning test with a slow radio — a rigctld mock like wfweb: "F <Hz>" is acknowledged at once ("RPRT 0"), but
+executed on the radio one by one, every CI_V_MS (like slow CI-V). The logger imitates turning the dial
+(`logger --cat … --sweep`). The bug: the radio kept retuning long after tuning, even after the logger was closed —
+a command queue in wfweb.
 
-Sprawdza: ile poleceń „F” czekało naraz w kolejce atrapy (najwyżej), czy radio skończyło na OSTATNIEJ żądanej
-częstotliwości i czy po zakończeniu loggera nic już nie zostało do wykonania. Port testowy 24532 — nigdy prawdziwe radio.
+Checks: how many "F" commands waited in the mock's queue at once (at most), whether the radio ended on the LAST requested
+frequency and whether nothing was left to execute after the logger exited. Test port 24532 — never a real radio.
 """
 import json, os, socket, subprocess, sys, threading, time, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
-# katalog danych programu tymczasowy — test nigdy nie sięga do prawdziwego ~/.local/share (26.11: test bez --db przeniósł
-# prawdziwy katalog danych przy zmianie nazwy na Log4Wave)
-os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-dane.")
+# backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
+os.environ["LOG4WAVE_LANG"] = "pl"
+# temporary program data directory — the test never touches the real ~/.local/share (a test without --db once moved
+# the real data directory during the rename to Log4Wave)
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="logger-test-data.")
 PORT, CI_V_MS = 24532, 250
-# odpowiedź wfweb 0.9.6 (IC-7300, malinka) na \\dump_state — zapisana 27.11; bez zakończenia („done” jest dopiero w Hamlibie 4)
+# wfweb 0.9.6 (IC-7300) reply to \\dump_state, recorded from a real setup; no terminator ("done" only exists in Hamlib 4)
 DUMP_STATE = """1
 3073
 0
@@ -81,13 +84,13 @@ DUMP_STATE = """1
 st = {"freq": 7000000, "asked": 7000000, "echo": False, "queue": [], "maxq": 0, "sets": 0, "lock": threading.Lock(), "stop": False}
 
 
-def radio():   # „radio”: wykonuje kolejkę co CI_V_MS; jak wfweb 0.9.5 — co 1 s odczyt radia nadpisuje pamięć (starą wartością)
+def radio():   # "radio": executes the queue every CI_V_MS; like wfweb 0.9.5 — every 1 s a radio read overwrites the cache (with the old value)
     n = 0
     while not st["stop"]:
         time.sleep(st.get("civ", CI_V_MS) / 1000)
         n += 1
         with st["lock"]:
-            if st.get("stale"):        # odczyt radia PRZED wykonaniem polecenia — pamięć dostaje starą wartość
+            if st.get("stale"):        # radio read BEFORE the command runs — the cache gets the old value
                 st["asked"] = st["freq"]; st["stale_hits"] = st.get("stale_hits", 0) + (1 if st["queue"] else 0)
             if st["queue"]:
                 st["freq"] = st["queue"].pop(0)
@@ -102,35 +105,35 @@ def client(c):
                 st["queue"].append(int(cmd[2:])); st["sets"] += 1; st["asked"] = int(cmd[2:])
                 st["maxq"] = max(st["maxq"], len(st["queue"]))
                 out = "RPRT 0\n"
-            elif cmd == "f":   # wfweb: od razu żądana (z własnej pamięci); Hamlib: ta, na której stoi radio
+            elif cmd == "f":   # wfweb: the requested one at once (from its own cache); Hamlib: the one the radio is on
                 out = f"{st['asked'] if st['echo'] else st['freq']}\n"
             elif cmd == "m":
                 out = "CW\n500\n"
             elif cmd == "l RFPOWER":
                 out = f"{st.get('pwr', 0.5)}\n"
-            elif cmd.startswith("\\power2mW"):   # radio 100 W: ułamek × 100 000 mW
+            elif cmd.startswith("\\power2mW"):   # 100 W radio: fraction × 100 000 mW
                 out = f"{float(cmd.split()[1]) * 100000:.0f}\n"
             elif cmd.startswith("\\mW2power"):
                 out = f"{int(cmd.split()[1]) / 100000}\n"
             elif cmd.startswith("L RFPOWER "):
                 st["pwr"] = float(cmd.split()[2]); st.setdefault("pwr_sets", []).append(cmd); out = "RPRT 0\n"
-            elif cmd == "\\dump_state":   # zakresy nadawania → lista pasm w oknie (27.11)
+            elif cmd == "\\dump_state":   # TX ranges → band list in the window
                 out = DUMP_STATE if st.get("dump_state", True) else "RPRT -11\n"
             elif cmd == "\\dump_caps":
-                out = "Mfg Name: Atrapa\nModel Name: Wolne CI-V\nRPRT 0\n"
+                out = "Mfg Name: Mock\nModel Name: Slow CI-V\nRPRT 0\n"
             elif cmd.startswith("M "):
                 out = "RPRT 0\n"
-            elif cmd == "\\get_powerstat":   # zasilanie (25.11) — jak wfweb: 0/1
+            elif cmd == "\\get_powerstat":   # power on/off — like wfweb: 0/1
                 out = "1\n" if st.get("pwr_on", True) else "0\n"
             elif cmd.startswith("\\set_powerstat "):
                 st["pwr_on"] = cmd.split()[1] == "1"; st.setdefault("powerstat", []).append(cmd); out = "RPRT 0\n"
-            elif cmd in ("T 1", "T 0"):   # nadawanie (25.11) — z czasem, do sprawdzenia limitu
+            elif cmd in ("T 1", "T 0"):   # transmit — with a timestamp, to check the time limit
                 st.setdefault("ptt", []).append((cmd, time.time())); st["ptt_on"] = cmd == "T 1"; out = "RPRT 0\n"
-            elif cmd == "t":   # stan nadawania (29.11) — jak wfweb: 0/1; „radio_tx” — nadawanie włączone poza loggerem
+            elif cmd == "t":   # transmit state — like wfweb: 0/1; "radio_tx" — transmitting started outside the logger
                 out = ("1" if st.get("ptt_on") or st.get("radio_tx") else "0") + "\n"
-            elif cmd.startswith("\\set_clock "):   # zegar radia (24.11) — zapamiętany do sprawdzenia
+            elif cmd.startswith("\\set_clock "):   # radio clock — remembered for checking
                 st.setdefault("clock", []).append(cmd.split(" ", 1)[1]); out = "RPRT 0\n"
-            elif cmd == "\\get_clock":   # jak poprawiony wfweb: za pierwszym razem RPRT -5, potem HH:MM bez sekund
+            elif cmd == "\\get_clock":   # like the fixed wfweb: RPRT -5 the first time, then HH:MM without seconds
                 st["gets"] = st.get("gets", 0) + 1
                 clk = st.get("clock") or []
                 out = "RPRT -5\n" if st["gets"] == 1 or not clk else f"{clk[-1][:16]}:00.000+00:00\n"
@@ -166,9 +169,9 @@ def ok(c, m):
     fails += 0 if c else 1
 
 
-# 40 kroków po 100 Hz co 25 ms (szybkie kręcenie gałką: 1 s) — ostatnia żądana: 7 003 900 Hz; dwa rodzaje rigctld
-# (echo, CI-V ms, stale): Hamlib i wfweb przy 250 ms; Hamlib przy wolnym radiu (700 ms); wfweb 0.9.5 przy wolnym radiu
-# — pamięć nadpisywana starą wartością radia (jak u Marka 24.11: „wraca do poprzedniej”)
+# 40 steps of 100 Hz every 25 ms (fast dial turning: 1 s) — last requested: 7 003 900 Hz; two kinds of rigctld
+# (echo, CI-V ms, stale): Hamlib and wfweb at 250 ms; Hamlib with a slow radio (700 ms); wfweb 0.9.5 with a slow radio
+# — cache overwritten with the radio's old value (seen in real use: "it jumps back to the previous one")
 for echo, civ, stale in ((False, 250, False), (True, 250, False), (False, 700, False), (True, 1500, True)):
     with st["lock"]:
         st.update({"freq": 7000000, "asked": 7000000, "echo": echo, "civ": civ, "stale": stale, "queue": [], "maxq": 0, "sets": 0})
@@ -180,91 +183,91 @@ for echo, civ, stale in ((False, 250, False), (True, 250, False), (False, 700, F
         freq_late = st["freq"]
     states = [json.loads(l)["data"]["freq_hz"] for l in r.stdout.splitlines() if l.startswith("{") and json.loads(l)["data"].get("type") == "state"]
     back = [b for a, b in zip(states, states[1:]) if b < a]
-    print(f"CI-V {civ} ms, " + ("wfweb (podaje od razu żądaną" + (", pamięć nadpisywana starą)" if stale else ")") if echo else "Hamlib (podaje rzeczywistą)") +
-          f": wysłanych F: {sets}, najdłuższa kolejka: {maxq}, po zamknięciu w kolejce: {left}, radio: {freq} → po 1 s {freq_late}")
-    ok(maxq <= 1, f"najwyżej jedno polecenie naraz w kolejce radia (było {maxq})")
-    ok(left == 0 and freq == freq_late, "po zamknięciu loggera radio już się nie przestawia")
-    ok(freq == 7003900 or (civ > 500 and freq_late == 7003900), f"radio na ostatniej żądanej częstotliwości (7003900): {freq} → {freq_late}")
-    ok(sets <= 2, f"przy sekundzie kręcenia do radia najwyżej 2 polecenia (po przerwie / co 1,5 s): {sets}")
-    ok(not back and (not states or states[-1] == 7003900), f"okno nie cofa się do starszej częstotliwości (odczyty do okna: {states})")
+    print(f"CI-V {civ} ms, " + ("wfweb (reports the requested one at once" + (", cache overwritten with the old one)" if stale else ")") if echo else "Hamlib (reports the actual one)") +
+          f": F sent: {sets}, longest queue: {maxq}, left in queue after exit: {left}, radio: {freq} → after 1 s {freq_late}")
+    ok(maxq <= 1, f"at most one command at a time in the radio queue (was {maxq})")
+    ok(left == 0 and freq == freq_late, "after the logger exits the radio no longer retunes")
+    ok(freq == 7003900 or (civ > 500 and freq_late == 7003900), f"radio on the last requested frequency (7003900): {freq} → {freq_late}")
+    ok(sets <= 2, f"one second of turning sends at most 2 commands to the radio (after a pause / every 1.5 s): {sets}")
+    ok(not back and (not states or states[-1] == 7003900), f"the window does not jump back to an older frequency (reads sent to the window: {states})")
     if stale:
-        ok(st.get("stale_hits", 0) > 0, f"atrapa rzeczywiście podała starą częstotliwość po wysłaniu ({st.get('stale_hits', 0)} razy)")
-# zegar radia: bez opcji — nic; z --set-clock — raz przy połączeniu, format Hamliba, czas UTC komputera
+        ok(st.get("stale_hits", 0) > 0, f"the mock really reported the old frequency after sending ({st.get('stale_hits', 0)} times)")
+# radio clock: without the option — nothing; with --set-clock — once on connect, Hamlib format, computer UTC time
 import datetime, re
 for flag in ([], ["--set-clock", "--clock-mode", "utc"]):
     st["clock"] = []
     st["gets"] = 0
     r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", *flag, "--seconds", "3"], capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "LOGGER_CLOCK_NOW": "1"})   # bez czekania na pierwszą sekundę minuty
+                       env={**os.environ, "LOGGER_CLOCK_NOW": "1"})   # without waiting for the first second of a minute
     ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
     if not flag:
-        ok(st["clock"] == [], f"bez opcji zegar radia nieruszany ({st['clock']})")
+        ok(st["clock"] == [], f"without the option the radio clock is untouched ({st['clock']})")
         continue
     c = st["clock"]
     m = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d{3}\+00", c[0]) if len(c) == 1 else None
     dt = abs((datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S") - datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)).total_seconds()) if m else 999
-    ok(m is not None and dt < 10, f"z opcją: jedno \\set_clock w formacie Hamliba, czas UTC komputera ({c}, różnica {dt:.1f} s)")
+    ok(m is not None and dt < 10, f"with the option: one \\set_clock in Hamlib format, computer UTC time ({c}, difference {dt:.1f} s)")
     ce = [e for e in ev if e.get("type") == "clock"]
-    # czas lokalny: argument z przesunięciem strefy komputera (TZ=Europe/Warsaw → +01 zimą / +02 latem)
+    # local time: the argument carries the computer's zone offset (TZ=Europe/Warsaw → +01 in winter / +02 in summer)
     st["clock"] = []; st["gets"] = 0
     subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--set-clock", "--seconds", "3"], capture_output=True, text=True, timeout=60,
                    env={**os.environ, "LOGGER_CLOCK_NOW": "1", "TZ": "Europe/Warsaw"})
     ok(len(st["clock"]) == 1 and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0[12]", st["clock"][0]) is not None,
-       f"tryb „czas lokalny”: z przesunięciem strefy ({st['clock']})")
+       f"\"local time\" mode: with the zone offset ({st['clock']})")
     ok(ce and ce[0].get("ok") and ce[0].get("verified") is True and st["gets"] >= 2,
-       f"zdarzenie „clock”: ustawiony i sprawdzony przez \\get_clock (po RPRT -5 ponowione; {ce and ce[0].get('read')})")
-# moc z okna: 25 W → \mW2power → L RFPOWER 0.250, a następny odczyt pokazuje 25 W
+       f"\"clock\" event: set and verified with \\get_clock (retried after RPRT -5; {ce and ce[0].get('read')})")
+# power from the window: 25 W → \mW2power → L RFPOWER 0.250, and the next read shows 25 W
 st["pwr"] = 0.5; st["pwr_sets"] = []
 r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--set-power", "25", "--seconds", "2"], capture_output=True, text=True, timeout=60)
 ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
 pw = [e.get("power_w") for e in ev if e.get("type") == "state"]
-# 25 W = 63,75 z 255 → poziom 64 (w górę; wfweb obcina ułamek × 255 — 24.11: zamiast 5 W radio pokazywało 4)
+# 25 W = 63.75 of 255 → level 64 (rounded up; wfweb truncates fraction × 255 — the radio showed 4 W instead of 5 W)
 lv = int(float(st["pwr_sets"][0].split()[2]) * 255) if len(st["pwr_sets"]) == 1 else None
-ok(lv == 64 and pw and round(pw[-1]) == 25, f"moc 25 W → {st['pwr_sets']} (poziom po obcięciu {lv}), odczyt do okna {pw}")
-# nadawanie: pół sekundy → T 1, T 0; bez wyłączenia — limit (--ptt-max-s 5; najmniej 5 s) wyłącza sam
+ok(lv == 64 and pw and round(pw[-1]) == 25, f"power 25 W → {st['pwr_sets']} (level after truncation {lv}), read sent to the window {pw}")
+# transmit: half a second → T 1, T 0; without switching off — the limit (--ptt-max-s 5; minimum 5 s) switches it off
 st["ptt"] = []
 subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--ptt-ms", "500", "--seconds", "2"], capture_output=True, text=True, timeout=60)
 p1 = st["ptt"]
-ok([x[0] for x in p1] == ["T 1", "T 0"] and 0.3 < p1[1][1] - p1[0][1] < 1.5, f"nadawanie 0,5 s: {[(x[0], round(x[1] - p1[0][1], 2)) for x in p1]}")
-# stan nadawania z radia (29.11): radio nadaje bez loggera (mikrofon, WSJT-X) → w zdarzeniu „state” ptt_rig true, potem false
+ok([x[0] for x in p1] == ["T 1", "T 0"] and 0.3 < p1[1][1] - p1[0][1] < 1.5, f"transmit 0.5 s: {[(x[0], round(x[1] - p1[0][1], 2)) for x in p1]}")
+# transmit state from the radio: the radio transmits without the logger (microphone, WSJT-X) → "state" event ptt_rig true, then false
 st["radio_tx"] = True
 r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], capture_output=True, text=True, timeout=60)
 on = [json.loads(l)["data"].get("ptt_rig") for l in r.stdout.splitlines() if l.startswith("{") and json.loads(l)["data"].get("type") == "state"]
 st["radio_tx"] = False
 r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], capture_output=True, text=True, timeout=60)
 off = [json.loads(l)["data"].get("ptt_rig") for l in r.stdout.splitlines() if l.startswith("{") and json.loads(l)["data"].get("type") == "state"]
-ok(on and on[-1] is True and off and off[-1] is False, f"stan nadawania z radia: nadaje {on[-1:]}, nie nadaje {off[-1:]}")
+ok(on and on[-1] is True and off and off[-1] is False, f"transmit state from the radio: transmitting {on[-1:]}, not transmitting {off[-1:]}")
 st["ptt"] = []
 r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--ptt-ms", "0", "--ptt-max-s", "5", "--seconds", "8"], capture_output=True, text=True, timeout=60)
 p2 = st["ptt"]
 ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
 pe = [(e.get("on"), e.get("reason")) for e in ev if e.get("type") == "ptt"]
 ok([x[0] for x in p2] == ["T 1", "T 0"] and 4.5 < p2[1][1] - p2[0][1] < 6.5 and (False, "timeout") in pe,
-   f"zapomniane nadawanie — limit 5 s: {[(x[0], round(x[1] - p2[0][1], 1)) for x in p2]}, zdarzenia {pe}")
-# zasilanie: wyłączone radio widać (zdarzenie „power”), włączenie → \set_powerstat 1 i potem „włączone”
+   f"forgotten transmit — 5 s limit: {[(x[0], round(x[1] - p2[0][1], 1)) for x in p2]}, events {pe}")
+# power: a switched-off radio is visible ("power" event), switching on → \set_powerstat 1 and then "on"
 st["pwr_on"] = False; st["powerstat"] = []
 r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--powerstat", "1", "--seconds", "4"], capture_output=True, text=True, timeout=60)
 ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
 pw = [(e.get("on"), e.get("pending")) for e in ev if e.get("type") == "power"]
 ok(st["powerstat"] == ["\\set_powerstat 1"] and pw and pw[0] == (False, None) and (True, None) in pw,
-   f"zasilanie: wyłączone widać, potem \\set_powerstat 1 → włączone ({st['powerstat']}, zdarzenia {pw})")
-# pasma z radia (27.11): \dump_state jak wfweb — 18 zakresów nadawania (40 m i 80 m po kilka wariantów regionalnych; ogólny
-# 0,03–74,8 MHz pominięty) w zdarzeniu „state”;
-# odczyty po nim się nie rozjeżdżają (częstotliwość i moc jak w atrapie); rigctld bez \dump_state — pusta lista, bez błędu
+   f"power: off is visible, then \\set_powerstat 1 → on ({st['powerstat']}, events {pw})")
+# bands from the radio: \dump_state like wfweb — 18 TX ranges (40 m and 80 m in several regional variants; the general
+# 0.03–74.8 MHz one skipped) in the "state" event;
+# reads after it stay in sync (frequency and power as in the mock); rigctld without \dump_state — empty list, no error
 st["freq"] = 7074000; st["asked"] = 7074000; st["pwr"] = 0.5
 r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], capture_output=True, text=True, timeout=60)
 ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
 sts = [e for e in ev if e.get("type") == "state"]
 tx = sts[-1].get("tx_ranges") if sts else None
 ok(tx and len(tx) == 18 and [70e6, 70.5e6] in tx and [135e3, 138e3] in tx and not any(b - a > 10e6 for a, b in tx),
-   f"zakresy nadawania z \\dump_state: {len(tx or [])} ({tx and tx[:3]} …)")
+   f"TX ranges from \\dump_state: {len(tx or [])} ({tx and tx[:3]} …)")
 ok(sts and all(e["freq_hz"] == 7074000 and e["mode"] == "CW" and round(e["power_w"]) == 50 for e in sts),
-   f"odczyty po \\dump_state bez rozjechania: {[(e['freq_hz'], e['mode'], e['power_w']) for e in sts][:3]}")
+   f"reads after \\dump_state stay in sync: {[(e['freq_hz'], e['mode'], e['power_w']) for e in sts][:3]}")
 st["dump_state"] = False
 r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], capture_output=True, text=True, timeout=60)
 ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
 sts = [e for e in ev if e.get("type") == "state"]
-ok(sts and sts[-1].get("tx_ranges") == [] and sts[-1]["freq_hz"] == 7074000, f"rigctld bez \\dump_state — pusta lista, odczyt działa ({sts and sts[-1].get('tx_ranges')})")
+ok(sts and sts[-1].get("tx_ranges") == [] and sts[-1]["freq_hz"] == 7074000, f"rigctld without \\dump_state — empty list, reading works ({sts and sts[-1].get('tx_ranges')})")
 st["stop"] = True
-print(f"NIEUDANE: {fails}" if fails else "wszystko OK")
+print(f"FAILED: {fails}" if fails else "all OK")
 sys.exit(1 if fails else 0)

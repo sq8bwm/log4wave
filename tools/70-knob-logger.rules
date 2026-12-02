@@ -1,7 +1,7 @@
-# Pokrętło USB (HID 413d:553a) dla loggera — dostęp dla zalogowanego użytkownika (ACL przez uaccess), bez grupy „input”.
-# Logger czyta je sam i bierze na wyłączność na czas pracy (knob.rs); bez loggera działa jak dotąd (input-remapper).
-# id/vendor + id/product urządzenia wejściowego — pasuje też do wirtualnego pokrętła z testu (tools/test_knob.py).
-# Instalacja (25.11.2026):
+# USB knob (HID 413d:553a) for the logger: access for the logged-in user (ACL via uaccess), without the "input" group.
+# The logger reads it itself and grabs it exclusively while running (knob.rs); without the logger it works as before
+# (input-remapper). id/vendor + id/product of the input device; also matches the virtual knob from tools/test_knob.py.
+# Installation:
 #   sudo cp 70-knob-logger.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=input --action=change
 SUBSYSTEM=="input", ATTRS{id/vendor}=="413d", ATTRS{id/product}=="553a", TAG+="uaccess"

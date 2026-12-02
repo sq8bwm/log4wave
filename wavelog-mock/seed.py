@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Dane dla atrapy: łączności SQ8BWM oznaczone w QLogu jako wysłane (z kopii bazy loggera), z celowymi różnicami.
+"""Data for the mock: SQ8BWM QSOs marked in QLog as uploaded (from a copy of the logger database), with deliberate
+differences.
 
-Wynik (JSON na stdout) idzie do POST /__test/seed. Oczekiwane skutki pierwszej synchronizacji zapisuje do pliku
-podanego jako drugi argument — test porównuje z nimi raport.
+The result (JSON on stdout) goes to POST /__test/seed. The expected effects of the first sync are written to the file
+given as the second argument — the test compares the report with them.
 
-Stacje użytkownika 1 (SQ8BWM): #5 „Dom” (domowa lokalizacja z bazy próbnej — HOME), #6 „POTA PL-0371” KO01XH z POTA i WWFF,
-#7 „Nowe QTH” KO11AA (nowa lokalizacja). Stacja #9 należy do innego użytkownika (nie może być widoczna).
+Stations of user 1 (SQ8BWM): #5 "Dom" (home location from the sample database — HOME), #6 "POTA PL-0371" KO01XH with POTA
+and WWFF, #7 "Nowe QTH" KO11AA (a new location). Station #9 belongs to another user (must not be visible).
 """
 import json, sqlite3, sys
 
 db, expect_path = sys.argv[1], sys.argv[2]
 c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-# domowy lokator z bazy próbnej (aktywna lokalizacja SQ8BWM) — bez wpisywania prawdziwego QTH w kod
+# home locator from the sample database (active SQ8BWM location) — without putting the real QTH into the code
 HOME = (c.execute("SELECT upper(grid) FROM location WHERE callsign = 'SQ8BWM' AND active = 1").fetchone() or [""])[0]
 rows = c.execute("""
     SELECT id, call, start_utc, band, mode, submode, freq_mhz, rst_sent, rst_rcvd, grid, name, qth, comment, notes,
@@ -30,10 +31,10 @@ stations = [
     {"id": 9, "user_id": 2, "uuid": "s9", "name": "obca", "callsign": "SP1XX", "gridsquare": "JO00AA", "dxcc": 269, "cq": 15, "itu": 28},
 ]
 
-# Jak prawdziwy Wavelog po wysyłce z QLoga (próba na serwerze klubowym 20.11): QLog wysyła wersje ASCII pól tekstowych
-# (kolumny *_ascii, schemat 5 — baza musi być już otwarta przez logger), Wavelog obcina spacje na końcu, brak częstotliwości zastępuje domyślną dla pasma,
-# podrodzaj zapisany przez QLog jako MODE (FT2) trzyma jako parę ADIF (MFSK/FT2), a łączności z lokatorem „KO11”
-# (WSJT-X) są przy stacji „Dom” (HOME).
+# Like the real Wavelog after an upload from QLog (tried on a club server): QLog sends ASCII versions of the text fields
+# (*_ascii columns, schema 5 — the database must already have been opened by the logger), Wavelog trims trailing spaces,
+# replaces a missing frequency with the band default, keeps a submode stored by QLog as MODE (FT2) as an ADIF pair
+# (MFSK/FT2), and QSOs with the "KO11" locator (WSJT-X) are under the "Dom" station (HOME).
 BAND_DEFAULT = {"160m": 1900000, "80m": 3700000, "40m": 7100000, "30m": 10120000, "20m": 14100000, "17m": 18100000,
                 "15m": 21100000, "12m": 24930000, "10m": 28100000, "6m": 50100000, "2m": 145500000, "70cm": 432088000}
 MFSK_SUBS = {"FT4", "FT2", "JS8", "Q65", "FST4"}
@@ -51,7 +52,7 @@ for i, r in enumerate(rows):
     elif mg.startswith("KO01XH") and mp == "PL-0371":
         sid = 6
     else:
-        skipped_loc += 1     # lokalizacje bez stacji (KO11, LLOTA) — w raporcie jako „bez stacji”
+        skipped_loc += 1     # locations without a station (KO11, LLOTA) — reported as "no station"
         continue
     d = start.replace("T", " ")[:19]
     rec = {"station_id": sid, "call": call, "qso_date": d, "band": (band or "").lower(), "mode": mode, "submode": sub or "",
@@ -64,7 +65,7 @@ for i, r in enumerate(rows):
     if n == 500 and renamed is None and name:
         rec["name"] = name + " (WL)"
         renamed = f"{d} {call}"
-    if shifted is None and n > 3000 and d[17:19] >= "40":        # +30 s → następna minuta (dopasowanie ±1 min)
+    if shifted is None and n > 3000 and d[17:19] >= "40":        # +30 s → next minute (matching ±1 min)
         sec = int(d[17:19]) + 30 - 60
         mm = int(d[14:16]) + 1
         if mm < 60:

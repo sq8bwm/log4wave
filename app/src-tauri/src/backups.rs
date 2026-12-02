@@ -1,12 +1,13 @@
-//! Kopie bazy (21.11.2026 — logger jest głównym logiem Marka, QLog porzucony).
+//! Database backups (the logger is the main log; there is no other copy of the data).
 //!
-//! Kopia = `VACUUM INTO` (spójna, także przy otwartej bazie i trwającej synchronizacji) → `PRAGMA quick_check` na
-//! kopii → gzip (≈ 9× mniej: 92 MB → 10 MB). Katalog `kopie/` obok bazy, nazwa `log-<rodzaj>-<RRRRMMDD-GGMMSS>Z.sqlite.gz`
-//! (czas UTC). Rodzaje: `dzienna` (sama, przy uruchomieniu okna, gdy ostatnia starsza niż ~20 h), `reczna` (przycisk,
-//! `logger --backup`), `przed-schematem-N` (przed każdą zmianą schematu bazy).
-//! Zostają: 7 najnowszych dziennych/ręcznych, z wcześniejszych — najnowsza z każdego z 4 kolejnych tygodni; kopii
-//! „przed schematem” — 3 najnowsze. Odtworzenie: zamknąć program, `gunzip -k <kopia>`, podmienić `log.sqlite`
-//! (i usunąć `log.sqlite-wal`, `log.sqlite-shm`).
+//! Backup = `VACUUM INTO` (consistent, also with the database open and a sync running) → `PRAGMA quick_check` on the
+//! copy → gzip (≈ 9× smaller: 92 MB → 10 MB). Directory `kopie/` next to the database, name
+//! `log-<kind>-<YYYYMMDD-HHMMSS>Z.sqlite.gz` (UTC). Kinds: `dzienna` (daily, automatic when the window starts and the
+//! latest is older than ~20 h), `reczna` (manual: button, `logger --backup`), `przed-schematem-N` (before every
+//! database schema change).
+//! Kept: the 7 newest daily/manual ones, of the older ones — the newest from each of 4 consecutive weeks; of the
+//! "before schema" ones — the 3 newest. Restore: close the program, `gunzip -k <backup>`, replace `log.sqlite`
+//! (and delete `log.sqlite-wal`, `log.sqlite-shm`).
 
 use rusqlite::{Connection, OpenFlags};
 use std::fs;
@@ -22,7 +23,7 @@ pub struct Kopia {
     pub name: String,
     pub path: String,
     pub size: u64,
-    /// czas utworzenia (UTC, ISO 8601) — z nazwy pliku
+    /// creation time (UTC, ISO 8601) — from the file name
     pub created: String,
     pub kind: String,
 }
@@ -38,7 +39,7 @@ fn parse(name: &str) -> Option<(String, chrono::NaiveDateTime)> {
     Some((kind, t))
 }
 
-/// Kopie w katalogu, od najnowszej.
+/// Backups in the directory, newest first.
 pub fn list(db: &Path) -> Vec<Kopia> {
     let mut v: Vec<(chrono::NaiveDateTime, Kopia)> = fs::read_dir(dir(db))
         .into_iter()
@@ -55,29 +56,29 @@ pub fn list(db: &Path) -> Vec<Kopia> {
     v.into_iter().map(|x| x.1).collect()
 }
 
-/// Nowa kopia: VACUUM INTO do pliku tymczasowego, sprawdzenie, spakowanie; plik tymczasowy usuwany zawsze.
+/// New backup: VACUUM INTO a temporary file, check, compress; the temporary file is always deleted.
 pub fn make(conn: &Connection, db: &Path, kind: &str) -> Result<Kopia, String> {
     let d = dir(db);
-    fs::create_dir_all(&d).map_err(|e| format!("katalog kopii {}: {e}", d.display()))?;
+    fs::create_dir_all(&d).map_err(|e| tr!("backup directory {}: {e}", "katalog kopii {}: {e}", d.display()))?;
     let now = chrono::Utc::now();
     let name = format!("log-{kind}-{}Z.sqlite.gz", now.format("%Y%m%d-%H%M%S"));
     let fin = d.join(&name);
     if fin.exists() {
-        return Err(format!("kopia {} już istnieje", fin.display()));
+        return Err(tr!("backup {} already exists", "kopia {} już istnieje", fin.display()));
     }
     let tmp = d.join(format!(".tmp-{}.sqlite", std::process::id()));
-    let _ = fs::remove_file(&tmp); // pozostałość po przerwanym zapisie tego samego procesu
+    let _ = fs::remove_file(&tmp); // leftover of an interrupted write by this same process
     let r = (|| -> Result<(), String> {
         conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy().as_ref()]).map_err(|e| format!("VACUUM INTO: {e}"))?;
-        let c = Connection::open_with_flags(&tmp, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| format!("otwarcie kopii: {e}"))?;
-        let check: String = c.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|e| format!("sprawdzenie kopii: {e}"))?;
+        let c = Connection::open_with_flags(&tmp, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| tr!("opening the backup: {e}", "otwarcie kopii: {e}"))?;
+        let check: String = c.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|e| tr!("checking the backup: {e}", "sprawdzenie kopii: {e}"))?;
         drop(c);
         if check != "ok" {
-            return Err(format!("kopia uszkodzona: {check}"));
+            return Err(tr!("backup damaged: {check}", "kopia uszkodzona: {check}"));
         }
         let mut src = BufReader::new(fs::File::open(&tmp).map_err(|e| e.to_string())?);
         let part = d.join(format!(".tmp-{}.gz", std::process::id()));
-        let out = fs::File::create(&part).map_err(|e| format!("zapis kopii: {e}"))?;
+        let out = fs::File::create(&part).map_err(|e| tr!("writing the backup: {e}", "zapis kopii: {e}"))?;
         let mut gz = flate2::write::GzEncoder::new(BufWriter::new(out), flate2::Compression::new(6));
         let mut buf = vec![0u8; 1 << 20];
         loop {
@@ -85,22 +86,22 @@ pub fn make(conn: &Connection, db: &Path, kind: &str) -> Result<Kopia, String> {
             if n == 0 {
                 break;
             }
-            gz.write_all(&buf[..n]).map_err(|e| format!("pakowanie kopii: {e}"))?;
+            gz.write_all(&buf[..n]).map_err(|e| tr!("compressing the backup: {e}", "pakowanie kopii: {e}"))?;
         }
-        let w = gz.finish().map_err(|e| format!("pakowanie kopii: {e}"))?;
+        let w = gz.finish().map_err(|e| tr!("compressing the backup: {e}", "pakowanie kopii: {e}"))?;
         w.into_inner().map_err(|e| e.to_string())?.sync_all().map_err(|e| e.to_string())?;
-        fs::rename(&part, &fin).map_err(|e| format!("zapis kopii: {e}"))?;
+        fs::rename(&part, &fin).map_err(|e| tr!("writing the backup: {e}", "zapis kopii: {e}"))?;
         Ok(())
     })();
     let _ = fs::remove_file(&tmp);
     let _ = fs::remove_file(d.join(format!(".tmp-{}.gz", std::process::id())));
     r?;
-    list(db).into_iter().find(|k| k.name == name).ok_or_else(|| "kopia zniknęła".into())
+    list(db).into_iter().find(|k| k.name == name).ok_or_else(|| tr!("the backup disappeared", "kopia zniknęła"))
 }
 
-/// Usuwa stare kopie według zasad z nagłówka. Zwraca nazwy usuniętych.
+/// Deletes old backups according to the rules in the module header. Returns the names of the deleted ones.
 pub fn prune(db: &Path) -> Vec<String> {
-    let all = list(db); // od najnowszej
+    let all = list(db); // newest first
     let mut keep: Vec<&Kopia> = Vec::new();
     let (schema, regular): (Vec<&Kopia>, Vec<&Kopia>) = all.iter().partition(|k| k.kind.starts_with("przed-schematem"));
     keep.extend(schema.iter().take(KEEP_SCHEMA));
@@ -124,7 +125,7 @@ pub fn prune(db: &Path) -> Vec<String> {
     removed
 }
 
-/// Dzienna kopia, jeśli najnowsza (dowolnego rodzaju poza „przed schematem”) jest starsza niż `hours`.
+/// Daily backup if the newest one (of any kind except "before schema") is older than `hours`.
 pub fn if_due(conn: &Connection, db: &Path, hours: i64) -> Result<Option<Kopia>, String> {
     let last = list(db).into_iter().find(|k| !k.kind.starts_with("przed-schematem"));
     let due = match last.and_then(|k| chrono::NaiveDateTime::parse_from_str(&k.created, "%Y-%m-%dT%H:%M:%SZ").ok()) {
@@ -134,14 +135,14 @@ pub fn if_due(conn: &Connection, db: &Path, hours: i64) -> Result<Option<Kopia>,
     if due { make(conn, db, "dzienna").map(Some) } else { Ok(None) }
 }
 
-/// Rozpakowanie kopii do wskazanego pliku (sprawdzenie i odtwarzanie ręczne / w testach).
+/// Unpacks a backup into the given file (checking and manual restore / tests).
 pub fn unpack(gz: &Path, out: &Path) -> Result<(), String> {
     if out.exists() {
-        return Err(format!("{} już istnieje", out.display()));
+        return Err(tr!("{} already exists", "{} już istnieje", out.display()));
     }
     let mut d = flate2::read::GzDecoder::new(BufReader::new(fs::File::open(gz).map_err(|e| e.to_string())?));
     let mut w = BufWriter::new(fs::File::create(out).map_err(|e| e.to_string())?);
-    std::io::copy(&mut d, &mut w).map_err(|e| format!("rozpakowanie: {e}"))?;
+    std::io::copy(&mut d, &mut w).map_err(|e| tr!("unpacking: {e}", "rozpakowanie: {e}"))?;
     w.flush().map_err(|e| e.to_string())
 }
 
@@ -150,11 +151,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nazwy_i_zasady() {
+    fn names_and_rules() {
         assert_eq!(parse("log-dzienna-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("dzienna"));
         assert_eq!(parse("log-przed-schematem-5-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("przed-schematem-5"));
         assert!(parse("cos-innego.gz").is_none());
-        // kopia, sprawdzenie, rozpakowanie — na małej bazie w nowym katalogu
+        // backup, check, unpack — on a small database in a new directory
         let d = std::env::temp_dir().join(format!("logger-test-kopie-{}", std::process::id()));
         let db = d.join("log.sqlite");
         let conn = crate::db::open(&db).unwrap();
@@ -165,7 +166,7 @@ mod tests {
         unpack(Path::new(&k.path), &out).unwrap();
         let c = Connection::open(&out).unwrap();
         assert_eq!(c.query_row("SELECT name FROM account", [], |r| r.get::<_, String>(0)).unwrap(), "x");
-        // zasady: 12 sztucznych kopii z różnych dni/tygodni + 5 „przed schematem”
+        // rules: 12 fake backups from different days/weeks + 5 "before schema"
         for i in 0..12 {
             let t = chrono::Utc::now() - chrono::Duration::days(i * 4 + 1);
             fs::write(dir(&db).join(format!("log-dzienna-{}Z.sqlite.gz", t.format("%Y%m%d-%H%M%S"))), b"x").unwrap();
@@ -178,8 +179,8 @@ mod tests {
         let left = list(&db);
         let reg = left.iter().filter(|k| !k.kind.starts_with("przed")).count();
         let sch = left.iter().filter(|k| k.kind.starts_with("przed")).count();
-        assert_eq!(sch, KEEP_SCHEMA, "przed schematem: {left:?}");
-        assert!(reg <= KEEP_RECENT + KEEP_WEEKS && reg >= KEEP_RECENT, "zwykłe: {reg}, usunięte {removed:?}");
-        assert!(left.iter().any(|x| x.name == k.name), "najnowsza ręczna zostaje");
+        assert_eq!(sch, KEEP_SCHEMA, "before schema: {left:?}");
+        assert!(reg <= KEEP_RECENT + KEEP_WEEKS && reg >= KEEP_RECENT, "regular: {reg}, deleted {removed:?}");
+        assert!(left.iter().any(|x| x.name == k.name), "the newest manual backup is kept");
     }
 }

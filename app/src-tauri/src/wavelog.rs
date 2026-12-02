@@ -1,6 +1,6 @@
-//! Klient Wavelog REST API v2 (Bearer wl2_…, koperty {data, meta} / {error}).
-//! Limit zapytań (429) obsługuje sam: czeka tyle, ile każe Retry-After (najwyżej 2 min), i ponawia.
-//! Token nigdy nie trafia do komunikatów błędów.
+//! Wavelog REST API v2 client (Bearer wl2_…, envelopes {data, meta} / {error}).
+//! Handles the rate limit (429) itself: waits as long as Retry-After says (at most 2 min) and retries.
+//! The token never ends up in error messages.
 
 use serde_json::Value;
 use std::time::Duration;
@@ -20,7 +20,7 @@ impl Resp {
     pub fn ok(&self) -> bool {
         (200..300).contains(&self.status)
     }
-    /// „kod: komunikat” z koperty błędu (do raportu).
+    /// "code: message" from the error envelope (for the report).
     pub fn error_text(&self) -> String {
         let e = &self.body["error"];
         let mut s = format!("HTTP {} {}: {}", self.status, e["code"].as_str().unwrap_or("?"), e["message"].as_str().unwrap_or(""));
@@ -44,8 +44,8 @@ impl Client {
         &self.base
     }
 
-    /// Adres bez przepisywania adresów (mod_rewrite) wymaga „/index.php” — sprawdza oba warianty, zwraca działający
-    /// klienta i odpowiedź /token (właściciel, zakresy).
+    /// A server without URL rewriting (mod_rewrite) needs "/index.php" — tries both variants, returns the working
+    /// client and the /token response (owner, scopes).
     pub fn probe(base: &str, token: &str) -> Result<(Client, Value), String> {
         let base = base.trim_end_matches('/');
         let mut variants = vec![base.to_string()];
@@ -57,12 +57,12 @@ impl Client {
             let c = Client::new(&b, token);
             match c.request("GET", "token", None) {
                 Ok(r) if r.ok() && r.body["data"].is_object() => return Ok((c, r.body["data"].clone())),
-                Ok(r) if r.status == 401 || r.status == 403 => return Err(format!("{}: token odrzucony — {}", b, r.error_text())),
+                Ok(r) if r.status == 401 || r.status == 403 => return Err(tr!("{}: token rejected — {}", "{}: token odrzucony — {}", b, r.error_text())),
                 Ok(r) => last = format!("{b}: HTTP {}", r.status),
                 Err(e) => last = e,
             }
         }
-        Err(format!("nie znalazłam API v2 Waveloga pod tym adresem ({last})"))
+        Err(tr!("Wavelog API v2 not found at this address ({last})", "nie znalazłam API v2 Waveloga pod tym adresem ({last})"))
     }
 
     pub fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Resp, String> {
@@ -83,11 +83,11 @@ impl Client {
                     let retry = r.header("Retry-After").and_then(|v| v.trim().parse::<u64>().ok());
                     (code, retry, r)
                 }
-                Err(ureq::Error::Transport(t)) => return Err(format!("{method} {path}: połączenie: {t}")),
+                Err(ureq::Error::Transport(t)) => return Err(tr!("{method} {path}: connection: {t}", "{method} {path}: połączenie: {t}")),
             };
             if status == 429 && attempt < 5 {
                 let wait = retry.unwrap_or(30).clamp(1, 120);
-                eprintln!("  limit zapytań Waveloga — czekam {wait} s");
+                eprintln!("  Wavelog rate limit — waiting {wait} s");
                 std::thread::sleep(Duration::from_secs(wait));
                 continue;
             }
@@ -95,10 +95,10 @@ impl Client {
             let body = if text.trim().is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) };
             return Ok(Resp { status, body });
         }
-        Err(format!("{method} {path}: limit zapytań nie ustąpił"))
+        Err(tr!("{method} {path}: rate limit did not clear", "{method} {path}: limit zapytań nie ustąpił"))
     }
 
-    /// Wszystkie strony listy łączności (JSON, po 5000).
+    /// All pages of the QSO list (JSON, 5000 per page).
     pub fn all_qsos(&self, station_ids: &[i64], progress: &dyn Fn(usize, usize)) -> Result<Vec<Value>, String> {
         let ids: Vec<String> = station_ids.iter().map(|i| i.to_string()).collect();
         let mut out = Vec::new();
@@ -106,12 +106,12 @@ impl Client {
         loop {
             let r = self.request("GET", &format!("qso?station_id={}&per_page=5000&page={page}", ids.join(",")), None)?;
             if !r.ok() {
-                return Err(format!("pobieranie łączności, strona {page}: {}", r.error_text()));
+                return Err(tr!("downloading QSOs, page {page}: {}", "pobieranie łączności, strona {page}: {}", r.error_text()));
             }
-            let data = r.body["data"].as_array().ok_or("pobieranie łączności: brak „data”")?;
+            let data = r.body["data"].as_array().ok_or_else(|| tr!("downloading QSOs: no \"data\"", "pobieranie łączności: brak „data”"))?;
             out.extend(data.iter().cloned());
             let meta = &r.body["meta"];
-            eprintln!("  pobrane {} z {}", out.len(), meta["total"]);
+            eprintln!("  downloaded {} of {}", out.len(), meta["total"]);
             progress(out.len(), meta["total"].as_u64().unwrap_or(0) as usize);
             if !meta["has_more"].as_bool().unwrap_or(false) || data.is_empty() {
                 break;

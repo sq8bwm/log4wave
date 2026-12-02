@@ -1,6 +1,6 @@
 # Maintainer: SQ8BWM
-# Log4Wave z gotowej paczki .deb z wydania na GitHubie (budowa: .github/workflows/release.yml, znacznik v*).
-# Nowa wersja: pkgver, pkgrel=1, sumy (updpkgsums), makepkg --printsrcinfo > .SRCINFO — patrz packaging/aur/README.md.
+# Log4Wave from the prebuilt .deb of a GitHub release (built by .github/workflows/release.yml, tag v*).
+# New version: pkgver, pkgrel=1, sums (updpkgsums), makepkg --printsrcinfo > .SRCINFO — see packaging/aur/README.md.
 pkgname=log4wave-bin
 _appname=log4wave
 pkgver=0.1.1
@@ -22,9 +22,9 @@ sha256sums_x86_64=('aeae9bf537c6e85c1ec1751f7b8981bcfbbdc40194ed348316594628d44c
 
 package() {
   bsdtar -xf data.tar.* -C "${pkgdir}"
-  # katalogi z paczki Debiana: tylko to, czego Arch potrzebuje
+  # directories from the Debian package: only what Arch needs
   chmod 755 "${pkgdir}/usr" "${pkgdir}/usr/bin"
-  # Tauri kładzie ikonę 256 px do katalogu „256x256@2”, którego motywy ikon nie znają
+  # Tauri puts the 256 px icon into a "256x256@2" directory that icon themes do not know
   if [[ -d "${pkgdir}/usr/share/icons/hicolor/256x256@2" ]]; then
     install -Dm644 "${pkgdir}/usr/share/icons/hicolor/256x256@2/apps/${_appname}.png" \
       "${pkgdir}/usr/share/icons/hicolor/256x256/apps/${_appname}.png"

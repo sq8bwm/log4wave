@@ -1,12 +1,12 @@
-//! Własny rigctld do radia na USB / porcie szeregowym (1.12.2026, Marek: pierwszy użytkownik spoza domu — SP8X, Windows,
-//! FTDX10, FTX-1, FT-991A; „a nie dałoby się bezpośrednio łączyć do radia”). Yaesu nie mają CAT przez sieć dla zwykłych
-//! programów (FTDX10 — tylko zamknięty SCU-LAN10, FTX-1 — tylko USB), więc Log4Wave sam uruchamia rigctld z Hamliba
-//! (Windows: dołączony do instalatora, katalog `hamlib` obok programu; Linux: z systemu) na wolnym porcie 127.0.0.1
-//! i łączy się z nim jak z każdym rigctld (cat.rs). Źródło CAT „rigctld” (wfweb, osobny rigctld) bez zmian.
+//! Our own rigctld for a radio on USB / a serial port (requested by users connecting the radio directly — Windows,
+//! FTDX10, FTX-1, FT-991A). Yaesu radios have no network CAT for ordinary programs (FTDX10 — only the closed SCU-LAN10,
+//! FTX-1 — USB only), so Log4Wave itself starts Hamlib's rigctld (Windows: shipped with the installer, `hamlib` directory
+//! next to the program; Linux: from the system) on a free 127.0.0.1 port and connects to it like to any rigctld (cat.rs).
+//! The "rigctld" CAT source (wfweb, a separate rigctld) is unchanged.
 //!
-//! Proces: jeden naraz, zamykany przy zmianie ustawień, wyłączeniu CAT i wyjściu z programu. PID w pliku `rigctld.pid`
-//! obok bazy — po awarii programu rigctld zostałby z otwartym portem COM i następny start dostałby „port zajęty”; przy
-//! starcie zostawiony proces jest zamykany, ale tylko gdy to na pewno rigctld (nazwa procesu pod tym PID-em).
+//! Process: one at a time, closed on a settings change, when CAT is disabled and on program exit. PID in the `rigctld.pid`
+//! file next to the database — after a program crash rigctld would stay with the COM port open and the next start would get
+//! "port busy"; at startup a leftover process is closed, but only when it is surely rigctld (process name under that PID).
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::net::{TcpListener, TcpStream};
@@ -15,7 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// Parametry procesu — zmiana któregokolwiek = nowy proces.
+/// Process parameters — a change of any of them = a new process.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Params {
     pub model: u32,
@@ -27,19 +27,19 @@ struct Running {
     params: Params,
     port: u16,
     child: Child,
-    /// ostatnie wiersze stderr rigctld — przyczyna, gdy proces się zakończy (port zajęty, zły model…)
+    /// last stderr lines of rigctld — the reason when the process exits (port busy, wrong model…)
     tail: Arc<Mutex<VecDeque<String>>>,
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 static PID_FILE: OnceLock<PathBuf> = OnceLock::new();
 
-/// Plik PID obok bazy (main.rs przy starcie) — i od razu sprzątanie po poprzednim uruchomieniu.
+/// PID file next to the database (main.rs at startup) — and cleanup after the previous run right away.
 pub fn init(data_dir: PathBuf) {
     let f = data_dir.join("rigctld.pid");
     if let Some(pid) = std::fs::read_to_string(&f).ok().and_then(|s| s.trim().parse::<u32>().ok()) {
         if is_rigctld(pid) {
-            eprintln!("rigctld: zostawiony po poprzednim uruchomieniu (PID {pid}) — zamykam");
+            eprintln!("rigctld: left over from the previous run (PID {pid}) — closing it");
             kill_pid(pid);
         }
         let _ = std::fs::remove_file(&f);
@@ -47,10 +47,10 @@ pub fn init(data_dir: PathBuf) {
     let _ = PID_FILE.set(f);
 }
 
-/// rigctld do uruchomienia: LOGGER_RIGCTLD; obok programu `hamlib/rigctld(.exe)` (instalator Windows); z PATH;
-/// na macOS także z katalogów Homebrew i MacPorts — program uruchomiony z Findera / Docka dostaje od launchd tylko
-/// PATH=/usr/bin:/bin:/usr/sbin:/sbin, więc `brew install hamlib` (/opt/homebrew/bin, /usr/local/bin) nie byłby widoczny
-/// (2.12.2026, przy instrukcji dla macOS).
+/// rigctld to start: LOGGER_RIGCTLD; `hamlib/rigctld(.exe)` next to the program (Windows installer); from PATH;
+/// on macOS also from the Homebrew and MacPorts directories — a program started from Finder / the Dock gets only
+/// PATH=/usr/bin:/bin:/usr/sbin:/sbin from launchd, so `brew install hamlib` (/opt/homebrew/bin, /usr/local/bin) would
+/// not be visible.
 pub fn binary() -> PathBuf {
     if let Some(p) = std::env::var_os("LOGGER_RIGCTLD") {
         return p.into();
@@ -71,7 +71,7 @@ const EXTRA_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/opt/local
 #[cfg(not(target_os = "macos"))]
 const EXTRA_DIRS: &[&str] = &[];
 
-/// Pierwszy katalog z plikiem `name`.
+/// First directory with the file `name`.
 fn find_in(dirs: impl Iterator<Item = PathBuf>, name: &str) -> Option<PathBuf> {
     dirs.map(|d| d.join(name)).find(|p| p.is_file())
 }
@@ -82,12 +82,12 @@ fn command(bin: &PathBuf) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW — bez czarnego okna konsoli
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW — no black console window
     }
     c
 }
 
-/// Port rigctld dla tych parametrów — uruchamia proces, jeśli trzeba, i czeka, aż przyjmuje połączenia (do 6 s).
+/// rigctld port for these parameters — starts the process if needed and waits until it accepts connections (up to 6 s).
 pub fn ensure(p: &Params) -> Result<u16, String> {
     let mut g = RUNNING.lock().map_err(|e| e.to_string())?;
     if let Some(r) = g.as_mut() {
@@ -100,20 +100,21 @@ pub fn ensure(p: &Params) -> Result<u16, String> {
             let r = g.take().unwrap();
             drop(r);
             clear_pid();
-            return Err(format!("rigctld zakończył się ({st}){}", if why.is_empty() { String::new() } else { format!(": {why}") }));
+            return Err(exited_msg(st, &why));
         }
     }
     stop_locked(&mut g);
     if p.model == 0 {
-        return Err("nie wybrano modelu radia (Ustawienia → Radio)".into());
+        return Err(tr!("no radio model selected (Settings → Radio)", "nie wybrano modelu radia (Ustawienia → Radio)"));
     }
-    // port 4532 (domyślny rigctld), gdy wolny — WSJT-X i inne programy łączą się z radiem przez Log4Wave („Hamlib NET rigctl”,
-    // 127.0.0.1:4532), bo port COM może mieć otwarty tylko jeden program; zajęty (np. inny rigctld, wfweb) — dowolny wolny
+    // port 4532 (rigctld default) when free — WSJT-X and other programs reach the radio through Log4Wave ("Hamlib NET
+    // rigctl", 127.0.0.1:4532), because only one program can have the COM port open; busy (e.g. another rigctld, wfweb) —
+    // any free port
     let port = TcpListener::bind("127.0.0.1:4532")
         .or_else(|_| TcpListener::bind("127.0.0.1:0"))
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
-        .map_err(|e| format!("wolny port: {e}"))?;
+        .map_err(|e| tr!("free port: {e}", "wolny port: {e}"))?;
     let bin = binary();
     let mut cmd = command(&bin);
     cmd.arg("-m").arg(p.model.to_string()).arg("-T").arg("127.0.0.1").arg("-t").arg(port.to_string());
@@ -124,8 +125,8 @@ pub fn ensure(p: &Params) -> Result<u16, String> {
         cmd.arg("-s").arg(p.baud.to_string());
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("uruchomienie {}: {e}", bin.display()))?;
-    eprintln!("rigctld: uruchomiony {} -m {} -r {} -s {} → 127.0.0.1:{port} (PID {})", bin.display(), p.model, p.serial, p.baud, child.id());
+    let mut child = cmd.spawn().map_err(|e| tr!("starting {}: {e}", "uruchomienie {}: {e}", bin.display()))?;
+    eprintln!("rigctld: started {} -m {} -r {} -s {} → 127.0.0.1:{port} (PID {})", bin.display(), p.model, p.serial, p.baud, child.id());
     if let Some(f) = PID_FILE.get() {
         let _ = std::fs::write(f, child.id().to_string());
     }
@@ -151,10 +152,10 @@ pub fn ensure(p: &Params) -> Result<u16, String> {
     let t0 = Instant::now();
     loop {
         if let Ok(Some(st)) = child.try_wait() {
-            std::thread::sleep(Duration::from_millis(100)); // ostatnie wiersze stderr
+            std::thread::sleep(Duration::from_millis(100)); // last stderr lines
             clear_pid();
             let why = last_lines(&tail);
-            return Err(format!("rigctld zakończył się ({st}){}", if why.is_empty() { String::new() } else { format!(": {why}") }));
+            return Err(exited_msg(st, &why));
         }
         if TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_ok() {
             break;
@@ -163,12 +164,19 @@ pub fn ensure(p: &Params) -> Result<u16, String> {
             let _ = child.kill();
             let _ = child.wait();
             clear_pid();
-            return Err(format!("rigctld nie odpowiada na porcie {port} po 6 s{}", { let w = last_lines(&tail); if w.is_empty() { String::new() } else { format!(": {w}") } }));
+            let w = last_lines(&tail);
+            let w = if w.is_empty() { String::new() } else { format!(": {w}") };
+            return Err(tr!("rigctld does not respond on port {port} after 6 s{w}", "rigctld nie odpowiada na porcie {port} po 6 s{w}"));
         }
         std::thread::sleep(Duration::from_millis(150));
     }
     *g = Some(Running { params: p.clone(), port, child, tail });
     Ok(port)
+}
+
+fn exited_msg(st: std::process::ExitStatus, why: &str) -> String {
+    let why = if why.is_empty() { String::new() } else { format!(": {why}") };
+    tr!("rigctld exited ({st}){why}", "rigctld zakończył się ({st}){why}")
 }
 
 fn last_lines(t: &Arc<Mutex<VecDeque<String>>>) -> String {
@@ -190,7 +198,7 @@ fn stop_locked(g: &mut Option<Running>) {
     }
 }
 
-/// Zamknięcie własnego rigctld (zmiana źródła CAT, wyłączenie, wyjście z programu).
+/// Closes our own rigctld (CAT source change, disabling, program exit).
 pub fn stop() {
     if let Ok(mut g) = RUNNING.lock() {
         stop_locked(&mut g);
@@ -225,20 +233,20 @@ fn kill_pid(pid: u32) {
     }
 }
 
-/// Modele radiów z Hamliba (`rigctld -l`): [{id, mfg, model, status}] — do listy w ustawieniach.
+/// Radio models from Hamlib (`rigctld -l`): [{id, mfg, model, status}] — for the list in the settings.
 pub fn models() -> Result<Vec<serde_json::Value>, String> {
     let bin = binary();
     let out = command(&bin).arg("-l").output().map_err(|e| format!("{}: {e}", bin.display()))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let v: Vec<serde_json::Value> = text.lines().filter_map(parse_model_line).collect();
     if v.is_empty() {
-        return Err(format!("{} -l: pusta lista modeli", bin.display()));
+        return Err(tr!("{} -l: empty model list", "{} -l: pusta lista modeli", bin.display()));
     }
     Ok(v)
 }
 
-/// Wiersz `rigctld -l`: „  1042  Yaesu                  FTDX-10                 20241118.9      Stable      RIG_MODEL_FTDX10”
-/// — kolumny rozdzielone co najmniej dwiema spacjami (nazwy modeli mają pojedyncze).
+/// `rigctld -l` line: "  1042  Yaesu                  FTDX-10                 20241118.9      Stable      RIG_MODEL_FTDX10"
+/// — columns separated by at least two spaces (model names contain single ones).
 fn parse_model_line(l: &str) -> Option<serde_json::Value> {
     let cols: Vec<&str> = l.trim().split("  ").map(str::trim).filter(|s| !s.is_empty()).collect();
     let id: u32 = cols.first()?.parse().ok()?;
@@ -248,13 +256,13 @@ fn parse_model_line(l: &str) -> Option<serde_json::Value> {
     Some(serde_json::json!({"id": id, "mfg": cols[1], "model": cols[2], "status": cols[4]}))
 }
 
-/// Porty szeregowe: [{port, name}] — Windows: COMn z nazwą urządzenia (przy Yaesu „Enhanced COM Port” / „Standard COM Port”
-/// — CAT na Enhanced); Linux: /dev/serial/by-id (nazwa urządzenia w ścieżce) i /dev/ttyUSB*, /dev/ttyACM*; macOS: /dev/cu.*.
+/// Serial ports: [{port, name}] — Windows: COMn with the device name (on Yaesu "Enhanced COM Port" / "Standard COM Port"
+/// — CAT is on Enhanced); Linux: /dev/serial/by-id (device name in the path) and /dev/ttyUSB*, /dev/ttyACM*; macOS: /dev/cu.*.
 pub fn ports() -> Vec<serde_json::Value> {
     let mut out = Vec::new();
     #[cfg(windows)]
     {
-        // nazwy z PnP (np. „Silicon Labs Dual CP2105 USB to UART Bridge: Enhanced COM Port (COM5)”)
+        // names from PnP (e.g. "Silicon Labs Dual CP2105 USB to UART Bridge: Enhanced COM Port (COM5)")
         let ps = "Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match '\\((COM\\d+)\\)' } | ForEach-Object { $_.Name }";
         if let Ok(o) = command(&"powershell".into()).args(["-NoProfile", "-NonInteractive", "-Command", ps]).output() {
             for l in String::from_utf8_lossy(&o.stdout).lines() {
@@ -266,7 +274,7 @@ pub fn ports() -> Vec<serde_json::Value> {
             }
         }
         if out.is_empty() {
-            // zapas: rejestr (same nazwy portów)
+            // fallback: the registry (port names only)
             if let Ok(o) = command(&"reg".into()).args(["query", r"HKLM\HARDWARE\DEVICEMAP\SERIALCOMM"]).output() {
                 for l in String::from_utf8_lossy(&o.stdout).lines() {
                     if let Some(p) = l.split_whitespace().last().filter(|p| p.starts_with("COM")) {
@@ -291,7 +299,7 @@ pub fn ports() -> Vec<serde_json::Value> {
             let mut v: Vec<String> = rd
                 .flatten()
                 .map(|e| e.file_name().to_string_lossy().to_string())
-                // Linux: ttyUSB / ttyACM; macOS: cu.* (bez Bluetooth i wbudowanych)
+                // Linux: ttyUSB / ttyACM; macOS: cu.* (without Bluetooth and built-in ones)
                 .filter(|n| n.starts_with("ttyUSB") || n.starts_with("ttyACM") || (n.starts_with("cu.") && !n.contains("Bluetooth") && !n.contains("debug-console")))
                 .collect();
             v.sort();
@@ -306,11 +314,11 @@ pub fn ports() -> Vec<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn rigctld_z_katalogow() {
+    fn rigctld_from_directories() {
         let a = std::env::temp_dir().join(format!("rigctld-a-{}", std::process::id()));
         let b = std::env::temp_dir().join(format!("rigctld-b-{}", std::process::id()));
         std::fs::create_dir_all(&a).unwrap();
-        std::fs::create_dir_all(b.join("rigctld")).unwrap(); // katalog o tej nazwie to nie program
+        std::fs::create_dir_all(b.join("rigctld")).unwrap(); // a directory with this name is not the program
         assert_eq!(super::find_in([b.clone(), a.clone()].into_iter(), "rigctld"), None);
         std::fs::write(a.join("rigctld"), "").unwrap();
         assert_eq!(super::find_in([b.clone(), a.clone()].into_iter(), "rigctld"), Some(a.join("rigctld")));
@@ -323,13 +331,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wiersz_listy_modeli() {
+    fn model_list_line() {
         let v = parse_model_line("  1042  Yaesu                  FTDX-10                 20241118.9      Stable      RIG_MODEL_FTDX10").unwrap();
         assert_eq!((v["id"].as_u64(), v["mfg"].as_str(), v["model"].as_str(), v["status"].as_str()), (Some(1042), Some("Yaesu"), Some("FTDX-10"), Some("Stable")));
         let v = parse_model_line("  1051  Yaesu                  FTX-1                   20251224.0      Beta        RIG_MODEL_FTX1").unwrap();
         assert_eq!(v["model"].as_str(), Some("FTX-1"));
         let v = parse_model_line("     6  Hamlib                 Dummy No VFO            20240409.0      Stable      RIG_MODEL_DUMMY_NOVFO").unwrap();
-        assert_eq!(v["model"].as_str(), Some("Dummy No VFO"), "nazwa ze spacjami");
+        assert_eq!(v["model"].as_str(), Some("Dummy No VFO"), "name with spaces");
         assert!(parse_model_line(" Rig #  Mfg                    Model                   Version         Status      Macro").is_none());
     }
 }

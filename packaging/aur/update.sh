@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Aktualizacja pakietu AUR log4wave-bin do wersji z wydania na GitHubie: pkgver, pkgrel=1, sumy SHA-256 i .SRCINFO.
+# Updates the AUR package log4wave-bin to a GitHub release version: pkgver, pkgrel=1, SHA-256 sums and .SRCINFO.
 #   packaging/aur/update.sh 0.2.0
-# Na Archu używa makepkg; gdzie indziej — kontenera archlinux:base-devel (docker). Nic nie wysyła do AUR —
-# wysyłka: patrz README.md obok.
+# On Arch it uses makepkg; elsewhere the archlinux:base-devel container (docker). It pushes nothing to AUR —
+# for publishing see README.md next to it.
 set -euo pipefail
-ver=${1:?podaj wersję, np. 0.2.0}
+ver=${1:?give the version, e.g. 0.2.0}
 dir=$(cd "$(dirname "$0")/log4wave-bin" && pwd)
 url=https://github.com/sq8bwm/log4wave
 tmp=$(mktemp -d)
@@ -28,5 +28,5 @@ else
     'useradd -m b >/dev/null && cp /pkg/PKGBUILD /home/b/ && cd /home/b && su b -c "makepkg --printsrcinfo"' > "$dir/.SRCINFO"
 fi
 echo "PKGBUILD: $ver, deb $deb"
-echo "pliki pobrane do sprawdzenia: $tmp"
+echo "downloaded files for inspection: $tmp"
 grep -E "pkgver|sha256sums" "$dir/.SRCINFO"
