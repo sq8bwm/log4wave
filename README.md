@@ -49,7 +49,7 @@ English and Polish user interface.
 
 Installers are built by GitHub Actions for every release — see [Releases](https://github.com/sq8bwm/log4wave/releases):
 `.deb`, `.rpm` and AppImage for Linux, `.msi` / `.exe` for Windows, `.dmg` for macOS. An Arch Linux package
-(`log4wave-bin`, AUR) is being prepared in [pakiety/aur/](pakiety/aur/).
+(`log4wave-bin`, AUR) is being prepared in [packaging/aur/](packaging/aur/).
 
 Step by step — installation on Windows, Linux and macOS, Wavelog account, radio over USB, WSJT-X together with Log4Wave,
 DX Cluster, references: [docs/first-start.md](docs/first-start.md).
@@ -73,22 +73,22 @@ WSJT-X uses after installation, so nothing needs changing on either side. Listen
 # Linux: libraries
 sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 # the program
-cargo build --release            # result: aplikacja/src-tauri/target/release/log4wave
+cargo build --release            # result: app/src-tauri/target/release/log4wave
 # installers (deb, rpm, AppImage / msi, exe / dmg)
-cd aplikacja && npx @tauri-apps/cli@2 build
+cd app && npx @tauri-apps/cli@2 build
 ```
 
-GitHub Actions builds installers for all systems too (`.github/workflows/wydanie.yml`, on a `v*` tag).
+GitHub Actions builds installers for all systems too (`.github/workflows/release.yml`, on a `v*` tag).
 
 ## Layout
 
 The code and comments are in Polish.
 
-- `aplikacja/src-tauri/` — the backend (Rust, Tauri 2): database, sync, CAT, UDP, cluster, map, catalogs.
-- `aplikacja/ui/` — the window (HTML/JS); the source is `makieta/` (it also runs in a browser on example data).
-- `makieta/testy/` — UI tests (headless Chrome; `npm install` in that directory, then `uruchom.sh`).
-- `atrapa-wavelog/`, `narzedzia/` — Wavelog and rigctld mocks, end-to-end tests.
-- `pakiety/aur/` — Arch Linux package.
+- `app/src-tauri/` — the backend (Rust, Tauri 2): database, sync, CAT, UDP, cluster, map, catalogs.
+- `app/ui/` — the window (HTML/JS); the source is `frontend/` (it also runs in a browser on example data).
+- `frontend/tests/` — UI tests (headless Chrome; `npm install` in that directory, then `run.sh`).
+- `wavelog-mock/`, `tools/` — Wavelog and rigctld mocks, end-to-end tests.
+- `packaging/aur/` — Arch Linux package.
 
 ## License
 

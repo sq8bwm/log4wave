@@ -48,7 +48,7 @@ Polski i angielski interfejs.
 
 Instalatory buduje GitHub Actions przy każdym wydaniu — [Releases](https://github.com/sq8bwm/log4wave/releases):
 `.deb`, `.rpm` i AppImage dla Linuksa, `.msi` / `.exe` dla Windows, `.dmg` dla macOS. Pakiet dla Arch Linuksa
-(`log4wave-bin`, AUR) jest w przygotowaniu: [pakiety/aur/](pakiety/aur/).
+(`log4wave-bin`, AUR) jest w przygotowaniu: [packaging/aur/](packaging/aur/).
 
 Krok po kroku — instalacja na Windows, Linuksie i macOS, konto Waveloga, radio przez USB, WSJT-X razem z Log4Wave,
 DX Cluster, referencje: [docs/pierwsze-uruchomienie.md](docs/pierwsze-uruchomienie.md).
@@ -72,21 +72,21 @@ które WSJT-X ma ustawione po instalacji, więc działa bez zmian po obu stronac
 # Linux: biblioteki
 sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 # program do uruchomienia
-cargo build --release            # wynik: aplikacja/src-tauri/target/release/log4wave
+cargo build --release            # wynik: app/src-tauri/target/release/log4wave
 # instalatory (deb, rpm, AppImage / msi, exe / dmg)
-cd aplikacja && npx @tauri-apps/cli@2 build
+cd app && npx @tauri-apps/cli@2 build
 ```
 
-Instalatory dla wszystkich systemów buduje też GitHub Actions (`.github/workflows/wydanie.yml`, przy znaczniku `v*`).
+Instalatory dla wszystkich systemów buduje też GitHub Actions (`.github/workflows/release.yml`, przy znaczniku `v*`).
 
 ## Struktura
 
-- `aplikacja/src-tauri/` — część systemowa (Rust, Tauri 2): baza, synchronizacja, CAT, UDP, cluster, mapa, katalogi.
-- `aplikacja/ui/` — okno (HTML/JS); źródło w `makieta/` (działa też w przeglądarce, na danych przykładowych).
-- `makieta/testy/` — testy okna (Chrome bez okna, `npm install` w tym katalogu, potem `uruchom.sh`); zrzut do README:
-  `node zrzut-readme.mjs ../../docs/screenshot-pl.png pl`.
-- `atrapa-wavelog/`, `narzedzia/` — atrapy Waveloga i rigctld oraz testy całości.
-- `pakiety/aur/` — pakiet dla Arch Linuksa.
+- `app/src-tauri/` — część systemowa (Rust, Tauri 2): baza, synchronizacja, CAT, UDP, cluster, mapa, katalogi.
+- `app/ui/` — okno (HTML/JS); źródło w `frontend/` (działa też w przeglądarce, na danych przykładowych).
+- `frontend/tests/` — testy okna (Chrome bez okna, `npm install` w tym katalogu, potem `run.sh`); zrzut do README:
+  `node screenshot-readme.mjs ../../docs/screenshot-pl.png pl`.
+- `wavelog-mock/`, `tools/` — atrapy Waveloga i rigctld oraz testy całości.
+- `packaging/aur/` — pakiet dla Arch Linuksa.
 
 ## Licencja
 

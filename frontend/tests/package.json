@@ -1,0 +1,8 @@
+{
+  "name": "testy-okna",
+  "private": true,
+  "description": "Testy okna w Chrome bez okna (puppeteer-core) — run.sh",
+  "devDependencies": {
+    "puppeteer-core": "^23.11.1"
+  }
+}

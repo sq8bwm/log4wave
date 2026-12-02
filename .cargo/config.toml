@@ -1,4 +1,4 @@
 # Wyniki kompilacji tam, gdzie były przed utworzeniem obszaru roboczego (bez drugiej kopii ~3,5 GB i bez kompilowania
 # zależności od nowa).
 [build]
-target-dir = "aplikacja/src-tauri/target"
+target-dir = "app/src-tauri/target"
