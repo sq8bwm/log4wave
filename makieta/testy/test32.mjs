@@ -80,6 +80,7 @@ function fakeBackend(lang) {
       "PL-0251": ["Popradzki Landscape Park", 1, "PL-MA", "KN09jl"], "SPFF-0026": ["Bielansko-Tyniecki Landscape Park", 1, "SPFF", "JO90wb", "V"] }[r] ?? null])),
     ref_catalogs_refresh: () => null,
     app_info: () => ({ version: "0.1.0 · abc1234 · 2026-12-01", data_dir: "/dom/dane", log: "/dom/dane/log4wave.log" }),
+    update_check: () => F.update ?? { latest: "0.1.0", current: "0.1.0", newer: false, url: "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.0" },
     open_data_dir: () => null,
     backup_list: () => ({ dir: "/dom/kopie", db: "~/dom/log.sqlite", items: F.backups ??= [{ name: "log-dzienna-20261121-180000Z.sqlite.gz", path: "/dom/kopie/x", size: 10485760, created: "2026-11-01T18:00:00Z", kind: "dzienna" },
       { name: "log-przed-schematem-5-20261121-170000Z.sqlite.gz", path: "/dom/kopie/y", size: 9437184, created: "2026-11-21T17:00:00Z", kind: "przed-schematem-5" }] }),
@@ -1090,6 +1091,41 @@ const hl = await p.evaluate(() => ({ txt: $("helplegal").innerText, vis: !!$("he
 ok(hl.vis && /© 2026 SQ8BWM/.test(hl.txt) && /licencja GNU GPL 3\.0 lub nowsza/.test(hl.txt) && /github\.com\/sq8bwm\/log4wave/.test(hl.txt), `stopka okna pomocy: ${hl.txt}`);
 await p.evaluate(() => $("helplegal").querySelector("a[data-url]").click()); await sleep(50);
 ok((await calls(p, "open_url")).at(-1).url === "https://github.com/sq8bwm/log4wave/blob/main/LICENSE" && !(await p.evaluate(() => $("helpbg").hidden)), "link w stopce pomocy → open_url, okno pomocy zostaje");
+await p.keyboard.press("Escape"); await sleep(50);
+
+console.log("nowa wersja (2.12, jak w radiodyplom-bridge):");
+// przy starcie (po 5 s) — tu test trwa już dłużej; w pasku nazwa i wersja, bez wyróżnienia
+let us = await p.evaluate(() => ({ vis: !$("updstat").hidden, txt: $("updstat").textContent, newer: $("updstat").classList.contains("newer"), col: getComputedStyle($("updstat")).color }));
+ok((await calls(p, "update_check")).length === 1 && us.vis && us.txt === "Log4Wave 0.1.0" && !us.newer, `sprawdzenie przy starcie (jedno); w pasku „${us.txt}”, zwykłym kolorem`);
+await p.evaluate(() => { window.FAKE.update = { latest: "0.1.1", current: "0.1.0", newer: true, url: "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.1" }; return updCheck(); });
+us = await p.evaluate(() => ({ txt: $("updstat").textContent, tip: $("updstat").title, newer: $("updstat").classList.contains("newer"),
+  red: getComputedStyle($("updstat")).color === getComputedStyle($("syncstat")).getPropertyValue("--bad").trim() || getComputedStyle($("updstat")).color }));
+const bad = await p.evaluate(() => { const x = document.createElement("span"); x.style.color = "var(--bad)"; document.body.append(x); const c = getComputedStyle(x).color; x.remove(); return c; });
+ok(us.newer && us.txt === "Log4Wave 0.1.0 · nowa wersja 0.1.1" && await p.evaluate(() => getComputedStyle($("updstat")).color) === bad && /masz 0\.1\.0/.test(us.tip),
+   `nowsza: „${us.txt}” na czerwono (${us.tip})`);
+await p.click("#updstat"); await sleep(150);
+let ab = await p.evaluate(() => !$("setbg").hidden && setSec === "about" ? $("setmenu").innerText : "");
+ok(/Jest nowsza wersja: 0\.1\.1\./.test(ab) && /Pobierz 0\.1\.1/.test(ab) && await p.evaluate(() => $("updon").checked), "klik w pasek → karta „O programie”: „Jest nowsza wersja: 0.1.1. Pobierz 0.1.1”");
+await p.evaluate(() => [...$("setmenu").querySelectorAll("a[data-url]")].find(a => /Pobierz/.test(a.textContent)).click()); await sleep(50);
+ok((await calls(p, "open_url")).at(-1).url === "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.1", "„Pobierz 0.1.1” → strona wydania w przeglądarce");
+await p.click("#updon"); await sleep(100);
+const n0 = (await calls(p, "update_check")).length;
+await p.evaluate(() => updCheck()); await sleep(50);
+ok(await p.evaluate(() => !$("updstat").classList.contains("newer") && $("updstat").textContent === "Log4Wave 0.1.0" && localStorage.getItem("makieta-aktualizacje") === "off") && (await calls(p, "update_check")).length === n0,
+   "wyłączone: bez wyróżnienia, samo (przy starcie / raz na dobę) nie pyta");
+await p.evaluate(() => { window.FAKE.update = { latest: "0.1.1", current: "0.1.1", newer: false, url: "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.1" }; });
+await p.click("#updnow"); await sleep(150);
+ab = await p.evaluate(() => $("setmenu").innerText);
+ok((await calls(p, "update_check")).length === n0 + 1 && /Masz najnowszą wersję \(sprawdzone \d\d:\d\d\)/.test(ab) && await p.evaluate(() => $("updstat").textContent === "Log4Wave 0.1.1"),
+   "„Sprawdź teraz” działa także przy wyłączonym: „Masz najnowszą wersję (sprawdzone …)”");
+await p.evaluate(() => { window.FAKE.handlers.update_check = () => Promise.reject("sprawdzanie wersji: Dns Failed"); });
+await p.click("#updnow"); await sleep(150);
+ab = await p.evaluate(() => $("setmenu").innerText);
+ok(/Nie udało się sprawdzić, czy jest nowsza wersja \(\d\d:\d\d\): sprawdzanie wersji: Dns Failed/.test(ab) && await p.evaluate(() => !$("updstat").classList.contains("newer")),
+   `brak sieci: opis na karcie, pasek bez wyróżnienia (${ab.split("\n").filter(l => /prawdz/.test(l)).join(" / ")})`);
+await p.click("#updon"); await sleep(50);
+ok(await p.evaluate(() => localStorage.getItem("makieta-aktualizacje") === "on"), "włączone z powrotem");
+await p.evaluate(() => { delete window.FAKE.handlers.update_check; delete window.FAKE.update; });
 await p.keyboard.press("Escape"); await sleep(50);
 
 console.log("znak stacji łączności w Wavelogu (29.11):");

@@ -38,6 +38,7 @@ mod tiles;
 mod secrets;
 mod sync;
 mod udp_out;
+mod updates;
 mod wsjtx;
 mod wavelog;
 
@@ -73,6 +74,12 @@ const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " · ", env!("LOG4WAVE_
 fn app_info(state: tauri::State<'_, AppState>) -> serde_json::Value {
     let dir = state.db_path.parent().map(|d| d.display().to_string()).unwrap_or_default();
     serde_json::json!({"version": VERSION, "data_dir": dir, "log": state.db_path.with_file_name(db::LOG_FILE).display().to_string()})
+}
+
+/// Najnowsze wydanie na GitHubie (updates.rs) — okno pyta przy starcie i raz na dobę; tylko informacja w pasku stanu.
+#[tauri::command]
+async fn update_check() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(updates::check).await.map_err(|e| e.to_string())?
 }
 
 /// Katalog danych (baza, kopie, dziennik log4wave.log) w menedżerze plików — do zgłaszania uwag (1.12, SP8X).
@@ -1356,6 +1363,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            update_check,
             add_location,
             startup_status,
             rename_account,

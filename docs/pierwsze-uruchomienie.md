@@ -73,6 +73,13 @@ Macu** — każda uwaga się przyda.
 3. Gdy macOS zapyta o dostęp do **sieci lokalnej** — zezwól (potrzebny, gdy Wavelog, rigctld albo WSJT-X są na innym
    komputerze w domu).
 
+### Nowe wersje
+
+Na dole okna, po prawej, jest nazwa i wersja programu. Log4Wave sprawdza przy starcie i raz na dobę, czy na GitHubie
+jest nowsze wydanie — jeśli tak, napis robi się czerwony; kliknięcie otwiera **⚙ → O programie** z linkiem do pobrania.
+Program nie aktualizuje się sam: pobierz nowy instalator (albo paczkę) i zainstaluj na starą wersję — baza, ustawienia
+i tokeny zostają. Sprawdzanie można wyłączyć w tej samej karcie.
+
 ## 2. Gdzie są dane
 
 Baza, kopie i dziennik `log4wave.log`:

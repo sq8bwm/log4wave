@@ -3756,7 +3756,7 @@ const BK_KIND = { dzienna: "settings.bk.kind.daily", reczna: "settings.bk.kind.m
 // wersja programu i katalog danych (1.12, przed pierwszym użytkownikiem spoza domu — SP8X): przy zgłoszeniu widać wersję,
 // a dziennik log4wave.log jest jednym kliknięciem (Windows: %APPDATA% trudno znaleźć)
 let appInfo = null;
-if (APP) api("app_info").then(i => { appInfo = i; $("helpver").textContent = t("app.version", { v: i.version }); }).catch(() => {});
+if (APP) api("app_info").then(i => { appInfo = i; $("helpver").textContent = t("app.version", { v: i.version }); showUpd(); }).catch(() => {});
 // kolejność programów do jednej pary SIG / SIG_INFO (1.12, wariant b) — pole tekstowe, zapis przy zmianie
 function sigOrderHtml() {
   return `<div style="margin-top:10px"><b>${esc(t("settings.sig.head"))}</b></div>
@@ -3784,10 +3784,49 @@ function legalHtml() {
 }
 // linki do stron w oknach programu: przeglądarka systemu (openUrl), nie okno loggera
 document.addEventListener("click", e => { const a = e.target.closest("a[data-url]"); if (a) { e.preventDefault(); openUrl(a.dataset.url); } });
+// nowa wersja (2.12, Marek: „sprawdzanie nowej wersji z informacją o nowej w pasku na dole — coś takiego mamy już
+// w radiodyplom-bridge … i sprawdzanie przy starcie”): updates.rs pyta GitHuba przy starcie i raz na dobę. Tylko
+// informacja — program sam się nie aktualizuje. Wyłączane na karcie „O programie” (wychodzi do api.github.com).
+const UPD_KEY = "makieta-aktualizacje", UPD_START_MS = 5000, UPD_EVERY_MS = 24 * 3600 * 1000;
+let upd = { res: null, err: "", at: null, busy: false };
+const updOn = () => localStorage.getItem(UPD_KEY) !== "off";
+function updCheck(manual) {
+  if (!APP || upd.busy || (!manual && !updOn())) return Promise.resolve();
+  upd.busy = true; if (manual) refreshAbout();
+  return api("update_check").then(r => { upd.res = r; upd.err = ""; }, e => { upd.err = String(e); })
+    .finally(() => { upd.busy = false; upd.at = new Date(); showUpd(); refreshAbout(); });
+}
+// pasek stanu (2.12, Marek: „w pasku na dole niech będzie nazwa i wersja — jak jest nowa wersja to uwydatniona, np. na
+// czerwono, po kliknięciu przechodzi do karty O programie”)
+function showUpd() {
+  const el = $("updstat"); el.hidden = !APP; if (!APP) return;
+  const r = upd.res, cur = (r && r.current) || (appInfo ? String(appInfo.version).split(" · ")[0] : "");
+  const newer = !!(r && r.newer && updOn());
+  el.classList.toggle("newer", newer);
+  el.textContent = newer ? t("upd.status", { cur, v: r.latest }) : t("app.version", { v: cur });
+  el.title = newer ? t("upd.tip", { v: r.latest, cur }) : t("upd.bar.tip");
+}
+$("updstat").addEventListener("click", () => { setSec = "about"; openSettings(); });
+function updHtml() {
+  if (!APP) return "";
+  const r = upd.res, time = upd.at ? strftime(upd.at, "%H:%M") : "";
+  // ostatnia próba ma pierwszeństwo: nieudana pokazuje błąd (link do znanej już nowszej wersji zostaje)
+  const state = upd.busy ? t("upd.busy") : upd.err ? t("upd.err", { time, err: upd.err })
+    : r && r.newer ? t("upd.newer", { v: r.latest }) : r ? t("upd.latest", { time }) : t("upd.never");
+  const link = r && r.newer ? ` <a href="#" data-url="${esc(r.url)}">${esc(t("upd.get", { v: r.latest }))}</a>` : "";
+  return `<div class="note" id="updstate"${r && r.newer && !upd.err ? ' style="color:var(--bad)"' : ""}>${esc(state)}${link}</div>
+    <div style="display:flex;gap:10px;align-items:center;margin:4px 0">
+      <label style="flex-direction:row;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="updon" style="width:auto"${updOn() ? " checked" : ""}> ${esc(t("upd.auto"))}</label>
+      <button id="updnow"${upd.busy ? " disabled" : ""}>${esc(t("upd.now"))}</button></div>`;
+}
+function refreshAbout() { if (!$("setbg").hidden && setSec === "about") showSettings(); }
+document.addEventListener("change", e => { if (e.target.id === "updon") { localStorage.setItem(UPD_KEY, e.target.checked ? "on" : "off"); showUpd(); if (e.target.checked && !upd.res) updCheck(); } });
+document.addEventListener("click", e => { if (e.target.id === "updnow") updCheck(true); });
+if (APP) { setTimeout(() => updCheck(), UPD_START_MS); setInterval(() => updCheck(), UPD_EVERY_MS); }
 function aboutHtml() {
   const head = `<h4>${esc(t("settings.sec.about"))}</h4>`;
   if (!APP) return head + `<div class="note">${esc(t("settings.about.mock"))}</div>` + legalHtml();
-  return head + `<div class="meta">${esc(t("app.version", { v: appInfo ? appInfo.version : "…" }))}</div>` + legalHtml() + `
+  return head + `<div class="meta">${esc(t("app.version", { v: appInfo ? appInfo.version : "…" }))}</div>` + updHtml() + legalHtml() + `
     <div style="margin-top:6px"><button id="opendata">📂 ${esc(t("settings.about.open"))}</button></div>
     <div class="note">${esc(t("settings.about.note", { dir: appInfo ? appInfo.data_dir : "…" }))}</div>`;
 }
@@ -4019,7 +4058,7 @@ function relabel() {
   showRadio(); showProfiles(); showFieldMenu(); showBulkFields(); showHead(); render(); showInfo(); showSettings(); syncStatus();
   if (!$("decbg").hidden) showDecisions();
   if (!$("syncbg").hidden) showSyncReport();
-  showDbStatus(); wsjtxStatus();
+  showDbStatus(); wsjtxStatus(); showUpd();
   if ($("skinmenu").classList.contains("open")) showSkinMenu();
   $("ref").dispatchEvent(new Event("input"));   // etykiety referencji z opisem błędu
 }

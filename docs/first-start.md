@@ -72,6 +72,13 @@ There are two builds: `Log4Wave_0.1.0_aarch64.dmg` for Macs with Apple silicon (
 3. When macOS asks about access to the **local network**, allow it (needed when Wavelog, rigctld or WSJT-X run on
    another computer at home).
 
+### New versions
+
+The program name and version are shown at the bottom right of the window. Log4Wave checks at startup and once a day
+whether there is a newer release on GitHub — if so, the text turns red; clicking it opens **⚙ → About** with the
+download link. The program does not update itself: download the new installer (or package) and install it over the old
+version — the database, settings and tokens stay. The check can be turned off on the same tab.
+
 ## 2. Where the data is
 
 Database, backups and the `log4wave.log` file:

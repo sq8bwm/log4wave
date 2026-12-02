@@ -421,6 +421,7 @@
   #status { padding: 5px 12px; color: var(--dim); border-top: 1px solid var(--line); font-size: 12px; display: flex; gap: 16px;
             background: var(--topbar); position: relative; z-index: 2; }
   #status .note { margin-left: auto; color: var(--warn); }
+  #updstat { cursor: pointer; } #updstat:hover { text-decoration: underline; } #updstat.newer { color: var(--bad); font-weight: 600; }   /* nazwa i wersja; nowa — na czerwono (updates.rs) */
 </style>
 <script>
 // Skórka nakładana PRZED pierwszym rysowaniem strony (inaczej przez chwilę widać domyślną).
@@ -550,7 +551,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
 </div>
 
 <div id="status"><span id="count"></span><span id="syncstat"></span><span id="wsjtxstat" hidden></span><span id="udpstat" hidden></span><span id="dxcstat" hidden></span><span id="statusdata" data-i18n="status.data">Dane: ostatnie QSO z QLoga + QSO z referencjami (kopia lokalna) · lokalizacje przykładowe</span>
-  <span class="note" id="statusnote" data-i18n="status.mockup">MAKIETA — nic nie trafia do QLoga ani do Waveloga</span></div>
+  <span class="note" id="statusnote" data-i18n="status.mockup">MAKIETA — nic nie trafia do QLoga ani do Waveloga</span><span id="updstat" hidden></span></div>
 
 <!-- pomoc: teksty z plików języków (i18n/*.js); tu polski jako stan przed wczytaniem skryptów -->
 <!-- synchronizacja z Wavelogiem: raport przebiegu i łączności do decyzji (treść z app.js) -->
