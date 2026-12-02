@@ -57,6 +57,21 @@ Port COM może mieć otwarty tylko jeden program, więc WSJT-X łączy się z ra
 **⚙ → DX Cluster** → **„Znak do logowania”**: Twój znak z inną końcówką niż w innych programach (np. `SP8X-3`),
 inaczej cluster rozłącza jedno z połączeń.
 
+Aktywacje POTA, WWFF i LLOTA często nie trafiają na cluster — w tej samej sekcji można włączyć **spoty z serwisów
+programów** (pota.app, wwff.co, llota.app; odczyt co minutę). Najszybciej: prawy przycisk myszy na liście spotów →
+„Spoty z POTA / WWFF / LLOTA”. Taki spot ma przy znaku literkę źródła (P, W, L); kliknięcie wpisuje referencję
+do formularza.
+
+## 6. Referencje programów
+
+Pole referencji w formularzu przyjmuje kilka naraz, np. `PL-0371 SPFF-0049 LLPL-0137` — POTA, WWFF, SOTA, IOTA
+i LLOTA program rozpoznaje po kształcie numeru; przy PGA, WCA i TOTA wystarczy nazwa programu przed numerem
+(`PGA UL02`, `WCA SP-01234`). Nazwy parków, obszarów, szczytów, jezior i gmin pokazują się w dymku — w formularzu i w logu.
+Referencja spoza katalogu daje ostrzeżenie (literówka? usunięta z programu?), ale zapisać i tak można.
+
+Katalogi program pobiera sam ok. 20 sekund po pierwszym uruchomieniu (razem ok. 70 MB, potem raz na 30 dni);
+stan i przycisk „Odśwież katalogi teraz” — **⚙ → Ogólne**.
+
 ## Zgłaszanie uwag
 
 Opisz, co robiłeś i co się stało; dołącz plik `log4wave.log` (⚙ → Ogólne → „📂 Pokaż dziennik i dane”; dziennik
