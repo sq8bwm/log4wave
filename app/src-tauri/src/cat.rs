@@ -532,7 +532,7 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     if now.abs_diff(hz) <= 10 {
                         match first_ok {
                             Some(f1) if f1.elapsed() >= Duration::from_millis(300) => {
-                                eprintln!("{} CAT: F {hz} potwierdzone (2 zgodne odczyty) po {} ms", ts(), t.elapsed().as_millis());
+                                eprintln!("{} CAT: F {hz} confirmed (2 matching reads) after {} ms", ts(), t.elapsed().as_millis());
                                 awaiting = None;
                             }
                             Some(_) => return Ok(()),
@@ -573,9 +573,9 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                     use chrono::Timelike;
                     let now = chrono::Utc::now();
                     // the radio keeps only HH:MM (no seconds) — send in the first second of the minute, otherwise up to 59 s
-                    // late; LOGGER_CLOCK_NOW=1 — at once (tests)
+                    // late; LOG4WAVE_CLOCK_NOW=1 — at once (tests)
                     let late_ms = now.second() as u64 * 1000 + now.timestamp_subsec_millis() as u64;
-                    if late_ms > 800 && std::env::var("LOGGER_CLOCK_NOW").is_err() {
+                    if late_ms > 800 && std::env::var("LOG4WAVE_CLOCK_NOW").is_err() {
                         clock_due = Some(Instant::now() + Duration::from_millis(60_000 - late_ms));
                     } else {
                         let arg = clock_arg(&c.clock_mode);

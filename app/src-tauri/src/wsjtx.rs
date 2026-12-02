@@ -4,7 +4,8 @@
 //!
 //! Messages: 0 Heartbeat, 1 Status (frequency, mode, callsign), 5 QSO Logged, 12 Logged ADIF (full ADIF record).
 //! QSOs are saved from "Logged ADIF"; "QSO Logged" waits 1.5 s and is used only when no ADIF came (other programs).
-//! Profile = station callsign from the record (STATION_CALLSIGN / OPERATOR / callsign from Status), location — by locator.
+//! Profile = station callsign from the record (STATION_CALLSIGN / OPERATOR / callsign from Status); location — the active
+//! location of that callsign, without one — the one matching MY_GRIDSQUARE (a stale program locator only warns).
 //! A duplicate (same station callsign, call, band, start ±90 s) is skipped. Events:
 //!   "qso"   {type: "added", qso}                       — new QSO in the list_qsos format
 //!   "wsjtx" {type: "listen", listener, ok, error}      — listener state

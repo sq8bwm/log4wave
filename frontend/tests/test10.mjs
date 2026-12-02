@@ -4,14 +4,14 @@ const puppeteer = require("puppeteer-core");
 const out = (process.argv[2] || "/tmp");
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // the tests check Polish UI texts
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));   // the tests check Polish UI texts
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(new URL("../index.html", import.meta.url).href);
 // an old skin without tag colours (as saved before that change)
-await p.evaluate(() => { localStorage.setItem("makieta-skorki", JSON.stringify({ Stara: { bg:"#101010", topbar:"#000000", panel:"#202020", panel2:"#303030", input:"#000000", text:"#ffffff", dim:"#bbbbbb", line:"#555555", row2:"#181818", hover:"#334455", accent:"#3388ff", hit:"#ffcc00", ok:"#00ff00", warn:"#ffaa00", bad:"#ff3333" } })); localStorage.setItem("makieta-skorka", "Stara"); });
+await p.evaluate(() => { localStorage.setItem("log4wave-skins", JSON.stringify({ Stara: { bg:"#101010", topbar:"#000000", panel:"#202020", panel2:"#303030", input:"#000000", text:"#ffffff", dim:"#bbbbbb", line:"#555555", row2:"#181818", hover:"#334455", accent:"#3388ff", hit:"#ffcc00", ok:"#00ff00", warn:"#ffaa00", bad:"#ff3333" } })); localStorage.setItem("log4wave-skin", "Stara"); });
 await p.reload();
 await p.type("#ref", "PL-1320 SPFF-0123 SP/BZ-001 EU-001 LLOTA:PL-0012L PL-131");
-for (const skin of ["Stara", "Ciemna", "Kontrast (jak QLog)", "Jasna"]) {
+for (const skin of ["Stara", "dark", "contrast", "light"]) {
   await p.click("#skinbtn"); await p.select("#skinpick", skin); await p.click("#call");
   const r = await p.evaluate(() => {
     const lum = c => { const scale = c.startsWith("color(") ? 1 : 255; const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => { v /= scale; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };

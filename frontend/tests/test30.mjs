@@ -5,7 +5,7 @@ const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
 const puppeteer = require("puppeteer-core");
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1200, height: 600 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(new URL("../index.html", import.meta.url).href);
 let fails = 0;
@@ -66,7 +66,7 @@ for (const [ui, mono] of combos) {
 await p.evaluate(() => { fonts = {}; applyFonts(); document.body.style.fontSize = "22px"; $("top").style.flexWrap = "nowrap"; }); await fill(); await sleep(100);
 const ctl = await overflow();
 ok(ctl.bad.length > 0, `control: at 22 px the detector reports ${ctl.bad.length} problems, e.g. ${ctl.bad.slice(0, 2).join("; ")}`);
-await p.evaluate(() => { document.body.style.fontSize = ""; localStorage.removeItem("makieta-czcionki"); });
+await p.evaluate(() => { document.body.style.fontSize = ""; localStorage.removeItem("log4wave-fonts"); });
 
 console.log(fails ? `FAILED: ${fails}` : "all as expected");
 console.log("page errors:", errors.length || fails ? [...errors, ...(fails ? [`failed checks: ${fails}`] : [])] : "none");

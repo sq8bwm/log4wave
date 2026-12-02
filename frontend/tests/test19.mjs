@@ -5,7 +5,7 @@ const out = (process.argv[2] || "/tmp");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox", "--lang=pl-PL"], env: { ...process.env, LANG: "pl_PL.UTF-8", LANGUAGE: "pl_PL:pl", LC_ALL: "pl_PL.UTF-8" } });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // the tests check Polish UI texts
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));   // the tests check Polish UI texts
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 // click at the row position (like a real mouse) — an element handle can go stale because the virtual list redraws rows
 const clickRow = async (call, count = 1) => {

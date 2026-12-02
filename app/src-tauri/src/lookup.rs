@@ -81,8 +81,11 @@ pub fn photo_url(data: &Value) -> Option<String> {
     (u.starts_with("https://") && !u.contains("/images/default/")).then(|| u.to_string())
 }
 
+/// Directory of downloaded photos next to the database (formerly `zdjecia/` — renamed at startup, db::migrate_names).
+pub const PHOTO_DIR: &str = "photos";
+
 fn photo_dir(db_path: &Path) -> PathBuf {
-    db_path.parent().map(|p| p.join("zdjecia")).unwrap_or_else(|| PathBuf::from("zdjecia"))
+    db_path.parent().map(|p| p.join(PHOTO_DIR)).unwrap_or_else(|| PathBuf::from(PHOTO_DIR))
 }
 
 fn name_of(url: &str) -> String {

@@ -40,10 +40,50 @@ pub fn migrate_data_dir() -> Result<Option<String>, String> {
         let _ = std::fs::rename(&log_old, new.join(LOG_FILE));
     }
     #[cfg(unix)]
-    let link = std::os::unix::fs::symlink(&new, &old).map(|_| " (dowiązanie w starym miejscu)").unwrap_or("");
+    let link = std::os::unix::fs::symlink(&new, &old).map(|_| " (symlink left in the old place)").unwrap_or("");
     #[cfg(not(unix))]
     let link = "";
-    Ok(Some(format!("katalog danych przeniesiony: {} → {}{link}", old.display(), new.display())))
+    Ok(Some(format!("data directory moved: {} → {}{link}", old.display(), new.display())))
+}
+
+/// Names in the data directory (next to the database) that used to be Polish are renamed once at startup, before anything
+/// uses them: `kopie/` → `backups/` (with the backup kinds inside, `backups::migrate`), `zdjecia/` → `photos/`,
+/// `kafelki/` → `tiles/`, `okno.json` → `window.json`, `katalog-<prog>.json` → `catalog-<prog>.json`. Only when the new
+/// name is free: nothing is overwritten or deleted (an old name next to an existing new one stays); idempotent.
+/// Returns one line for the log, or None when there was nothing to do.
+pub fn migrate_names(db_path: &Path) -> Option<String> {
+    let dir = match db_path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let mut done = crate::backups::migrate(&dir);
+    let mut pairs: Vec<(String, String)> = vec![
+        ("zdjecia".into(), crate::lookup::PHOTO_DIR.into()),
+        ("kafelki".into(), crate::tiles::DIR.into()),
+        ("okno.json".into(), crate::window::FILE.into()),
+    ];
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let prog = name.strip_prefix("katalog-").and_then(|x| x.strip_suffix(".json")).unwrap_or("");
+        if !prog.is_empty() && prog.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            pairs.push((name.clone(), crate::catalogs::file_name(prog)));
+        }
+    }
+    for (old, new) in pairs {
+        let (o, n) = (dir.join(&old), dir.join(&new));
+        if std::fs::symlink_metadata(&o).is_err() {
+            continue;
+        }
+        if std::fs::symlink_metadata(&n).is_ok() {
+            done.push(format!("{old} left as is ({new} already exists)"));
+            continue;
+        }
+        match std::fs::rename(&o, &n) {
+            Ok(()) => done.push(format!("{old} → {new}")),
+            Err(e) => done.push(format!("{old} → {new} failed: {e}")),
+        }
+    }
+    (!done.is_empty()).then(|| format!("data directory {}: old names renamed: {}", dir.display(), done.join("; ")))
 }
 
 /// Database preparation stage on open — the window shows it in the status bar (the program looked frozen during a schema
@@ -100,7 +140,7 @@ pub fn prepare(conn: &Connection, path: &Path, progress: &dyn Fn(Prep)) -> Resul
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if version > 0 && version < SCHEMA_VERSION {
         progress(Prep::Backup { from: version, to: SCHEMA_VERSION });
-        let k = crate::backups::make(conn, path, &format!("przed-schematem-{SCHEMA_VERSION}"))?;
+        let k = crate::backups::make(conn, path, &format!("{}{SCHEMA_VERSION}", crate::backups::BEFORE_SCHEMA))?;
         eprintln!("backup before schema change {version} → {SCHEMA_VERSION}: {}", k.path);
     }
     if version < SCHEMA_VERSION {
@@ -921,8 +961,7 @@ fn opt(s: &Option<String>) -> Option<&str> {
 }
 
 fn check(q: &QsoIn) -> Result<(String, Option<String>), String> {
-    let call = q.callsign.trim().to_uppercase();
-    if call.is_empty() {
+    if q.callsign.trim().is_empty() {
         return Err(tr!("missing the contacted station's callsign", "brak znaku korespondenta"));
     }
     if q.st.trim().is_empty() {
@@ -933,7 +972,6 @@ fn check(q: &QsoIn) -> Result<(String, Option<String>), String> {
         Some(e) if !e.trim().is_empty() => Some(to_utc_iso(e).ok_or_else(|| tr!("bad end time: {e}", "zły czas końca: {e}"))?),
         _ => None,
     };
-    let _ = call;
     Ok((start, end))
 }
 

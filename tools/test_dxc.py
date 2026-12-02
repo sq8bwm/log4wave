@@ -6,7 +6,7 @@ a locator, a "-#" spotter), telnet sequences in the stream, the connection-lost 
 import json, os, socket, subprocess, sys, threading, time, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
+LOGGER = os.environ.get("LOG4WAVE_BIN") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
 # backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
 os.environ["LOG4WAVE_LANG"] = "pl"
 # temporary program data directory — the test never touches the real ~/.local/share (a test without --db once moved

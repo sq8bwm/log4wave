@@ -4,7 +4,7 @@ const puppeteer = require("puppeteer-core");
 const out = (process.argv[2] || "/tmp");
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage();
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // the tests check Polish UI texts
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));   // the tests check Polish UI texts
 await p.setViewport({ width: 1500, height: 900 });
 const errors = []; p.on("pageerror", e => errors.push(String(e))); p.on("console", m => m.type() === "error" && errors.push(m.text()));
 await p.goto(new URL("../index.html", import.meta.url).href);

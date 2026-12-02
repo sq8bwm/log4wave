@@ -1,10 +1,10 @@
 //! OpenStreetMap tiles for the map in the contacted-station panel.
 //! The program fetches them (not the window): own User-Agent and an on-disk cache next to the database
-//! (`kafelki/z/x/y.png`) — as the OSM tile usage policy requires (https://operations.osmfoundation.org/policies/tiles/):
+//! (`tiles/z/x/y.png`) — as the OSM tile usage policy requires (https://operations.osmfoundation.org/policies/tiles/):
 //! identify the program, cache, at most 2 downloads at once, no bulk downloading. Fresh for 14 days; older ones are
 //! refreshed, and without network served from the cache even when old. To the window as data: URLs (like station photos).
 //!
-//! Server address for tests: environment variable `LOGGER_TILE_URL` (e.g. `http://127.0.0.1:9/{z}/{x}/{y}.png`).
+//! Server address for tests: environment variable `LOG4WAVE_TILE_URL` (e.g. `http://127.0.0.1:9/{z}/{x}/{y}.png`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
@@ -16,8 +16,11 @@ const MAX_PARALLEL: usize = 2;
 
 static SLOTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 
+/// Cache directory next to the database (formerly `kafelki/` — renamed at startup, db::migrate_names).
+pub const DIR: &str = "tiles";
+
 fn dir(db_path: &Path) -> PathBuf {
-    db_path.parent().map(|p| p.join("kafelki")).unwrap_or_else(|| PathBuf::from("kafelki"))
+    db_path.parent().map(|p| p.join(DIR)).unwrap_or_else(|| PathBuf::from(DIR))
 }
 
 fn data_url(b: &[u8]) -> String {
@@ -28,7 +31,7 @@ fn data_url(b: &[u8]) -> String {
 /// Tile z/x/y as a data: URL. Bad number — error; no network and no cached copy — error (the window leaves a blank square).
 pub fn tile(db_path: &Path, z: u32, x: u32, y: u32) -> Result<String, String> {
     if z > 19 || (x as u64) >= (1u64 << z) || (y as u64) >= (1u64 << z) {
-        return Err(format!("zły kafelek {z}/{x}/{y}"));
+        return Err(format!("bad tile {z}/{x}/{y}"));
     }
     let path = dir(db_path).join(z.to_string()).join(x.to_string()).join(format!("{y}.png"));
     let cached = std::fs::read(&path).ok();
@@ -68,7 +71,7 @@ pub fn tile(db_path: &Path, z: u32, x: u32, y: u32) -> Result<String, String> {
 }
 
 fn fetch(z: u32, x: u32, y: u32) -> Result<Vec<u8>, String> {
-    let tpl = std::env::var("LOGGER_TILE_URL").unwrap_or_else(|_| URL.to_string());
+    let tpl = std::env::var("LOG4WAVE_TILE_URL").unwrap_or_else(|_| URL.to_string());
     let url = tpl.replace("{z}", &z.to_string()).replace("{x}", &x.to_string()).replace("{y}", &y.to_string());
     let resp = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
@@ -76,12 +79,12 @@ fn fetch(z: u32, x: u32, y: u32) -> Result<Vec<u8>, String> {
         .build()
         .get(&url)
         .call()
-        .map_err(|e| format!("kafelek {z}/{x}/{y}: {e}"))?;
+        .map_err(|e| format!("tile {z}/{x}/{y}: {e}"))?;
     if !resp.content_type().starts_with("image/") {
         return Err(tr!("tile {z}/{x}/{y}: not an image ({})", "kafelek {z}/{x}/{y}: to nie obrazek ({})", resp.content_type()));
     }
     let mut b = Vec::new();
     use std::io::Read;
-    resp.into_reader().take(2 * 1024 * 1024).read_to_end(&mut b).map_err(|e| format!("kafelek {z}/{x}/{y}: {e}"))?;
+    resp.into_reader().take(2 * 1024 * 1024).read_to_end(&mut b).map_err(|e| format!("tile {z}/{x}/{y}: {e}"))?;
     Ok(b)
 }

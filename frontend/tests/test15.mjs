@@ -5,7 +5,7 @@ const out = (process.argv[2] || "/tmp");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // the tests check Polish UI texts
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));   // the tests check Polish UI texts
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 // click at the row position (like a real mouse) — an element handle can go stale because the virtual list redraws rows
 const clickRow = async (call, count = 1) => {
@@ -15,7 +15,7 @@ const clickRow = async (call, count = 1) => {
   await p.mouse.click(pt.x, pt.y, { clickCount: count });
 };
 await p.goto(new URL("../index.html", import.meta.url).href);
-await p.evaluate(() => localStorage.setItem("makieta-czas", JSON.stringify({ preset: "iso" }))); await p.reload();
+await p.evaluate(() => localStorage.setItem("log4wave-datetime", JSON.stringify({ preset: "iso" }))); await p.reload();
 const t = () => p.evaluate(() => ["qtime", "qtimeoff", "qdur"].map(id => document.getElementById(id).value).join(" / "));
 await p.type("#call", "SP9TIM"); await sleep(1500);
 console.log("while typing (clock stopped):", await t());

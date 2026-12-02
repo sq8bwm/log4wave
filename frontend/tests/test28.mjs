@@ -4,7 +4,7 @@ const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
 const puppeteer = require("puppeteer-core");
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(new URL("../index.html", import.meta.url).href);
 let fails = 0;
@@ -56,8 +56,8 @@ ok(await lk() === "name-,grid+,qth-,photo+,address-,email-,zones-" && !(await p.
    "fields, \"don't look up fields from the log\" and the 3-day cache survived the reload");
 await p.click('input[name="lookupwhen"][value="first"]'); await sleep(50);
 ok(await p.$$eval("#lkfields input", i => i.every(x => x.disabled)), "with \"when the callsign is unknown\" the field list is disabled");
-await p.evaluate(() => { for (const k of ["makieta-zrodla-pola", "makieta-zrodla-opcje"]) localStorage.removeItem(k); });
-await p.evaluate(() => { localStorage.removeItem("makieta-zrodla"); localStorage.removeItem("makieta-zrodla-kiedy"); }); await p.click("#setclose");
+await p.evaluate(() => { for (const k of ["log4wave-lookup-fields", "log4wave-lookup-options"]) localStorage.removeItem(k); });
+await p.evaluate(() => { localStorage.removeItem("log4wave-lookup-sources"); localStorage.removeItem("log4wave-lookup-when"); }); await p.click("#setclose");
 await p.click("#setbtn");
 
 console.log("bands and modes:");
@@ -72,7 +72,7 @@ ok(!bands.includes("60m") && bands.includes("4m"), "radio bar: no 60m, with 4m â
 ok(!modes.includes("AM") && modes.includes("JS8"), "radio bar: no AM, with JS8 â€” " + modes.join(","));
 await p.click("#catmode");
 // editing a QSO on a disabled band: the band stays in the list and is selected
-await p.evaluate(() => { usedBands.delete("40m"); localStorage.setItem("makieta-pasma", JSON.stringify([...usedBands])); });
+await p.evaluate(() => { usedBands.delete("40m"); localStorage.setItem("log4wave-bands", JSON.stringify([...usedBands])); });
 const id = await p.evaluate(() => log.find(q => q.band === "40m")._id);
 await p.evaluate(id => openEdit(id), id); await sleep(100);
 ok(await p.$eval("#e_band", e => e.value) === "40m", "editing a 40m QSO with 40m disabled: selected \"" + await p.$eval("#e_band", e => e.value) + "\"");
@@ -84,7 +84,7 @@ await p.click("#setbtn"); await p.click('#setnav button[data-sec="modes"]');
 for (const m of await p.$$eval("#setmenu input[data-mode]:checked", i => i.map(x => x.dataset.mode))) await chk("mode", m);
 ok(await p.evaluate(() => usedModes.size) === 1, "at least one mode stays enabled: " + await p.evaluate(() => [...usedModes].join()));
 await p.click("#setclose");
-await p.evaluate(() => { localStorage.removeItem("makieta-pasma"); localStorage.removeItem("makieta-emisje"); });
+await p.evaluate(() => { localStorage.removeItem("log4wave-bands"); localStorage.removeItem("log4wave-modes"); });
 
 console.log("minimum size:");
 await p.setViewport({ width: 900, height: 450 }); await p.reload(); await sleep(300);

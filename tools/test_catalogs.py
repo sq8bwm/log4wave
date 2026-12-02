@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Test of the reference catalogs (catalogs.rs): a mock server (PGA in HTML, POTA and WWFF in CSV as on spga.pl, pota.app,
-wwff.co), the program `log4wave --db … --katalogi --force --names …` with the mock URLs (LOGGER_KATALOG_*). No network.
+wwff.co), the program `log4wave --db … --catalogs --force --names …` with the mock URLs (LOG4WAVE_CATALOG_*). No network.
 
 Checks: full catalogs are saved and names come from them (PGA, POTA, WWFF; deleted — active 0; unknown — null); an
 incomplete or damaged catalog (truncated download, server error) does NOT replace the previous one — the old one stays,
@@ -10,7 +10,7 @@ import json, os, subprocess, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
+LOGGER = os.environ.get("LOG4WAVE_BIN") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
 # backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
 os.environ["LOG4WAVE_LANG"] = "pl"
 fails = 0
@@ -51,10 +51,10 @@ srv = HTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 d = tempfile.mkdtemp(prefix="test-catalogs.")
-env = dict(os.environ, LOGGER_KATALOG_LLOTA=base + "/llota", LOGGER_KATALOG_SOTA=base + "/sota", LOGGER_KATALOG_IOTA=base + "/iota", LOGGER_KATALOG_PGA=base + "/pga", LOGGER_KATALOG_POTA=base + "/pota", LOGGER_KATALOG_WWFF=base + "/wwff", LOGGER_KNOB="off")
+env = dict(os.environ, LOG4WAVE_CATALOG_LLOTA=base + "/llota", LOG4WAVE_CATALOG_SOTA=base + "/sota", LOG4WAVE_CATALOG_IOTA=base + "/iota", LOG4WAVE_CATALOG_PGA=base + "/pga", LOG4WAVE_CATALOG_POTA=base + "/pota", LOG4WAVE_CATALOG_WWFF=base + "/wwff", LOG4WAVE_KNOB="off")
 
 def run(force=True):
-    r = subprocess.run([LOGGER, "--db", os.path.join(d, "log.sqlite"), "--katalogi", *(["--force"] if force else []), "--names",
+    r = subprocess.run([LOGGER, "--db", os.path.join(d, "log.sqlite"), "--catalogs", *(["--force"] if force else []), "--names",
                         "PGA:UL02,POTA:PL-0371,WWFF:SPFF-0001,WWFF:XXFF-0001,IOTA:EU-004,LLOTA:LLPL-0137,SOTA:SP/BZ-001,SOTA:SP/BZ-099"], capture_output=True, text=True, env=env, timeout=120)
     out = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
     return {o["prog"]: o for o in out if "prog" in o}, next((o["info"] for o in out if "info" in o), {}), next((o["names"] for o in out if "names" in o), {})
@@ -72,7 +72,7 @@ ok((names.get("POTA PL-0371") or [None] * 4)[3] == "KO11gf", f"locator from POTA
 print("refresh without --force (every 30 days) and the old format without a locator:")
 res, info, names = run(False)
 ok(all(r["n"] is None and r["error"] is None for r in res.values()), f"fresh catalogs — nothing downloaded ({ {p: r['n'] for p, r in res.items()} })")
-f = os.path.join(d, "katalog-pota.json"); v = json.load(open(f, encoding="utf-8")); v.pop("v", None); json.dump(v, open(f, "w", encoding="utf-8"))
+f = os.path.join(d, "catalog-pota.json"); v = json.load(open(f, encoding="utf-8")); v.pop("v", None); json.dump(v, open(f, "w", encoding="utf-8"))
 res, info, names = run(False)
 ok(res["POTA"]["n"] == 51000 and all(r["n"] is None for p, r in res.items() if p != "POTA"), f"POTA catalog in the old format (no \"v\") — downloaded at once, the others not ({ {p: r['n'] for p, r in res.items()} })")
 

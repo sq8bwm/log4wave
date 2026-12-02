@@ -14,7 +14,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // fake backend — state in window.FAKE (the test reads and changes it)
 function fakeBackend(lang) {
-  localStorage.setItem("makieta-jezyk", lang);
+  localStorage.setItem("log4wave-lang", lang);
   const q = (uuid, call, start, sync, extra = {}) => ({ uuid, callsign: call, start_time: start, end_time: start, band: "20m", mode: "SSB", submode: "USB",
     freq: 14.2, rs: "59", rr: "59", st: "SQ8BWM", name: "", qth: "", grid: "", country: "", pota: "", wwff: "", sota: "", iota: "", sig: "", sig_info: "",
     comment: "", sync, sync_error: null, tx_pwr: null, group_uuid: null, ...extra });
@@ -82,9 +82,9 @@ function fakeBackend(lang) {
     app_info: () => ({ version: "0.1.0 · abc1234 · 2026-12-01", data_dir: "/dom/dane", log: "/dom/dane/log4wave.log" }),
     update_check: () => F.update ?? { latest: "0.1.0", current: "0.1.0", newer: false, url: "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.0" },
     open_data_dir: () => null,
-    backup_list: () => ({ dir: "/dom/kopie", db: "~/dom/log.sqlite", items: F.backups ??= [{ name: "log-dzienna-20261121-180000Z.sqlite.gz", path: "/dom/kopie/x", size: 10485760, created: "2026-11-01T18:00:00Z", kind: "dzienna" },
-      { name: "log-przed-schematem-5-20261121-170000Z.sqlite.gz", path: "/dom/kopie/y", size: 9437184, created: "2026-11-21T17:00:00Z", kind: "przed-schematem-5" }] }),
-    backup_now: () => { const k = { name: "log-reczna-20261121-190000Z.sqlite.gz", path: "/dom/kopie/z", size: 10485760, created: "2026-11-21T19:00:00Z", kind: "reczna" };
+    backup_list: () => ({ dir: "/dom/backups", db: "~/dom/log.sqlite", items: F.backups ??= [{ name: "log-daily-20261121-180000Z.sqlite.gz", path: "/dom/backups/x", size: 10485760, created: "2026-11-01T18:00:00Z", kind: "daily" },
+      { name: "log-before-schema-5-20261121-170000Z.sqlite.gz", path: "/dom/backups/y", size: 9437184, created: "2026-11-21T17:00:00Z", kind: "before-schema-5" }] }),
+    backup_now: () => { const k = { name: "log-manual-20261121-190000Z.sqlite.gz", path: "/dom/backups/z", size: 10485760, created: "2026-11-21T19:00:00Z", kind: "manual" };
       F.backups.unshift(k); return k; },
     add_qso: a => { (F.unsent ??= []).push("new-" + a.q.callsign); return "new-" + a.q.callsign; }, update_qso: () => "wait", delete_qsos: a => a.uuids.length,
     sync_start: a => {
@@ -392,17 +392,17 @@ console.log("station lookup via Wavelog:");
   await p.type("#call", "TE5TNO"); await sleep(1100);
   ok(/lookup:read/.test(await p.evaluate(() => $("lkbox")?.innerText || "")), "no account with lookup:read — a hint instead of an error");
   // "on leaving the callsign field" mode (like the QSO start time) and a custom pause
-  await p.evaluate(() => { localStorage.setItem("makieta-zrodla-opcje", JSON.stringify({ ...lookupCfg(), trigger: "blur" })); $("call").value = ""; showInfo(); });
+  await p.evaluate(() => { localStorage.setItem("log4wave-lookup-options", JSON.stringify({ ...lookupCfg(), trigger: "blur" })); $("call").value = ""; showInfo(); });
   await p.click("#call"); await p.type("#call", "SP9ABC"); await sleep(1100);
   ok(!(await calls(p, "lookup_call")).some(x => x.call === "SP9ABC"), "\"on leaving the field\" mode: no lookup while typing");
   await p.keyboard.press("Tab"); await sleep(150);
   ok((await calls(p, "lookup_call")).filter(x => x.call === "SP9ABC").length === 1, "Tab → lookup at once");
-  await p.evaluate(() => { localStorage.setItem("makieta-zrodla-opcje", JSON.stringify({ ...lookupCfg(), trigger: "pause", pauseMs: 2000 })); $("call").value = ""; showInfo(); });
+  await p.evaluate(() => { localStorage.setItem("log4wave-lookup-options", JSON.stringify({ ...lookupCfg(), trigger: "pause", pauseMs: 2000 })); $("call").value = ""; showInfo(); });
   await p.click("#call"); await p.type("#call", "SP9ABD"); await sleep(1100);
   const early = (await calls(p, "lookup_call")).some(x => x.call === "SP9ABD");
   await sleep(1300);
   ok(!early && (await calls(p, "lookup_call")).some(x => x.call === "SP9ABD"), "2 s pause: not yet after 1.1 s, yes after 2.4 s");
-  await p.evaluate(() => { localStorage.removeItem("makieta-zrodla-opcje"); });
+  await p.evaluate(() => { localStorage.removeItem("log4wave-lookup-options"); });
   await p.click("#setbtn"); await p.click('#setnav button[data-sec="lookup"]'); await sleep(100);
   ok(await p.evaluate(() => !!document.querySelector('input[name="lktrigger"][value="pause"]:checked') && $("lkpause").value === "0.7"), "settings: 0.7 s pause by default");
   await p.click('input[name="lktrigger"][value="blur"]'); await sleep(100);
@@ -410,7 +410,7 @@ console.log("station lookup via Wavelog:");
   await p.click('input[name="lktrigger"][value="pause"]'); await sleep(100);
   await p.$eval("#lkpause", e => { e.value = "1.5"; e.dispatchEvent(new Event("change", { bubbles: true })); });
   ok(await p.evaluate(() => lookupCfg().trigger === "pause" && lookupCfg().pauseMs === 1500), "1.5 s pause saved");
-  await p.evaluate(() => localStorage.removeItem("makieta-zrodla-opcje"));
+  await p.evaluate(() => localStorage.removeItem("log4wave-lookup-options"));
   await p.keyboard.press("Escape"); await sleep(50);
   await p.evaluate(() => { $("call").value = ""; for (const id of ["name", "qth", "grid"]) $(id).value = ""; for (const k of Object.keys(autoFilled)) autoFilled[k] = ""; showInfo(); });
 }
@@ -444,7 +444,7 @@ console.log("sending QSOs over UDP:");
   const c1 = (await calls(p, "udp_out_config")).at(-1).targets;
   ok(c1.length === 2 && c1[0].enabled && c1[0].port === 22060 && c1[1].name === "GridTracker" && c1[1].format === "wsjtx" && c1[1].port === 2237
      && JSON.stringify(c1[1].profiles) === '["SQ8BWM"]' && JSON.stringify(c1[0].profiles) === "[]" && c1[1].ascii && c1[1].enabled && c1[1].from_udp && !c1[0].from_udp, `Zastosuj (apply) → udp_out_config ${JSON.stringify(c1)}`);
-  ok(JSON.parse(await p.evaluate(() => localStorage.getItem("makieta-udp-out"))).length === 2, "targets stored");
+  ok(JSON.parse(await p.evaluate(() => localStorage.getItem("log4wave-udp-out"))).length === 2, "targets stored");
   // the "UDP" toggle in the top bar: visible with an enabled target, pauses sending new QSOs
   ok(await p.$eval("#udptog", e => !e.hidden && !e.classList.contains("off")), "with an enabled target — the \"UDP\" button in the top bar, on");
   await p.keyboard.press("Escape"); await sleep(50);
@@ -494,7 +494,7 @@ console.log("sending QSOs over UDP:");
   await p.evaluate(() => window.FAKE.emitEv("udp", { uuid: "u1", call: "TE5TAA", sent: [{ target: "RadioDyplom Bridge", ok: true, error: null }] }));
   await sleep(50);
   ok(await p.$eval("#udpstat", e => e.className === "" && /TE5TAA → RadioDyplom Bridge/.test(e.textContent)), "success — in the normal colour");
-  await p.evaluate(() => { sel.clear(); paintSel(); localStorage.removeItem("makieta-udp-out"); udpOut = UDP_OUT_DEFAULT.map(x => ({ ...x })); applyUdpOut(); });
+  await p.evaluate(() => { sel.clear(); paintSel(); localStorage.removeItem("log4wave-udp-out"); udpOut = UDP_OUT_DEFAULT.map(x => ({ ...x })); applyUdpOut(); });
 }
 
 console.log("CAT (rigctld):");
@@ -596,7 +596,7 @@ console.log("CAT (rigctld):");
   ok(!(await calls(p, "cat_config")).some(x => x.cfg.port === 4599), "changing a field without \"Zastosuj\" (apply) — nothing switches (you can leave without saving)");
   await p.click("#catapply"); await sleep(100);
   const cfg1 = (await calls(p, "cat_config")).at(-1).cfg;
-  ok(cfg1.host === "127.0.0.1" && cfg1.port === 4599 && cfg1.enabled && cfg1.tune_ms === 700 && cfg1.set_clock === true && cfg1.clock_mode === "utc" && JSON.parse(await p.evaluate(() => localStorage.getItem("makieta-cat"))).port === 4599,
+  ok(cfg1.host === "127.0.0.1" && cfg1.port === 4599 && cfg1.enabled && cfg1.tune_ms === 700 && cfg1.set_clock === true && cfg1.clock_mode === "utc" && JSON.parse(await p.evaluate(() => localStorage.getItem("log4wave-cat"))).port === 4599,
      "Zastosuj (apply) → cat_config with the new address, stored");
   await p.select("#catsrc", "manual"); await p.click("#catapply"); await sleep(100);
   ok((await calls(p, "cat_config")).at(-1).cfg.enabled === false, "\"manual\" source → CAT disabled");
@@ -654,12 +654,12 @@ console.log("draggable dividers:");
   ok(Math.abs(await W("spotside") - (s0 + 80)) < 4, `C: spot column wider by 80 px (${Math.round(s0)} → ${Math.round(await W("spotside"))})`);
   const i0 = await W("info"); await drag("gripD", -60, 0);
   ok(await W("info") < i0 - 40, `D: data narrower, map wider (${Math.round(i0)} → ${Math.round(await W("info"))})`);
-  const saved = JSON.parse(await p.evaluate(() => localStorage.getItem("makieta-uklad")));
+  const saved = JSON.parse(await p.evaluate(() => localStorage.getItem("log4wave-layout")));
   ok(saved.formw === 460 && saved.midh > 200 && saved.spotw > s0 && saved.infol > 0.25 && saved.infol < 0.8, `stored: ${JSON.stringify(saved)}`);
   // sizes applied right at startup (before app.js and loading the log): a new page with the same stored value
   const p2 = await b.newPage(); await p2.setViewport({ width: 1500, height: 900 });
   await p2.evaluateOnNewDocument(fakeBackend, "pl");
-  await p2.evaluateOnNewDocument(l => { localStorage.setItem("makieta-uklad", l);
+  await p2.evaluateOnNewDocument(l => { localStorage.setItem("log4wave-layout", l);
     // the moment the upper part of the window is created — app.js (at the end of the page) is not running yet
     new MutationObserver((m, o) => { if (document.getElementById("middle")) { window.__early = document.body.style.getPropertyValue("--formcol"); o.disconnect(); } })
       .observe(document, { childList: true, subtree: true }); }, JSON.stringify(saved));
@@ -668,7 +668,7 @@ console.log("draggable dividers:");
   await p2.close();
   for (const g of ["gripA", "gripB", "gripC", "gripD"]) await p.click("#" + g, { clickCount: 2 });
   await sleep(100);
-  ok(await p.evaluate(() => localStorage.getItem("makieta-uklad")) === "{}" && Math.abs(await W("form") - f0) < 4 && Math.abs(await W("spotside") - s0) < 4,
+  ok(await p.evaluate(() => localStorage.getItem("log4wave-layout")) === "{}" && Math.abs(await W("form") - f0) < 4 && Math.abs(await W("spotside") - s0) < 4,
      "double click on the dividers — default sizes");
 }
 
@@ -712,7 +712,7 @@ console.log("DX Cluster:");
   const menu = await p.evaluate(() => [...document.querySelectorAll("#ctxmenu div")].map(d => d.textContent.trim()));
   ok(menu.includes("Spoty z POTA") && menu.includes("Spoty z WWFF") && menu.includes("Spoty z LLOTA") && menu.includes("Ustawienia DX Cluster…"), `right-click menu on the spot list: ${JSON.stringify(menu)}`);
   await p.evaluate(() => [...document.querySelectorAll("#ctxmenu div")].find(d => /POTA/.test(d.textContent)).click()); await sleep(100);
-  ok(JSON.stringify((await calls(p, "spot_sources")).at(-1)?.cfg) === '{"pota":true,"wwff":false,"llota":false}' && JSON.parse(await p.evaluate(() => localStorage.getItem("makieta-dxc"))).sources.pota === true,
+  ok(JSON.stringify((await calls(p, "spot_sources")).at(-1)?.cfg) === '{"pota":true,"wwff":false,"llota":false}' && JSON.parse(await p.evaluate(() => localStorage.getItem("log4wave-dxc"))).sources.pota === true,
      "\"Spoty z POTA\" → spot_sources {pota: true}, stored");
   await p.evaluate(t0 => { const E = x => window.FAKE.emitEv("dxc", x);
     E({ type: "spot", freq_khz: 7064.9, call: "TE5POTA", spotter: "WB3DDJ", comment: "POTA US-0619 · Allegheny National Forest · CW · 539", time: t0, date: null, grid: "FN01kl", live: true, source: "POTA" });
@@ -1036,7 +1036,7 @@ console.log("DX Cluster:");
   const mig = await p.evaluate(() => [dxcMigrate({ enabled: false }), dxcMigrate({ enabled: true }), dxcMigrate({}), dxcMigrate({ on: true, enabled: false })]);
   ok(JSON.stringify(mig) === '[{"enabled":true,"on":false},{"enabled":true,"on":true},{"on":true},{"on":true,"enabled":false}]', `migration from the old stored value: ${JSON.stringify(mig)}`);
   await p.keyboard.press("Escape"); await sleep(50);
-  await p.evaluate(() => { localStorage.removeItem("makieta-dxc"); $("call").value = ""; });
+  await p.evaluate(() => { localStorage.removeItem("log4wave-dxc"); $("call").value = ""; });
 }
 
 console.log("WSJT-X przez UDP:");
@@ -1086,7 +1086,7 @@ console.log("WSJT-X przez UDP:");
   ok(await p.evaluate(() => /127\.0\.0\.1:2240/.test($("udplist").value) && /FT4/.test($("udpinstat").textContent)), "a WSJT-X message does not overwrite the addresses being typed; state table refreshed");
   await p.click("#udpapply"); await sleep(100);
   const uc2 = (await calls(p, "udp_config")).at(-1).cfg;
-  ok(JSON.stringify(uc2.listeners) === '["224.0.0.222:2239","127.0.0.1:2240"]' && JSON.parse(await p.evaluate(() => localStorage.getItem("makieta-udp-in"))).listeners[1] === "127.0.0.1:2240",
+  ok(JSON.stringify(uc2.listeners) === '["224.0.0.222:2239","127.0.0.1:2240"]' && JSON.parse(await p.evaluate(() => localStorage.getItem("log4wave-udp-in"))).listeners[1] === "127.0.0.1:2240",
      "Zastosuj (apply) → udp_config with the new addresses, stored");
   await p.keyboard.press("Escape"); await sleep(50);
 }
@@ -1104,10 +1104,10 @@ console.log("status bar: database and the last backup:");
 console.log("database backups (⚙ → General):");
 await p.click("#setbtn"); await p.click('#setnav button[data-sec="general"]'); await sleep(200);
 let bk = await p.evaluate(() => $("setmenu").innerText);
-ok(/Kopie bazy/.test(bk) && /\/dom\/kopie/.test(bk) && /2 kopie/.test(bk) && /przed zmianą schematu \(5\)/.test(bk) && /10\.0 MB/.test(bk), "backup list: directory, count, kinds, sizes");
+ok(/Kopie bazy/.test(bk) && /\/dom\/backups/.test(bk) && /2 kopie/.test(bk) && /przed zmianą schematu \(5\)/.test(bk) && /10\.0 MB/.test(bk), "backup list: directory, count, kinds, sizes");
 await p.click("#bkpnow"); await sleep(200);
 bk = await p.evaluate(() => $("setmenu").innerText);
-ok((await calls(p, "backup_now")).length === 1 && /Kopia zrobiona: log-reczna/.test(bk) && /3 kopie/.test(bk) && /ręczna/.test(bk), "\"Zrób kopię teraz\" (back up now) → backup_now, list refreshed");
+ok((await calls(p, "backup_now")).length === 1 && /Kopia zrobiona: log-manual/.test(bk) && /3 kopie/.test(bk) && /ręczna/.test(bk), "\"Zrób kopię teraz\" (back up now) → backup_now, list refreshed");
 ok(/Katalogi referencji: PGA 2482 \(2026-12-01\) · POTA 106146 \(2026-12-01\) · WWFF 69771/.test(bk), "General: state of the reference catalogues");
 await p.click("#refcatnow"); await sleep(100);
 ok((await calls(p, "ref_catalogs_refresh")).length === 1 && /pobieranie/.test(await p.$eval("#refcatmsg", e => e.textContent)), "\"Odśwież katalogi teraz\" (refresh catalogues now) → ref_catalogs_refresh, meanwhile — downloading");
@@ -1153,7 +1153,7 @@ ok((await calls(p, "open_url")).at(-1).url === "https://github.com/sq8bwm/log4wa
 await p.click("#updon"); await sleep(100);
 const n0 = (await calls(p, "update_check")).length;
 await p.evaluate(() => updCheck()); await sleep(50);
-ok(await p.evaluate(() => !$("updstat").classList.contains("newer") && $("updstat").textContent === "Log4Wave 0.1.0" && localStorage.getItem("makieta-aktualizacje") === "off") && (await calls(p, "update_check")).length === n0,
+ok(await p.evaluate(() => !$("updstat").classList.contains("newer") && $("updstat").textContent === "Log4Wave 0.1.0" && localStorage.getItem("log4wave-updates") === "off") && (await calls(p, "update_check")).length === n0,
    "disabled: not highlighted, does not check by itself (at startup / once a day)");
 await p.evaluate(() => { window.FAKE.update = { latest: "0.1.1", current: "0.1.1", newer: false, url: "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.1" }; });
 await p.click("#updnow"); await sleep(150);
@@ -1169,7 +1169,7 @@ ok(await p.evaluate(() => upd.retry !== null), "after a failed attempt — a ret
 await p.click("#updon"); await sleep(50);
 await p.evaluate(() => { window.FAKE.handlers.update_check = () => ({ latest: "0.1.0", current: "0.1.0", newer: false, url: "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.0" }); return updCheck(true); });
 ok(await p.evaluate(() => upd.retry === null), "a successful attempt cancels the retry");
-ok(await p.evaluate(() => localStorage.getItem("makieta-aktualizacje") === "on"), "enabled again");
+ok(await p.evaluate(() => localStorage.getItem("log4wave-updates") === "on"), "enabled again");
 await p.evaluate(() => { delete window.FAKE.handlers.update_check; delete window.FAKE.update; });
 await p.keyboard.press("Escape"); await sleep(50);
 
@@ -1248,14 +1248,14 @@ console.log("push right after saving, offline — retrying:");
   const opts = await p.$$eval("#wlpull option", o => o.map(x => x.value).join());
   ok(opts === "manual,start,15,60" && await p.$eval("#wlpull", e => e.value) === "manual", `download setting: ${opts}, manual by default`);
   await p.select("#wlpull", "start");
-  ok(await p.evaluate(() => localStorage.getItem("makieta-wl-pobieranie")) === "start", "choice stored");
+  ok(await p.evaluate(() => localStorage.getItem("log4wave-wl-pull")) === "start", "choice stored");
   ok(errors.length === 0, "no JS errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   await p.close();
 }
 for (const [synced, what] of [[true, "account after its first sync"], [false, "account without its first sync"]]) {
   const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
   await p.evaluateOnNewDocument(fakeBackend, "pl");
-  await p.evaluateOnNewDocument(s => { localStorage.setItem("makieta-wl-pobieranie", "start"); if (s) window.FAKE.accounts[0].last_sync = "2026-11-20T12:00:00.000Z"; }, synced);
+  await p.evaluateOnNewDocument(s => { localStorage.setItem("log4wave-wl-pull", "start"); if (s) window.FAKE.accounts[0].last_sync = "2026-11-20T12:00:00.000Z"; }, synced);
   const errors = []; p.on("pageerror", e => errors.push(String(e)));
   await p.goto(`file://${ROOT}/frontend/index.html`); await sleep(5000);
   const full = (await calls(p, "sync_start")).filter(x => !x.pushOnly);
@@ -1379,7 +1379,7 @@ console.log("map:");
   await p.evaluate(() => { const c = $("mapmenu").querySelector('[data-mlayer="grey"]'); c.click(); });
   await p.$eval("#mmdim", e => { e.value = "180"; e.dispatchEvent(new Event("input", { bubbles: true })); }); await sleep(50);
   ok(await p.evaluate(() => !mapLayers.grey && mapLayers.dim === 180 && /brightness\(180%\)/.test($("map").querySelector(".tiles").style.filter)
-     && JSON.parse(localStorage.getItem("makieta-mapa-warstwy")).dim === 180), "menu: grey line off, brightness 180% — at once and stored");
+     && JSON.parse(localStorage.getItem("log4wave-map-layers")).dim === 180), "menu: grey line off, brightness 180% — at once and stored");
   await p.keyboard.press("Escape"); await sleep(50);
   ok(await p.evaluate(() => !$("mapmenu")), "Esc closes the map menu");
   await p.evaluate(() => { mapLayers.grey = true; mapLayers.dim = 90; saveMapLayers(); });
@@ -1389,7 +1389,7 @@ console.log("map:");
   ok(nq > 0 && nq0 === 0, `"Moje łączności" layer: ${nq} points, off — ${nq0}`);
   await p.evaluate(() => { setSec = "map"; openSettings(); }); await sleep(100);
   await p.select("#maprange", "custom"); await sleep(50);
-  ok(await p.evaluate(() => !$("maprangec").hidden && JSON.parse(localStorage.getItem("makieta-mapa-warstwy")).range === "custom"), "settings: \"from – to\" period with dates, stored");
+  ok(await p.evaluate(() => !$("maprangec").hidden && JSON.parse(localStorage.getItem("log4wave-map-layers")).range === "custom"), "settings: \"from – to\" period with dates, stored");
   // dark map: automatically with a dark skin (follows the logger theme), brightness slider, "light" — no filter
   const f1 = await p.evaluate(() => $("map").querySelector(".tiles").style.filter);
   ok(/invert\(100%\) hue-rotate\(180deg\) brightness\(90%\)/.test(f1), `dark skin → dark map: ${f1}`);
@@ -1467,7 +1467,7 @@ console.log("USB knob:");
   ok(await p.evaluate(s => $("kstep").value !== s, st0), `press = switch step: ${st0} → ${await p.evaluate(() => $("kstep").value)}`);
   await p.evaluate(() => { setSec = "cat"; openSettings(); }); await sleep(100);
   await p.$eval("#knobon", e => { e.checked = false; }); await p.click("#knobapply"); await sleep(50);
-  ok((await calls(p, "knob_config")).at(-1)?.cfg?.enabled === false && await p.evaluate(() => JSON.parse(localStorage.getItem("makieta-pokretlo")).enabled === false),
+  ok((await calls(p, "knob_config")).at(-1)?.cfg?.enabled === false && await p.evaluate(() => JSON.parse(localStorage.getItem("log4wave-knob")).enabled === false),
      "disabling: knob_config(enabled false), stored");
   ok(errors.length === 0, "no JS errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   await p.close();

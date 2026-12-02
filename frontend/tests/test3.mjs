@@ -4,7 +4,7 @@ const puppeteer = require("puppeteer-core");
 const out = (process.argv[2] || "/tmp");
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // the tests check Polish UI texts
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));   // the tests check Polish UI texts
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(new URL("../index.html", import.meta.url).href);
 const txt = s => p.$eval(s, e => e.textContent.replace(/\s+/g, " ").trim());
@@ -30,7 +30,7 @@ await p.click("#call");
 const th = await p.$('th[data-k="name"] .grip'); const bb = await th.boundingBox();
 const w0 = await p.$eval('th[data-k="name"]', e => e.offsetWidth);
 await p.mouse.move(bb.x + 2, bb.y + 5); await p.mouse.down(); await p.mouse.move(bb.x + 102, bb.y + 5, { steps: 5 }); await p.mouse.up();
-console.log("Name column:", w0, "→", await p.$eval('th[data-k="name"]', e => e.offsetWidth), "| stored:", await p.evaluate(() => JSON.parse(localStorage.getItem("makieta-kolumny")).name));
+console.log("Name column:", w0, "→", await p.$eval('th[data-k="name"]', e => e.offsetWidth), "| stored:", await p.evaluate(() => JSON.parse(localStorage.getItem("log4wave-columns")).name));
 // search by references
 await p.click("#fieldbtn"); /* not all selected by default: first click selects all, second selects none */ await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="__all"]'); await p.click('#fieldmenu input[data-f="refs"]'); await p.click("#search");
 await p.keyboard.type("SPFF"); console.log('search "SPFF" in References:', await txt("#filterinfo"));

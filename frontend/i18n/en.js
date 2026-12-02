@@ -206,6 +206,7 @@
   "status.start.load": "Loading the log…",
   "status.start.show": "Loading the log: {n} QSOs…",
   "status.start.error": "The database did not open: {error}",
+  "status.start.failed": "LOADING ERROR",
   "status.data": "Data: latest QSOs from QLog + QSOs with references (local copy) · example locations",
   "status.mockup": "MOCK-UP — nothing is sent to QLog or Wavelog",
 
@@ -326,6 +327,8 @@
   "settings.prof.plan": "Callsigns and locations come from the log and from Wavelog stations; a new location — with the button above or “+ new location…” on the bar.",
   "radio.cat.off": "CAT off (⚙ → Radio) — values entered manually",
   "radio.mode.pick": "Click — change the radio's mode",
+  "radio.mode.pktusb": "USB-D (data, FT8)",
+  "radio.mode.pktlsb": "LSB-D (data)",
   "radio.band.pick": "Click — tune the radio to another band (LSB/USB sideband by band)",
   "radio.power.pick": "Click — set the radio's power",
   "radio.power.other": "Other…",

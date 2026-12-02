@@ -4,10 +4,10 @@ const puppeteer = require("puppeteer-core");
 const out = (process.argv[2] || "/tmp");
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));   // the tests check Polish UI texts
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));   // the tests check Polish UI texts
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(new URL("../index.html", import.meta.url).href);
-await p.evaluate(() => localStorage.setItem("makieta-czas", JSON.stringify({ preset: "iso" }))); await p.reload();
+await p.evaluate(() => localStorage.setItem("log4wave-datetime", JSON.stringify({ preset: "iso" }))); await p.reload();
 const f = () => p.$eval("#freq", e => e.textContent);
 console.log("start:", await f());
 // mouse wheel over the kHz digit (14.07[4].000) up 3x

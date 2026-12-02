@@ -127,14 +127,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<Account>, String> {
     rows.collect::<Result<_, _>>().map_err(e)
 }
 
-/// Checks the token (GET /token), stores the account in the database and the token in the password vault. Returns the
-/// account, missing scopes and whether the account was already known (then only the token is replaced — name and
-/// operator unchanged).
-///
-/// A personal token pasted as a "club token" (owner = an account already on the list) used to be silently UPSERTed:
-/// the personal account was renamed and got the other operator — its new QSOs would have gone out with someone else's
-/// operator. Now: token of an already known account with an operator given, or owner equal to the operator → error
-/// with an explanation (personal token, not a club one); without operator — token replacement (e.g. the old expired).
+/// Wavelog API v2 token shape ("wl2_…"); a v1 key or anything else — an explanation of where to find the right one.
 fn token_shape(token: &str) -> Result<(), String> {
     if !token.starts_with("wl2_") {
         // the v1 key ("wl…") is on the same Wavelog page, higher up — easy to copy the wrong one
@@ -176,6 +169,14 @@ pub fn replace_token(conn: &Connection, id: i64, token: &str) -> Result<(Account
     Ok((acc, missing))
 }
 
+/// Checks the token (GET /token), stores the account in the database and the token in the password vault. Returns the
+/// account, missing scopes and whether the account was already known (then only the token is replaced — name and
+/// operator unchanged).
+///
+/// A personal token pasted as a "club token" (owner = an account already on the list) used to be silently UPSERTed:
+/// the personal account was renamed and got the other operator — its new QSOs would have gone out with someone else's
+/// operator. Now: token of an already known account with an operator given, or owner equal to the operator → error
+/// with an explanation (personal token, not a club one); without operator — token replacement (e.g. the old expired).
 pub fn add_account(
     conn: &Connection, base_url: &str, name: Option<&str>, token: &str, operator: Option<&str>, club_confirmed: bool,
 ) -> Result<(Account, Vec<String>, bool), String> {
@@ -384,7 +385,7 @@ pub struct Bucket {
 }
 
 /// A report example as a string key with arguments (so the report follows the window's language). The window translates
-/// `sync.ex.<key>` with {0}, {1}…; the command line and the log — in Polish from `EX_PL`. Arguments are data (callsigns,
+/// `sync.ex.<key>` with {0}, {1}…; the command line and the log — in English from `EX_EN`. Arguments are data (callsigns,
 /// names, numbers); Wavelog and network error texts stay as received. Separator U+001F — never occurs in QSO data.
 const EX_SEP: char = '\u{1f}';
 fn ex(key: &str, args: &[&dyn std::fmt::Display]) -> String {
@@ -395,38 +396,39 @@ fn ex(key: &str, args: &[&dyn std::fmt::Display]) -> String {
     }
     s
 }
-/// Polish patterns (the same as `sync.ex.*` in frontend/i18n/pl.js — a test checks they match).
-pub const EX_PL: &[(&str, &str)] = &[
-    ("linked_shared", "{0} → lokalizacja {1} (wspólna z innym tokenem tej stacji)"),
-    ("linked", "{0} → lokalizacja {1}"),
-    ("same_data", "{0} ma te same dane co lokalizacja „{1}” ({2}) — jej łączności trafią tam"),
-    ("new_loc", "{0} → nowa lokalizacja {1}"),
-    ("station_not_created", "lokalizacja {0}: stacja w Wavelogu nie założona — {1}"),
-    ("created", "{0} → stacja #{1}{2}"),
-    ("created_existing", "{0} → stacja #{1} (już była w Wavelogu — powiązana){2}"),
-    ("station_updated", "„{0}” → stacja #{1}"),
-    ("station_update_refused", "lokalizacja „{0}”: zmiana stacji #{1} w Wavelogu odrzucona — {2}"),
-    ("deleted_here_kept", "{0}: usunięta tutaj, a w Wavelogu jest — zostawiam"),
-    ("remote_edit", "{0}: było → jest: {1}"),
-    ("conflict_both", "{0}: zmieniona w obu miejscach (tu / Wavelog): {1}"),
-    ("merged", "{0}: z Waveloga {1}"),
-    ("bad_time", "Wavelog #{0}: zły czas „{1}” — pominięta"),
-    ("stored_diff", "{0}: wysłane → zapisane: {1}"),
-    ("changed_here_deleted_remote", "{0}: zmieniona tutaj, a w Wavelogu usunięta"),
-    ("deleted_remote_changed_here", "{0}: usunięta w Wavelogu, a zmieniona tutaj"),
-    ("token_unlinked", "lokalizacja „{0}”: token „{1}” nie widzi już stacji #{2} — odpięty od niej (inne tokeny zostają)"),
-    ("station_gone", "lokalizacja „{0}”: stacji #{1} nie ma już w Wavelogu — odpięta"),
-    ("link_diff", "{0} (tu / Wavelog): {1}"),
-    ("foreign", "Wavelog #{0}: stacja {1} spoza listy stacji konta"),
-    ("push_interrupted", "wysyłka przerwana: {0}"),
+/// English patterns for the command line and the log (the same as `sync.ex.*` in frontend/i18n/en.js — a test checks
+/// they match; the window has its own translations in every language).
+pub const EX_EN: &[(&str, &str)] = &[
+    ("linked_shared", "{0} → location {1} (shared with another token of this station)"),
+    ("linked", "{0} → location {1}"),
+    ("same_data", "{0} has the same data as location “{1}” ({2}) — its contacts go there"),
+    ("new_loc", "{0} → new location {1}"),
+    ("station_not_created", "location {0}: Wavelog station not created — {1}"),
+    ("created", "{0} → station #{1}{2}"),
+    ("created_existing", "{0} → station #{1} (already in Wavelog — linked){2}"),
+    ("station_updated", "“{0}” → station #{1}"),
+    ("station_update_refused", "location “{0}”: Wavelog refused the change of station #{1} — {2}"),
+    ("deleted_here_kept", "{0}: deleted here, but present in Wavelog — kept"),
+    ("remote_edit", "{0}: was → now: {1}"),
+    ("conflict_both", "{0}: changed on both sides (here / Wavelog): {1}"),
+    ("merged", "{0}: from Wavelog {1}"),
+    ("bad_time", "Wavelog #{0}: bad time “{1}” — skipped"),
+    ("stored_diff", "{0}: sent → stored: {1}"),
+    ("changed_here_deleted_remote", "{0}: changed here, but deleted in Wavelog"),
+    ("deleted_remote_changed_here", "{0}: deleted in Wavelog, but changed here"),
+    ("token_unlinked", "location “{0}”: token “{1}” no longer sees station #{2} — unlinked from it (other tokens stay)"),
+    ("station_gone", "location “{0}”: station #{1} no longer exists in Wavelog — unlinked"),
+    ("link_diff", "{0} (here / Wavelog): {1}"),
+    ("foreign", "Wavelog #{0}: station {1} not in the account's station list"),
+    ("push_interrupted", "upload interrupted: {0}"),
 ];
-/// The example in Polish (command line, log); plain text unchanged.
+/// The example in English (command line, log); plain text unchanged.
 pub fn ex_text(s: &str) -> String {
     let Some(rest) = s.strip_prefix(EX_SEP) else { return s.to_string() };
     let mut it = rest.split(EX_SEP);
     let key = it.next().unwrap_or("");
     let args: Vec<&str> = it.collect();
-    let mut out = EX_PL.iter().find(|x| x.0 == key).map(|x| x.1.to_string()).unwrap_or_else(|| format!("{key} {}", args.join(" ")));
+    let mut out = EX_EN.iter().find(|x| x.0 == key).map(|x| x.1.to_string()).unwrap_or_else(|| format!("{key} {}", args.join(" ")));
     for (i, a) in args.iter().enumerate() {
         out = out.replace(&format!("{{{i}}}"), a);
     }
@@ -2115,7 +2117,7 @@ pub fn sync(conn: &mut Connection, acc_id: i64, dry_run: bool, progress: Progres
     rep.plan_patch = patches.len();
     rep.plan_delete = deletes.len();
 
-    eprintln!("uzgadnianie w transakcji: {:.2} s", t_tx.elapsed().as_secs_f64());
+    eprintln!("reconciliation in the transaction: {:.2} s", t_tx.elapsed().as_secs_f64());
     if dry_run {
         tx.rollback().map_err(e)?;
         rep.seconds = t0.elapsed().as_secs_f64();
@@ -2508,20 +2510,22 @@ mod ex_tests {
     fn examples_key_and_text() {
         let s = ex("linked", &[&"„Dom” #5 (SQ8BWM KO11EG)", &16]);
         assert!(s.starts_with('\u{1f}'));
-        assert_eq!(ex_text(&s), "„Dom” #5 (SQ8BWM KO11EG) → lokalizacja 16");
+        assert_eq!(ex_text(&s), "„Dom” #5 (SQ8BWM KO11EG) → location 16");
         assert_eq!(ex_text("plain text"), "plain text");
         assert_eq!(ex_text(&ex("unknown", &[&1, &"a"])), "unknown 1 a", "key not on the list — not lost");
     }
 
-    /// Patterns in Rust (command line) and in pl.js (window) are the same; every EX_PL key has an English version.
+    /// Patterns in Rust (command line) and in en.js (window) are the same; every EX_EN key has a Polish version.
     #[test]
     fn patterns_match_window() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../frontend/i18n");
         let pl = std::fs::read_to_string(dir.join("pl.js")).unwrap();
         let en = std::fs::read_to_string(dir.join("en.js")).unwrap();
-        for (k, v) in EX_PL {
-            assert!(pl.contains(&format!("\"sync.ex.{k}\": \"{v}\",")), "pl.js: sync.ex.{k} differs from EX_PL");
-            assert!(en.contains(&format!("\"sync.ex.{k}\": \"")), "en.js: missing sync.ex.{k}");
+        for (k, v) in EX_EN {
+            assert!(en.contains(&format!("\"sync.ex.{k}\": \"{v}\",")), "en.js: sync.ex.{k} differs from EX_EN");
+            assert!(pl.contains(&format!("\"sync.ex.{k}\": \"")), "pl.js: missing sync.ex.{k}");
         }
+        let in_en = en.matches("\"sync.ex.").count();
+        assert_eq!(in_en, EX_EN.len(), "en.js has sync.ex.* keys missing from EX_EN");
     }
 }

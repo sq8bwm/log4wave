@@ -11,7 +11,7 @@ const ok = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fails
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => { localStorage.setItem("makieta-jezyk", "pl"); localStorage.removeItem("makieta-raporty"); });
+await p.evaluateOnNewDocument(() => { localStorage.setItem("log4wave-lang", "pl"); localStorage.removeItem("log4wave-rst"); });
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(`file://${ROOT}/frontend/index.html`); await sleep(400);
 const rst = () => p.evaluate(() => [$("rs").value, $("rr").value].join("/"));
@@ -96,9 +96,9 @@ ok(rows.includes("FM 59 59") && rows.includes("DIGITALVOICE 59 5") && rows.inclu
    `report table: ${JSON.stringify(rows)}`);
 await p.$eval('input[data-rst="fm|1"]', e => { e.value = "5"; e.dispatchEvent(new Event("change", { bubbles: true })); }); await sleep(80);
 ok(await rst() === "5/5", `FM on VHF changed to 5 — form at once: ${await rst()}`);
-ok(await p.evaluate(() => localStorage.getItem("makieta-raporty")) === '{"fm":["59","5"]}', "only changed values stored");
+ok(await p.evaluate(() => localStorage.getItem("log4wave-rst")) === '{"fm":["59","5"]}', "only changed values stored");
 await p.click("#rstreset"); await sleep(100);
-ok(await rst() === "59/59" && await p.evaluate(() => localStorage.getItem("makieta-raporty")) === "{}", `"Przywróć domyślne" (restore defaults): ${await rst()}`);
+ok(await rst() === "59/59" && await p.evaluate(() => localStorage.getItem("log4wave-rst")) === "{}", `"Przywróć domyślne" (restore defaults): ${await rst()}`);
 console.log("manual mode — the app's own band and mode lists:");
 await p.evaluate(() => { closeSettings(); manual = true; mode = "USB"; setFreqHz(14200000); showRadio(); }); await sleep(100);
 await p.click("#mmode"); await sleep(100);

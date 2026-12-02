@@ -127,7 +127,7 @@ fn fetch(url: &str) -> Result<Value, String> {
         .map_err(|e| format!("{url}: {e}"))
 }
 
-/// Addresses for tests (mocks): LOGGER_SPOTS_POTA / _WWFF / _LLOTA.
+/// Addresses for tests (mocks): LOG4WAVE_SPOTS_POTA / _WWFF / _LLOTA.
 fn url(env: &str, default: &'static str) -> String {
     std::env::var(env).unwrap_or_else(|_| default.to_string())
 }
@@ -141,9 +141,9 @@ pub fn start(emit: Emit) -> mpsc::Sender<SrcCfg> {
         let mut errs: HashMap<&'static str, String> = HashMap::new();
         loop {
             let sources: [(&'static str, bool, String, fn(&Value) -> Vec<Spot>); 3] = [
-                ("POTA", cfg.pota, url("LOGGER_SPOTS_POTA", POTA_URL), parse_pota),
-                ("WWFF", cfg.wwff, url("LOGGER_SPOTS_WWFF", WWFF_URL), parse_wwff),
-                ("LLOTA", cfg.llota, url("LOGGER_SPOTS_LLOTA", LLOTA_URL), parse_llota),
+                ("POTA", cfg.pota, url("LOG4WAVE_SPOTS_POTA", POTA_URL), parse_pota),
+                ("WWFF", cfg.wwff, url("LOG4WAVE_SPOTS_WWFF", WWFF_URL), parse_wwff),
+                ("LLOTA", cfg.llota, url("LOG4WAVE_SPOTS_LLOTA", LLOTA_URL), parse_llota),
             ];
             for (name, on, u, parse) in sources {
                 if !on {

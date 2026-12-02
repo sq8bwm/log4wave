@@ -12,7 +12,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function open(emptyLog, lang = "pl") {
   const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-  await p.evaluateOnNewDocument(l => { localStorage.setItem("makieta-jezyk", l); window.LOCS = []; }, lang);   // like list_locations on an empty database
+  await p.evaluateOnNewDocument(l => { localStorage.setItem("log4wave-lang", l); window.LOCS = []; }, lang);   // like list_locations on an empty database
   if (emptyLog) {   // data.js replaced with an empty log (like list_qsos on an empty database)
     await p.setRequestInterception(true);
     p.on("request", r => r.url().endsWith("/data.js") ? r.respond({ status: 200, contentType: "text/javascript", body: "const QSOS = [];" }) : r.continue());

@@ -11,7 +11,7 @@ further runs. The test account is removed at the end (also from the secret store
 import json, os, secrets, socket, sqlite3, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")   # LOGGER=…/release/logger — to measure timing
+LOGGER = os.environ.get("LOG4WAVE_BIN") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")   # LOG4WAVE_BIN=…/release/log4wave — to measure timing
 # backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
 os.environ["LOG4WAVE_LANG"] = "pl"
 # temporary program data directory — the test never touches the real ~/.local/share (a test without --db once moved
@@ -40,7 +40,7 @@ def run(*a, stdin=None, check=True):
 def sync(*extra):
     # always only the mock account (without --account the test once also synced the real Wavelog account from the database copy)
     r = run("--sync", "--json", "--account", str(acc), *extra)
-    tx = [l for l in r.stderr.splitlines() if "uzgadnianie w transakcji" in l]
+    tx = [l for l in r.stderr.splitlines() if "reconciliation in the transaction" in l]
     return json.loads(r.stdout.strip().splitlines()[-1])["report"], (tx[-1] if tx else "")
 
 
@@ -296,7 +296,7 @@ try:
     SCRIPT = os.path.join(ROOT, "tools/fix-polish-letters.py")
     def align(*extra):
         r = subprocess.run([sys.executable, SCRIPT, "--db", DB, "--account", str(acc), *extra], capture_output=True, text=True,
-                           env={**os.environ, "LOGGER": LOGGER})
+                           env={**os.environ, "LOG4WAVE_BIN": LOGGER})
         if r.returncode != 0:
             raise SystemExit(f"script: {r.returncode}\n{r.stdout}\n{r.stderr}")
         return r.stdout

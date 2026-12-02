@@ -65,9 +65,9 @@ await p.goto(URL); await p.evaluate(() => localStorage.clear()); await p.reload(
 const langs = await p.evaluate(() => navigator.languages.join(","));
 let x = await texts();
 ok(x.lang === (/(^|,)pl\b/.test(langs) ? "pl" : "en"), `nothing stored: browser language (${langs}) → ${x.lang}`);
-await p.evaluate(() => localStorage.setItem("makieta-jezyk", "xx")); await p.reload();
+await p.evaluate(() => localStorage.setItem("log4wave-lang", "xx")); await p.reload();
 ok((await texts()).lang === x.lang, "unknown stored language → as if nothing stored");
-await p.evaluate(() => localStorage.setItem("makieta-jezyk", "pl")); await p.reload();
+await p.evaluate(() => localStorage.setItem("log4wave-lang", "pl")); await p.reload();
 x = await texts();
 console.log("  pl:", JSON.stringify(x));
 ok(x.lang === "pl" && x.htmlLang === "pl" && x.title === "Log4Wave — makieta" && x.call === "Znak" && x.search === "Szukaj w logu…" &&
@@ -79,10 +79,40 @@ console.log("  en:", JSON.stringify(x));
 ok(x.lang === "en" && x.htmlLang === "en" && x.title === "Log4Wave — mock-up" && x.call === "Callsign" && x.search === "Search the log…" &&
    /^\d+ QSOs in the log$/.test(x.count) && x.th === "Callsign" && x.selall === "All" && x.fieldbtn === "Fields ▾" &&
    x.info.startsWith("Enter a callsign"), "switching in ⚙ without reload: texts in English");
-ok(await p.evaluate(() => !$("setbg").hidden && $("langsel").value === "en" && localStorage.getItem("makieta-jezyk") === "en"),
+ok(await p.evaluate(() => !$("setbg").hidden && $("langsel").value === "en" && localStorage.getItem("log4wave-lang") === "en"),
    "settings menu stays open, choice stored");
 await p.reload();
 ok((await texts()).lang === "en", "still English after reload");
+
+// ---------- (a2) settings saved under the old keys (makieta-…) move to log4wave-… once ----------
+console.log("old settings keys:");
+const store = () => p.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(k => [k, localStorage.getItem(k)])));
+const mine = JSON.stringify({ Moja: { bg: "#102030", text: "#ffffff" } });
+await p.evaluate(m => { localStorage.clear();
+  Object.entries({ "makieta-jezyk": "pl", "makieta-skorka": "Jasna", "makieta-skorki": m, "makieta-kolumny": '{"call":123}',
+    "makieta-zrodla-pola": '["name"]', "makieta-operator": "SP8X", "makieta-mapa": "old", "log4wave-map": "new" })
+    .forEach(([k, v]) => localStorage.setItem(k, v)); }, mine);
+await p.reload();
+let s1 = await store();
+ok(s1["log4wave-lang"] === "pl" && s1["log4wave-skins"] === mine && s1["log4wave-columns"] === '{"call":123}' &&
+   s1["log4wave-lookup-fields"] === '["name"]' && s1["log4wave-operator"] === "SP8X" && s1["log4wave-migrated"] === "1",
+   `values under the new keys: ${JSON.stringify(s1)}`);
+ok(!["makieta-jezyk", "makieta-skorka", "makieta-skorki", "makieta-kolumny", "makieta-zrodla-pola", "makieta-operator"].some(k => k in s1),
+   "old keys removed after copying");
+ok(s1["log4wave-map"] === "new" && s1["makieta-mapa"] === "old", "new key already set: neither value overwritten nor removed");
+ok(s1["log4wave-skin"] === "light" && (await texts()).lang === "pl" &&
+   await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()) === "#eef0f3",
+   "built-in skin \"Jasna\" → \"light\", applied; language from the old key");
+await p.reload();
+ok(JSON.stringify(await store()) === JSON.stringify(s1), "second load changes nothing");
+await p.evaluate(() => { localStorage.clear(); localStorage.setItem("makieta-skorka", "Ciemna");
+  localStorage.setItem("makieta-skorki", JSON.stringify({ Ciemna: { bg: "#123456", text: "#ffffff" } })); });
+await p.reload();
+s1 = await store();
+ok(s1["log4wave-skin"] === "Ciemna" && JSON.parse(s1["log4wave-skins"]).Ciemna.bg === "#123456" &&
+   await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()) === "#123456",
+   "own skin named like an old built-in one: kept and still chosen");
+await p.evaluate(() => { localStorage.clear(); localStorage.setItem("log4wave-lang", "en"); }); await p.reload();
 
 // ---------- (b) no Polish letters in English ----------
 console.log("Polish letters in the English UI:");

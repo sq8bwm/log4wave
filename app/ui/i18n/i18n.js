@@ -1,12 +1,12 @@
 "use strict";
 // UI translation core. Language files (i18n/pl.js, i18n/en.js, …) load earlier and register themselves
 // in window.I18N; this file picks the language and applies static texts before app.js builds the rest of the UI.
-// Language: saved in settings (localStorage "makieta-jezyk") → the first browser language
+// Language: saved in settings (localStorage "log4wave-lang"; old keys are moved by settings-migrate.js) → the first browser language
 // (navigator.languages, the part before "-" counts) that has a file → English.
 window.I18N ||= {};
 let LANG = (() => {
   const has = l => !!l && Object.prototype.hasOwnProperty.call(window.I18N, l);
-  let saved = null; try { saved = localStorage.getItem("makieta-jezyk"); } catch (e) { /* no localStorage */ }
+  let saved = null; try { saved = localStorage.getItem("log4wave-lang"); } catch (e) { /* no localStorage */ }
   if (has(saved)) return saved;
   for (const x of navigator.languages || [navigator.language]) { const p = String(x).split("-")[0].toLowerCase(); if (has(p)) return p; }
   return has("en") ? "en" : Object.keys(window.I18N)[0];
@@ -40,7 +40,7 @@ const i18nLangs = () => Object.keys(window.I18N).map(l => [l, window.I18N[l]._na
 function setLang(l) {   // switches and remembers; app.js rebuilds the rest of the UI (relabel)
   if (!Object.prototype.hasOwnProperty.call(window.I18N, l)) return;
   LANG = l;
-  try { localStorage.setItem("makieta-jezyk", l); } catch (e) { /* no localStorage */ }
+  try { localStorage.setItem("log4wave-lang", l); } catch (e) { /* no localStorage */ }
   applyI18n(); i18nToBackend();
 }
 // window language → backend (tr.rs): its messages (errors, states) in the same language

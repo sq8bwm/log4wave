@@ -16,7 +16,7 @@ writes their callsign as the operator; an officer sees the whole club log and ke
 import json, os, socket, sqlite3, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
+LOGGER = os.environ.get("LOG4WAVE_BIN") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
 # backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
 os.environ["LOG4WAVE_LANG"] = "pl"
 # temporary program data directory — the test never touches the real ~/.local/share

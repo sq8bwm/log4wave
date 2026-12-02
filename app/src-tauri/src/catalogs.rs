@@ -6,7 +6,7 @@
 //!   IOTA  https://www.iota-world.org/…/download-file.html?path=groups.json (JSON, ~0.3 MB, 1178 groups)
 //!   LLOTA https://llota.app/api/public/references (JSON, ~6.7 MB, 9461 lakes)
 //!   SOTA  https://storage.sota.org.uk/summitslist.csv (CSV, ~25 MB, 182 282 summits; retired — ValidTo in the past)
-//! Once every REFRESH_DAYS in the background (like cty.csv), into the data directory in compact form `katalog-<prog>.json`
+//! Once every REFRESH_DAYS in the background (like cty.csv), into the data directory in compact form `catalog-<prog>.json`
 //! {"date", "source", "n", "g": {"REF": ["name", active 1/0, "extra"(, "grid"(, "kind"))]}}. A new catalogue replaces the
 //! previous one only when complete (MIN entries) — the PGA site is unencrypted and a download may break off. Without a
 //! downloaded one: PGA and POTA programmes from the lists built into the window (adif/pga-gminy.js,
@@ -237,13 +237,18 @@ fn unescape(s: &str) -> String {
     s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
 }
 
-fn file(dir: &Path, prog: &str) -> PathBuf {
-    dir.join(format!("katalog-{}.json", prog.to_lowercase()))
+/// File name of a programme's catalogue (formerly `katalog-<prog>.json` — renamed at startup, db::migrate_names).
+pub fn file_name(prog: &str) -> String {
+    format!("catalog-{}.json", prog.to_lowercase())
 }
 
-/// Address for tests (mock): LOGGER_KATALOG_<PROG>.
+fn file(dir: &Path, prog: &str) -> PathBuf {
+    dir.join(file_name(prog))
+}
+
+/// Address for tests (mock): LOG4WAVE_CATALOG_<PROG>.
 fn url(k: &Catalog) -> String {
-    std::env::var(format!("LOGGER_KATALOG_{}", k.prog)).unwrap_or_else(|_| k.url.to_string())
+    std::env::var(format!("LOG4WAVE_CATALOG_{}", k.prog)).unwrap_or_else(|_| k.url.to_string())
 }
 
 /// Download and save one catalogue (only a complete one replaces the previous). Ok(n) — number of entries.
@@ -267,7 +272,7 @@ pub fn refresh_one(dir: &Path, k: &Catalog) -> Result<usize, String> {
     let obj: serde_json::Map<String, Value> = g.iter().map(|(r, p)| (r.clone(), p.json())).collect();
     let v = json!({"date": crate::db::now_iso().get(..10), "source": u, "n": g.len(), "v": FORMAT, "g": obj});
     let p = file(dir, k.prog);
-    let tmp = p.with_extension("json.nowy");
+    let tmp = p.with_extension("json.new");
     std::fs::write(&tmp, v.to_string()).map_err(|e| tr!("writing {}: {e}", "zapis {}: {e}", p.display()))?;
     std::fs::rename(&tmp, &p).map_err(|e| tr!("writing {}: {e}", "zapis {}: {e}", p.display()))?;
     if let Ok(mut c) = CACHE.lock() {

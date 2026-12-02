@@ -280,12 +280,12 @@ fn rotate_log(path: &std::path::Path) -> Option<u64> {
 
 /// Window mode: program messages (stderr, panics too) are appended to `log4wave.log` next to the database — a program
 /// started from the menu or from a closed terminal otherwise leaves no trace (once it was impossible to tell why sync
-/// stopped). `LOGGER_LOG=terminal` keeps stderr in the terminal.
+/// stopped). `LOG4WAVE_LOG=terminal` keeps stderr in the terminal.
 #[cfg(unix)]
 fn log_to_file(db_path: &std::path::Path) {
     use std::io::Write;
     use std::os::fd::AsRawFd;
-    if std::env::var("LOGGER_LOG").as_deref() == Ok("terminal") {
+    if std::env::var("LOG4WAVE_LOG").as_deref() == Ok("terminal") {
         return;
     }
     let path = db_path.with_file_name(db::LOG_FILE);
@@ -307,7 +307,7 @@ fn log_to_file(db_path: &std::path::Path) {
 fn log_to_file(db_path: &std::path::Path) {
     use std::io::Write;
     use std::os::windows::io::AsRawHandle;
-    if std::env::var("LOGGER_LOG").as_deref() == Ok("terminal") {
+    if std::env::var("LOG4WAVE_LOG").as_deref() == Ok("terminal") {
         return;
     }
     let path = db_path.with_file_name(db::LOG_FILE);
@@ -373,7 +373,7 @@ async fn ref_names(state: tauri::State<'_, AppState>, refs: Vec<(String, String)
     Ok(catalogs::names(state.db_path.parent().ok_or_else(|| tr!("no data directory", "brak katalogu danych"))?, &refs))
 }
 
-/// "Refresh now" in the settings: all catalogues in the background, result in the "katalogi" event.
+/// "Refresh now" in the settings: all catalogues in the background, result in the "catalogs" event.
 #[tauri::command]
 fn ref_catalogs_refresh(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
     let dir = state.db_path.parent().ok_or_else(|| tr!("no data directory", "brak katalogu danych"))?.to_path_buf();
@@ -393,7 +393,7 @@ fn catalogs_refresh(app: &tauri::AppHandle, dir: &std::path::Path, days: u64) {
             serde_json::json!({"prog": p, "n": r.as_ref().ok().cloned().flatten(), "error": r.err()})
         })
         .collect();
-    let _ = app.emit("katalogi", serde_json::json!({"results": res, "info": catalogs::info(dir)}));
+    let _ = app.emit("catalogs", serde_json::json!({"results": res, "info": catalogs::info(dir)}));
 }
 
 /// Spots from the programmes' services (POTA, WWFF, LLOTA): which are on (DX Cluster settings, spot list menu).
@@ -493,10 +493,10 @@ async fn backup_list(state: tauri::State<'_, AppState>) -> Result<serde_json::Va
 
 /// Backup now (button) — own connection, the window does not wait for the lock.
 #[tauri::command]
-async fn backup_now(state: tauri::State<'_, AppState>) -> Result<backups::Kopia, String> {
+async fn backup_now(state: tauri::State<'_, AppState>) -> Result<backups::Backup, String> {
     let path = state.db_path.clone();
     let conn = db::open(&path)?;
-    let k = backups::make(&conn, &path, "reczna")?;
+    let k = backups::make(&conn, &path, backups::MANUAL)?;
     backups::prune(&path);
     Ok(k)
 }
@@ -752,8 +752,8 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 
 fn print_stats(conn: &rusqlite::Connection) -> Result<(), String> {
     let s = db::stats(conn)?;
-    println!("łączności: {}", s.total);
-    println!("od {} do {}", s.first.unwrap_or_default(), s.last.unwrap_or_default());
+    println!("QSOs: {}", s.total);
+    println!("from {} to {}", s.first.unwrap_or_default(), s.last.unwrap_or_default());
     for (st, n) in s.by_station {
         println!("  {st:<12} {n}");
     }
@@ -774,6 +774,12 @@ fn main() {
         Ok(Some(m)) => eprintln!("{m}"),
         Ok(None) => {}
         Err(e) => eprintln!("error: {e}"),
+    }
+    // names in the data directory that used to be Polish (kopie/ → backups/, okno.json → window.json, …): renamed before
+    // anything (backups, catalogues, tiles, photos, the window) uses them; also for command-line runs
+    let renamed = db::migrate_names(&db_path);
+    if let Some(m) = &renamed {
+        eprintln!("{m}");
     }
 
     if let Some(src) = arg_value(&args, "--import-qlog") {
@@ -812,7 +818,7 @@ fn main() {
         let id: i64 = id.parse().unwrap_or(0);
         match db::open(&db_path).and_then(|c| sync::replace_token(&c, id, &token)) {
             Ok((a, missing)) => {
-                println!("token konta {} „{}” wymieniony (właściciel {}), zakresy: {}", a.id, a.name, a.owner, a.scopes);
+                println!("account {} \"{}\": token replaced (owner {}), scopes: {}", a.id, a.name, a.owner, a.scopes);
                 if !missing.is_empty() {
                     println!("WARNING: missing scopes {}", missing.join(", "));
                 }
@@ -837,13 +843,13 @@ fn main() {
         match db::open(&db_path).and_then(|c| sync::add_account(&c, &url, name.as_deref(), &token, operator.as_deref(), club)) {
             Err(e) if e.starts_with("acc.err.club_confirm|") => {
                 let p: Vec<&str> = e.split('|').collect();
-                eprintln!("błąd: właścicielem tokenu jest {} — jeśli to token stacji klubowej z operatorem {}, dodaj --club; jeśli osobisty, bez --operator",
+                eprintln!("error: the token belongs to {} — if it is a club station's token used by operator {}, add --club; if it is a personal one, leave out --operator",
                     p.get(1).unwrap_or(&""), p.get(2).unwrap_or(&""));
                 std::process::exit(1);
             }
             Ok((a, missing, replaced)) => {
                 if replaced {
-                    println!("konto już było na liście — wymieniony sam token (nazwa i operator bez zmian)");
+                    println!("the account was already on the list — only the token was replaced (name and operator unchanged)");
                 }
                 println!("account {}: \"{}\", owner {} (user_id {:?}), operator {}, {}", a.id, a.name, a.owner, a.user_id,
                     a.operator.as_deref().unwrap_or("—"), a.base_url);
@@ -915,7 +921,7 @@ fn main() {
             db::update_location(&c, v["id"].as_i64().ok_or("missing id")?, v["name"].as_str().unwrap_or(""), v["qth"].as_str().unwrap_or(""), v["active"].as_bool().unwrap_or(false))
         });
         match r {
-            Ok(p) => println!("{}", if p { "do wysłania" } else { "zapisane" }),
+            Ok(p) => println!("{}", if p { "to send" } else { "saved" }),
             Err(e) => {
                 eprintln!("error: {e}");
                 std::process::exit(1);
@@ -1066,7 +1072,7 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--backup") {
-        match db::open(&db_path).and_then(|c| backups::make(&c, &db_path, "reczna")) {
+        match db::open(&db_path).and_then(|c| backups::make(&c, &db_path, backups::MANUAL)) {
             Ok(k) => {
                 println!("backup: {} ({} B)", k.path, k.size);
                 for n in backups::prune(&db_path) {
@@ -1099,9 +1105,9 @@ fn main() {
         }
         return;
     }
-    if args.iter().any(|a| a == "--katalogi") {
-        // reference catalogues without a window (tests, diagnostics): download all (--katalogi [--force]) into the database
-        // directory; mock addresses: LOGGER_KATALOG_PGA / _POTA / _WWFF; then state and names with --names PROG:REF,…
+    if args.iter().any(|a| a == "--catalogs") {
+        // reference catalogues without a window (tests, diagnostics): download all (--catalogs [--force]) into the database
+        // directory; mock addresses: LOG4WAVE_CATALOG_PGA / _POTA / _WWFF / …; then state and names with --names PROG:REF,…
         let dir = db_path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
         let days = if args.iter().any(|a| a == "--force") { 0 } else { catalogs::REFRESH_DAYS };
         for (p, r) in catalogs::refresh_if_old(&dir, days) {
@@ -1117,7 +1123,7 @@ fn main() {
     }
     if let Some(list) = arg_value(&args, "--spots") {
         // spots from the programmes' services without a window (tests, diagnostics): --spots pota,wwff,llota [--seconds N];
-        // JSON events; mock addresses: LOGGER_SPOTS_POTA / _WWFF / _LLOTA
+        // JSON events; mock addresses: LOG4WAVE_SPOTS_POTA / _WWFF / _LLOTA
         let on = |k: &str| list.split(',').any(|x| x.trim().eq_ignore_ascii_case(k));
         let tx = spotsrc::start(Arc::new(|v| println!("{}", serde_json::json!({"event": "dxc", "data": v}))));
         let _ = tx.send(spotsrc::SrcCfg { pota: on("pota"), wwff: on("wwff"), llota: on("llota") });
@@ -1290,8 +1296,12 @@ fn main() {
     if let Some(dir) = db_path.parent() {
         rigctld::init(dir.to_path_buf());
     }
+    // also to the log file (in window mode stderr goes to the file only from here on)
     if let Ok(Some(m)) = &moved {
-        eprintln!("{m}");   // also to the log file (in window mode stderr goes to the file only from here on)
+        eprintln!("{m}");
+    }
+    if let Some(m) = &renamed {
+        eprintln!("{m}");
     }
     let bk_path = db_path.clone();
     let start = Arc::new(Mutex::new(serde_json::json!({ "stage": "connect" })));

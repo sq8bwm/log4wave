@@ -90,7 +90,8 @@ Database, backups and the `log4wave.log` file:
 | macOS   | `~/Library/Application Support/pl.sq8bwm.log4wave`      |
 
 The easiest way to open it: **⚙ → About → „📂 Show log and data”** (the program version is shown there too).
-The database is backed up automatically once a day and before every database structure change in an update.
+The database is backed up automatically once a day and before every database structure change in an update
+(subdirectory `backups/`; up to version 0.1.1 it was called `kopie/` — renamed by the program at the next start).
 
 ## 3. Wavelog account
 
@@ -111,7 +112,7 @@ account card.
 - **macOS:** Keychain. On first access macOS may ask for permission — „Always Allow”.
 - **Linux:** a Secret Service provider — GNOME Keyring (GNOME, Cinnamon, MATE, usually XFCE too), KWallet in KDE Plasma
   or KeePassXC with Secret Service integration enabled. Without any of them Log4Wave cannot keep the token (message
-  „sejf haseł: …”) — install `gnome-keyring`.
+  starting with „password vault”) — install `gnome-keyring`.
 
 ## 4. Radio over USB
 

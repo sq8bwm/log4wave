@@ -7,7 +7,7 @@ const puppeteer = require("puppeteer-core");
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 await p.goto(`file://${ROOT}/frontend/index.html`);
 let fails = 0;
@@ -74,7 +74,7 @@ await p.select("#b_val", "FT4"); await p.click("#b_apply"); await sleep(100);
 const bulk = await p.evaluate(() => log.slice(0, 3).map(q => q.mode + "/" + q.submode).join(" "));
 ok(bulk === "MFSK/FT4 MFSK/FT4 MFSK/FT4", "three QSOs → " + bulk);
 
-await p.evaluate(() => { localStorage.removeItem("makieta-emisje"); });
+await p.evaluate(() => { localStorage.removeItem("log4wave-modes"); });
 console.log(fails ? `FAILED: ${fails}` : "all as expected");
 console.log("page errors:", errors.length || fails ? [...errors, ...(fails ? [`failed checks: ${fails}`] : [])] : "none");
 await b.close();

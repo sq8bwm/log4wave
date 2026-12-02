@@ -423,16 +423,17 @@
   #status .note { margin-left: auto; color: var(--warn); }
   #updstat { cursor: pointer; } #updstat:hover { text-decoration: underline; } #updstat.newer { color: var(--bad); font-weight: 600; }   /* name and version; a newer one — in red (updates.rs) */
 </style>
+<script src="settings-migrate.js"></script>
 <script>
 // Skin applied BEFORE the first paint (otherwise the default one flashes briefly).
 const BUILTIN_SKINS = {
-  "Ciemna": { bg:"#1e1f22", topbar:"#15161a", panel:"#26282c", panel2:"#2d3035", input:"#18191c", text:"#e6e6e6", dim:"#9aa0a6",
+  "dark": { bg:"#1e1f22", topbar:"#15161a", panel:"#26282c", panel2:"#2d3035", input:"#18191c", text:"#e6e6e6", dim:"#9aa0a6",
               line:"#3a3d43", row2:"#26282c", hover:"#2c3a4f", accent:"#4f9cf0", hit:"#f0c674", ok:"#57c26b", warn:"#e3b341", bad:"#e5534b",
               tpota:"#7fdc93", twwff:"#7cc4ef", tsota:"#f0c477", tiota:"#c3a3f0", tsig:"#cfcfcf" },
-  "Kontrast (jak QLog)": { bg:"#000000", topbar:"#000000", panel:"#121212", panel2:"#2a2a2a", input:"#000000", text:"#ffffff", dim:"#c8c8c8",
+  "contrast": { bg:"#000000", topbar:"#000000", panel:"#121212", panel2:"#2a2a2a", input:"#000000", text:"#ffffff", dim:"#c8c8c8",
               line:"#4a4a4a", row2:"#1c1c1c", hover:"#1f4f9a", accent:"#3d8ee6", hit:"#ffd84a", ok:"#52e06a", warn:"#ffb020", bad:"#ff5c52",
               tpota:"#6dff8a", twwff:"#6fd0ff", tsota:"#ffd36b", tiota:"#d9b6ff", tsig:"#ffffff" },
-  "Jasna": { bg:"#eef0f3", topbar:"#dde1e6", panel:"#ffffff", panel2:"#e6e9ee", input:"#ffffff", text:"#15171a", dim:"#5b6470",
+  "light": { bg:"#eef0f3", topbar:"#dde1e6", panel:"#ffffff", panel2:"#e6e9ee", input:"#ffffff", text:"#15171a", dim:"#5b6470",
               line:"#c9ced6", row2:"#f4f6f8", hover:"#d6e6fb", accent:"#1f6fd1", hit:"#8a4600", ok:"#1f8a3a", warn:"#a86b00", bad:"#c62f27",
               tpota:"#1e7a35", twwff:"#155f8f", tsota:"#7a4f00", tiota:"#6a3fa5", tsig:"#444444" },
 };
@@ -440,15 +441,15 @@ const BUILTIN_SKINS = {
 if (window.__TAURI__) document.documentElement.classList.add("app");
 (function () {
   try {
-    const mine = JSON.parse(localStorage.getItem("makieta-skorki") || "{}");
-    const name = localStorage.getItem("makieta-skorka") || "Ciemna";
-    const skin = Object.assign({}, BUILTIN_SKINS["Ciemna"], BUILTIN_SKINS[name] || mine[name] || {});
+    const mine = JSON.parse(localStorage.getItem("log4wave-skins") || "{}");
+    const name = localStorage.getItem("log4wave-skin") || "dark";
+    const skin = Object.assign({}, BUILTIN_SKINS["dark"], BUILTIN_SKINS[name] || mine[name] || {});
     for (const k in skin) document.documentElement.style.setProperty("--" + k, skin[k]);
     const c = parseInt(skin.bg.slice(1, 3), 16) * .299 + parseInt(skin.bg.slice(3, 5), 16) * .587 + parseInt(skin.bg.slice(5, 7), 16) * .114;
     document.documentElement.style.colorScheme = c > 128 ? "light" : "dark";
   } catch (e) { /* corrupt saved value — default stays */ }
   try {   // fonts also before the first paint (chosen one first, defaults as fallback)
-    const f = JSON.parse(localStorage.getItem("makieta-czcionki") || "{}"), q = n => '"' + String(n).replace(/["\\]/g, "") + '"';
+    const f = JSON.parse(localStorage.getItem("log4wave-fonts") || "{}"), q = n => '"' + String(n).replace(/["\\]/g, "") + '"';
     if (f.ui) document.documentElement.style.setProperty("--font-ui", q(f.ui) + ', "Noto Sans", "DejaVu Sans", "Segoe UI", "Helvetica Neue", sans-serif');
     if (f.mono) document.documentElement.style.setProperty("--font-mono", q(f.mono) + ', "DejaVu Sans Mono", Consolas, Menlo, monospace');
   } catch (e) { /* corrupt saved value — defaults stay */ }
@@ -460,7 +461,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
 // remembered splitter sizes (app.js: applyLayout) right away, before the window is drawn — otherwise a jump from the
 // default sizes was visible after the log loaded; app.js enforces the minimum sizes afterwards
 (() => { try {
-  const l = JSON.parse(localStorage.getItem("makieta-uklad") || "{}"), st = document.body.style;
+  const l = JSON.parse(localStorage.getItem("log4wave-layout") || "{}"), st = document.body.style;
   if (l.formw) { st.setProperty("--formcol", l.formw + "px"); st.setProperty("--formw", l.formw + "px"); }
   if (l.midh) st.setProperty("--midh", l.midh + "px");
   if (l.spotw) st.setProperty("--spotw", l.spotw + "px");
@@ -490,8 +491,8 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <span class="popsel" id="skinsel"><button id="skinbtn" title="Skórka kolorystyczna" data-i18n-title="skin.title">🎨</button><div class="menu" id="skinmenu"></div></span>
     <!-- upload of new QSOs: Wavelog and UDP (buttons instead of a checkbox, colour = state); #sync — the state for the rest of the code -->
     <input type="checkbox" id="sync" checked hidden>
-    <button id="wltog" class="tog" title="Wysyłka do Waveloga"><img src="img/wavelog.png" alt="Wavelog"></button>
-    <button id="udptog" class="tog" hidden title="Wysyłka przez UDP">UDP</button>
+    <button id="wltog" class="tog" title="Send to Wavelog"><img src="img/wavelog.png" alt="Wavelog"></button>
+    <button id="udptog" class="tog" hidden title="Send via UDP">UDP</button>
     <button id="syncbtn" title="Synchronizuj z Wavelogiem" data-i18n-title="sync.btn.title">⟳</button><button id="syncbadge" hidden></button>
   </div>
 </div>
@@ -693,7 +694,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     stage("app.js loaded");
   } catch (e) {
     stage("error: " + e);
-    document.body.insertAdjacentHTML("afterbegin", `<pre style="position:fixed;z-index:99;inset:auto 0 0 0;background:#600;color:#fff;margin:0;padding:8px">BŁĄD ŁADOWANIA: ${String(e && (e.stack || e.message) || e)}</pre>`);
+    document.body.insertAdjacentHTML("afterbegin", `<pre style="position:fixed;z-index:99;inset:auto 0 0 0;background:#600;color:#fff;margin:0;padding:8px">${typeof t === "function" ? t("status.start.failed") : "LOADING ERROR"}: ${String(e && (e.stack || e.message) || e)}</pre>`);
   }
 })();
 window.addEventListener("error", e => window.__TAURI__ && window.__TAURI__.core.invoke("js_log", { msg: `ERROR: ${e.message} (${e.filename}:${e.lineno}:${e.colno})` }));

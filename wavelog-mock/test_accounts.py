@@ -8,7 +8,7 @@ database unchanged, without an operator → only the token is replaced (name and
 import os, socket, sqlite3, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
+LOGGER = os.environ.get("LOG4WAVE_BIN") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
 # backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
 os.environ["LOG4WAVE_LANG"] = "pl"
 # temporary program data directory — the test never touches the real ~/.local/share (a test without --db once moved
@@ -61,12 +61,12 @@ try:
     ok(rc != 0 and "token osobisty" in out and "SQ8BWA" in out, f"token of a known account with an operator → error: {out.strip()[:160]}")
     ok(accounts() == [("SQ8BWA", "SQ8BWA", 8, None)], "account SQ8BWA unchanged (name, operator)")
     rc, out = add(BWA2)
-    ok(rc == 0 and "wymieniony sam token" in out and accounts() == [("SQ8BWA", "SQ8BWA", 8, None)], f"without an operator → token replaced: {out.strip()[:120]}")
+    ok(rc == 0 and "only the token was replaced" in out and accounts() == [("SQ8BWA", "SQ8BWA", 8, None)], f"without an operator → token replaced: {out.strip()[:120]}")
     rc, out = add(BWM, "--operator", "sq8bwm")
     ok(rc != 0 and "token osobisty" in out and len(accounts()) == 1, f"owner = operator → error: {out.strip()[:120]}")
     # the owner's first token with an operator — without confirmation (--club) nothing is saved (Wavelog does not say whether an account is a club one)
     rc, out = add(CLUB, "--name", "SN0LPU op SQ8BWM", "--operator", " sq8bwm ")
-    ok(rc != 0 and "właścicielem tokenu jest SN0LPU" in out and "--club" in out and len(accounts()) == 1, f"without --club → a question, nothing saved: {out.strip()[:140]}")
+    ok(rc != 0 and "the token belongs to SN0LPU" in out and "--club" in out and len(accounts()) == 1, f"without --club → a question, nothing saved: {out.strip()[:140]}")
     rc, out = add(CLUB, "--name", "SN0LPU op SQ8BWM", "--operator", " sq8bwm ", "--club")
     ok(rc == 0 and accounts()[-1] == ("SN0LPU op SQ8BWM", "SN0LPU", 20, "SQ8BWM"), f"club token: {accounts()[-1]}")
     rc, out = add(CLUB)
@@ -84,14 +84,14 @@ try:
     loc = lambda: c.execute("SELECT account_id, wavelog_station_id FROM location WHERE callsign='SQ8BWA'").fetchone()
     ok(r.returncode == 0 and "SQ8BWA" not in lst and link() == (777, aid, 5) and loc() == (aid, 5), f"removed: gone from the list, links stay {link()} {loc()}")
     rc, out = add(BWA2)
-    ok(rc == 0 and "wymieniony sam token" in out and c.execute("SELECT id, removed_at FROM account WHERE user_id = 8").fetchone() == (aid, None)
+    ok(rc == 0 and "only the token was replaced" in out and c.execute("SELECT id, removed_at FROM account WHERE user_id = 8").fetchone() == (aid, None)
        and link() == (777, aid, 5) and loc() == (aid, 5), f"added again: the same account ({aid}), links untouched")
     # replacing the token from the account tab: same user — new token in the secret store, the rest unchanged; another user's — refused
     def secret(uid):
         return subprocess.run(["secret-tool", "lookup", "service", "pl.sq8bwm.log4wave", "username", f"wavelog:{uid}@{URL}"], capture_output=True, text=True).stdout.strip()
     before = c.execute("SELECT name, operator, removed_at FROM account WHERE id = ?", [aid]).fetchone()
     r = subprocess.run([LOGGER, "--replace-token", str(aid), "--db", DB], input=BWA1 + "\n", capture_output=True, text=True)
-    ok(r.returncode == 0 and "wymieniony" in r.stdout and secret(8) == BWA1 and c.execute("SELECT name, operator, removed_at FROM account WHERE id = ?", [aid]).fetchone() == before
+    ok(r.returncode == 0 and "token replaced" in r.stdout and secret(8) == BWA1 and c.execute("SELECT name, operator, removed_at FROM account WHERE id = ?", [aid]).fetchone() == before
        and link() == (777, aid, 5) and loc() == (aid, 5), f"token replaced: new one in the secret store, name and links unchanged ({r.stdout.strip()[:100]})")
     r = subprocess.run([LOGGER, "--replace-token", str(aid), "--db", DB], input=BWM + "\n", capture_output=True, text=True)
     ok(r.returncode != 0 and "acc.err.token_other|SQ8BWM|SQ8BWA" in r.stderr and secret(8) == BWA1, f"another user's token — refused, secret store unchanged ({r.stderr.strip()[:100]})")

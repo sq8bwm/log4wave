@@ -15,10 +15,10 @@ const ok = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fails
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function fake(cfg) {
-  localStorage.setItem("makieta-jezyk", "pl");
+  localStorage.setItem("log4wave-lang", "pl");
   // the test pages share localStorage (file://) — each starts with clean assignments and choice
-  for (const k of ["makieta-operator", "makieta-znaki-operatorow", "makieta-wszystkie-znaki"]) localStorage.removeItem(k);
-  if (cfg.saved) localStorage.setItem("makieta-operator", cfg.saved);
+  for (const k of ["log4wave-operator", "log4wave-operator-calls", "log4wave-all-calls"]) localStorage.removeItem(k);
+  if (cfg.saved) localStorage.setItem("log4wave-operator", cfg.saved);
   const acc = (id, owner, operator) => ({ id, name: operator ? `${owner} op ${operator}` : owner, base_url: "http://x", owner, user_id: id, scopes: "",
     last_sync: "2026-11-26T10:00:00Z", last_result: null, operator, stations: null });
   const F = window.FAKE = { calls: [], accounts: cfg.one ? [acc(1, "SQ8BWM", null), acc(3, "SN0LPU", "SQ8BWM")]
@@ -83,7 +83,7 @@ console.log("two operators:");
   await p.type("#call", "TE5TOQ"); await p.keyboard.press("Enter"); await sleep(200);
   added = await p.evaluate(() => window.FAKE.added || []);
   ok(added.length === 2 && added[1].operator === "SQ8BWM", `second save with operator ${added[1] && added[1].operator}`);
-  ok(await p.evaluate(() => localStorage.getItem("makieta-operator")) === "SQ8BWM", "operator choice stored");
+  ok(await p.evaluate(() => localStorage.getItem("log4wave-operator")) === "SQ8BWM", "operator choice stored");
   // Settings → Callsigns and locations: the assignment table
   await p.evaluate(() => { setSec = "profiles"; openSettings(); }); await sleep(150);
   const tab = await p.evaluate(() => [...document.querySelectorAll("#setmenu table.opas tr")].slice(1).map(tr =>
@@ -99,7 +99,7 @@ console.log("two operators:");
   s = await bar(p);
   ok(JSON.stringify(s.profs) === '["SQ8BWM","SN0LPU","SP0PYL","SN8N"]', `"all callsigns": ${JSON.stringify(s.profs)} (without someone else's personal SQ8BWA)`);
   await p.click("#allcalls"); await sleep(80);
-  const saved = await p.evaluate(() => JSON.parse(localStorage.getItem("makieta-znaki-operatorow")));
+  const saved = await p.evaluate(() => JSON.parse(localStorage.getItem("log4wave-operator-calls")));
   ok(JSON.stringify(saved) === '{"SQ8BWM":["SP0PYL"],"SQ8BWA":["SP0PYL"]}', `assignments stored: ${JSON.stringify(saved)}`);
   // the app's own dropdown list (the native GTK list scrolled from 7 items up)
   await p.click("#allcalls"); await sleep(80);   // all callsigns — a longer list

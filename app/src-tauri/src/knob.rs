@@ -122,7 +122,7 @@ pub fn start_with(emit: Emit) -> mpsc::Sender<KnobCfg> {
             let mut c = cfg.clone().unwrap();
             // window tests on a database copy: knob disabled regardless of the settings — the test does not take the
             // device from a running Log4Wave and does not touch input-remapper
-            if std::env::var("LOGGER_KNOB").as_deref() == Ok("off") {
+            if std::env::var("LOG4WAVE_KNOB").as_deref() == Ok("off") {
                 c.enabled = false;
             }
             if !c.enabled {

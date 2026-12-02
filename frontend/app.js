@@ -76,7 +76,7 @@ const BANDS = [[0.1357,0.1378,"2190m"],[0.472,0.479,"630m"],[1.8,2,"160m"],[3.5,
   [10.1,10.15,"30m"],[14,14.35,"20m"],[18.068,18.168,"17m"],[21,21.45,"15m"],[24.89,24.99,"12m"],[28,29.7,"10m"],[50,54,"6m"],
   [70,71,"4m"],[144,148,"2m"],[222,225,"1.25m"],[420,450,"70cm"],[1240,1300,"23cm"],[2300,2450,"13cm"]];
 const DEF_BANDS = ["160m","80m","60m","40m","30m","20m","17m","15m","12m","10m","6m","2m","70cm"];
-let usedBands = new Set(JSON.parse(localStorage.getItem("makieta-pasma") || "null") || DEF_BANDS);
+let usedBands = new Set(JSON.parse(localStorage.getItem("log4wave-bands") || "null") || DEF_BANDS);
 // band list to choose from: used + current (the band of a saved QSO can always be kept)
 const optList = (all, used, cur) => [...(cur && !all.includes(cur) ? [cur] : []), ...all.filter(x => used.has(x) || x === cur)]
   .map(x => `<option${x === cur ? " selected" : ""}>${esc(x)}</option>`).join("");
@@ -136,7 +136,7 @@ function normPrograms(text, spot = false) {
 // priority order for the single SIG / SIG_INFO pair: the first by order goes to SIG,
 // the rest — to the comment ("PGA UL02"), nothing is lost; settings → General
 const SIG_ORDER_DEFAULT = ["LLOTA", "WCA", "TOTA", "PGA"];
-let sigOrder = (JSON.parse(localStorage.getItem("makieta-sig-kolejnosc") || "null") || SIG_ORDER_DEFAULT).map(x => String(x).toUpperCase());
+let sigOrder = (JSON.parse(localStorage.getItem("log4wave-sig-order") || "null") || SIG_ORDER_DEFAULT).map(x => String(x).toUpperCase());
 const sigRank = p => { const i = sigOrder.indexOf(p); return i < 0 ? sigOrder.length : i; };
 const sigFirst = rs => rs.filter(r => r.ok && !MAIN.includes(r.prog)).sort((a, b) => sigRank(a.prog) - sigRank(b.prog))[0];
 // references → QSO fields: SIG / SIG_INFO from the first by order, the rest appended to the comment (if not there yet)
@@ -264,7 +264,7 @@ function operatorsList() {
   return ops.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 let OPERATORS = operatorsList();
-let operator = (() => { const s = localStorage.getItem("makieta-operator"); return OPERATORS.includes(s) ? s : OPERATORS[0] ?? null; })();
+let operator = (() => { const s = localStorage.getItem("log4wave-operator"); return OPERATORS.includes(s) ? s : OPERATORS[0] ?? null; })();
 // Callsign-to-operator assignment (show only the selected operator's callsigns; an assignment list):
 //   token — a callsign with this operator's Wavelog token (personal account or a club token with them as operator): ⇅, automatic;
 //   foreign — someone else's personal call (the operator there is always the owner): never;
@@ -274,8 +274,8 @@ const accsOf = p => {
   const ids = new Set((LOCATIONS[p] || []).flatMap(l => l.accounts && l.accounts.length ? l.accounts : l.account_id != null ? [l.account_id] : []));
   return [...ids].map(id => ACCS.find(a => a.id === id)).filter(Boolean);
 };
-let OPASSIGN = JSON.parse(localStorage.getItem("makieta-znaki-operatorow") || "null");   // { operator: [callsign, …] }
-let showAllCalls = localStorage.getItem("makieta-wszystkie-znaki") === "1";
+let OPASSIGN = JSON.parse(localStorage.getItem("log4wave-operator-calls") || "null");   // { operator: [callsign, …] }
+let showAllCalls = localStorage.getItem("log4wave-all-calls") === "1";
 function callCell(p, op) {
   const accs = accsOf(p);
   if (accs.some(a => accOp(a) === op)) return "token";
@@ -288,14 +288,14 @@ function seedAssign() {
   const seen = new Set((typeof QSOS !== "undefined" ? QSOS : window.QSOS || []).filter(q => q.operator && q.st).map(q => q.operator.toUpperCase() + "|" + q.st));
   OPASSIGN = {};
   for (const op of OPERATORS) OPASSIGN[op] = PROFILES.filter(p => seen.has(op + "|" + p) && !["token", "foreign"].includes(callCell(p, op)));
-  localStorage.setItem("makieta-znaki-operatorow", JSON.stringify(OPASSIGN));
+  localStorage.setItem("log4wave-operator-calls", JSON.stringify(OPASSIGN));
 }
 function setAssign(p, op, on) {
   OPASSIGN ??= {};
   const l = new Set(OPASSIGN[op] || []);
   on ? l.add(p) : l.delete(p);
   OPASSIGN[op] = [...l];
-  localStorage.setItem("makieta-znaki-operatorow", JSON.stringify(OPASSIGN));
+  localStorage.setItem("log4wave-operator-calls", JSON.stringify(OPASSIGN));
 }
 function profileAllowed(p, op = operator) {
   if (!op || !LOCATIONS[p]) return true;
@@ -308,7 +308,7 @@ const opProfiles = () => PROFILES.filter(p => profileAllowed(p));
 let profile = opProfiles()[0] ?? PROFILES[0] ?? null;
 let locationId = profile ? LOCATIONS[profile].find(l => l.active).id : null;
 const extras = new Map();   // callsign -> location id
-let fields = new Set((JSON.parse(localStorage.getItem("makieta-pola-szukania") || "null") || FIELDS_DEFAULT).filter(f => FIELDS[f]));
+let fields = new Set((JSON.parse(localStorage.getItem("log4wave-search-fields") || "null") || FIELDS_DEFAULT).filter(f => FIELDS[f]));
 
 // ---------- radio: CAT or manual ----------
 const bandOf = f => (BANDS.find(b => f >= b[0] && f <= b[1]) || [0, 0, "?"])[2];
@@ -328,7 +328,7 @@ function adifFix(m, sm) {
 }
 const adifValid = (m, sm) => ADIF_MAIN.has(m) && (!sm || ADIF_MAIN.get(m).includes(sm));
 const DEF_MODES = ["USB", "LSB", "CW", "FM", "AM", "FT8", "FT4", "RTTY"];
-let usedModes = new Set(JSON.parse(localStorage.getItem("makieta-emisje") || "null") || DEF_MODES);
+let usedModes = new Set(JSON.parse(localStorage.getItem("log4wave-modes") || "null") || DEF_MODES);
 const modeOptions = cur => optList(MODES, usedModes, cur);
 // ---------- default reports by mode (5 59 599 595 should follow the mode) ----------
 // Groups by ADIF MODE (FT4, Q65, JS8 — MFSK submodes) → report on HF and on VHF (from 6 m: repeaters — "5"). Initial
@@ -337,7 +337,7 @@ const RST_GROUPS = [["phone", ["SSB", "AM"], "59", "59"], ["fm", ["FM"], "59", "
   ["cw", ["CW"], "599", "599"], ["rtty", ["RTTY", "PSK"], "599", "599"], ["sstv", ["SSTV"], "595", "595"],
   ["wsjt", ["FT8", "JT65", "JT9"], "-1", "-1"], ["mfsk", ["MFSK"], "+00", "+00"], ["msk", ["MSK144"], "0", "0"],
   ["other", [], "59", "59"]];   // other modes: 59 by default
-let rstCfg = JSON.parse(localStorage.getItem("makieta-raporty") || "{}");   // { group: [HF, VHF] } — only changed ones
+let rstCfg = JSON.parse(localStorage.getItem("log4wave-rst") || "{}");   // { group: [HF, VHF] } — only changed ones
 const rstOf = g => rstCfg[g[0]] || [g[2], g[3]];
 function rstDefault(m = mode, f = freq) {
   const M = adifMode(m)[0], g = RST_GROUPS.find(x => x[1].includes(M)) || RST_GROUPS.find(x => x[0] === "other");
@@ -363,7 +363,7 @@ let power = 100, catConnected = true, manual = false, manualForced = false;
 const CAT_DEFAULT = { enabled: true, host: "127.0.0.1", port: 4532, poll_ms: 500, tune_ms: 250, set_clock: false, clock_mode: "local", ptt_max_s: 120,
   source: "rigctld", model: 0, serial: "", baud: 0 };
 let catClock = null;   // last radio clock setting: { ok, error, at }
-let catCfg = Object.assign({}, CAT_DEFAULT, JSON.parse(localStorage.getItem("makieta-cat") || "{}"));
+let catCfg = Object.assign({}, CAT_DEFAULT, JSON.parse(localStorage.getItem("log4wave-cat") || "{}"));
 if (!catCfg.tune_v2) { catCfg.tune_ms = CAT_DEFAULT.tune_ms; catCfg.tune_v2 = 1; }   // the old "every N ms" ≠ the current "pause"
 let catOff = false, catErr = "", catRig = "", lastTune = 0, rigModeRaw = "", lastPowerSet = 0;
 if (APP) { catConnected = false; catOff = !catCfg.enabled; manual = true; manualForced = catCfg.enabled; }
@@ -467,7 +467,7 @@ const catPortsNote = () => catPorts.length ? t("settings.cat.serial.list", { lis
 const catUsbNote = () => t(CAT_OS_KEYS[OS].note, { port: catRigPort || 4532 }) + (catModels.error ? " · " + catModels.error : "");
 let catRigPort = 0;   // port of our own rigctld ("state" event → rig_port), for the WSJT-X hint
 function applyCat() {
-  localStorage.setItem("makieta-cat", JSON.stringify(catCfg));
+  localStorage.setItem("log4wave-cat", JSON.stringify(catCfg));
   catOff = !catCfg.enabled; catErr = ""; catRig = "";
   if (catCfg.enabled) { catConnected = false; if (!manual) { manual = true; manualForced = true; } else manualForced = true; }
   if (APP) api("cat_config", { cfg: catCfg }).catch(e => { catErr = String(e); });
@@ -478,7 +478,7 @@ if (APP) { window.__TAURI__.event.listen("cat", ev => onCat(ev.payload)); setTim
 // ---------- USB knob — knob.rs reads the device exclusively; turning it turns the knob
 // in the bar (step from the field next to it, like the mouse wheel), a fast turn — a bigger step. Without the logger the knob goes back to input-remapper.
 const KNOB_DEFAULT = { enabled: true, path: "/dev/input/by-id/usb-413d_553a-event-if01", remapper: "HID 413d:553a", press: "none", barClick: "none" };
-let knobCfg = Object.assign({}, KNOB_DEFAULT, JSON.parse(localStorage.getItem("makieta-pokretlo") || "{}"));
+let knobCfg = Object.assign({}, KNOB_DEFAULT, JSON.parse(localStorage.getItem("log4wave-knob") || "{}"));
 const knob = { ok: false, off: false, error: "", lastT: -1e9, lastKey: null };
 const KNOB_PRESS_CODES = [164, 113];   // KEY_PLAYPAUSE, KEY_MUTE — both modes of the 413d:553a knob
 // acceleration: interval between detents (ms) → step multiplier
@@ -497,7 +497,7 @@ function knobStatus() {
   return knob.off ? ["--dim", t("settings.knob.off")] : knob.ok ? ["--ok", t("settings.knob.ok") + key] : ["--bad", t("settings.knob.down", { err: knob.error || "…" })];
 }
 function applyKnob() {
-  localStorage.setItem("makieta-pokretlo", JSON.stringify(knobCfg));
+  localStorage.setItem("log4wave-knob", JSON.stringify(knobCfg));
   if (APP) api("knob_config", { cfg: knobCfg }).catch(e => { knob.error = String(e); });
 }
 if (APP) { window.__TAURI__.event.listen("knob", ev => onKnob(ev.payload)); setTimeout(applyKnob, 0); }
@@ -599,8 +599,8 @@ function autoSideband() {
   mode = want; if (catLive()) { rigModeRaw = want; api("cat_set_mode", { mode: want }).catch(() => {}); }
 }
 // mode and band from the radio bar with CAT (so they can be changed from the logger)
-const RIG_MODE_MENU = [["USB", "USB"], ["LSB", "LSB"], ["CW", "CW"], ["CW-R", "CWR"], ["AM", "AM"], ["FM", "FM"], ["RTTY", "RTTY"],
-  ["USB-D (dane, FT8)", "PKTUSB"], ["LSB-D (dane)", "PKTLSB"]];
+const RIG_MODE_MENU = () => [["USB", "USB"], ["LSB", "LSB"], ["CW", "CW"], ["CW-R", "CWR"], ["AM", "AM"], ["FM", "FM"], ["RTTY", "RTTY"],
+  [t("radio.mode.pktusb"), "PKTUSB"], [t("radio.mode.pktlsb"), "PKTLSB"]];
 function radioMenu(anchor, items, cur, pick) {
   $("radiomenu")?.remove();
   const m = document.createElement("div"); m.id = "radiomenu";
@@ -615,7 +615,7 @@ function radioMenu(anchor, items, cur, pick) {
 }
 $("rmode").addEventListener("click", () => {
   if (!catLive()) return;
-  radioMenu($("rmode"), RIG_MODE_MENU, rigModeRaw, v => { rigModeRaw = v; mode = RIG_MODES[v] || v; api("cat_set_mode", { mode: v }).catch(() => {}); lastTune = Date.now(); showRadio(); $("call").focus(); });
+  radioMenu($("rmode"), RIG_MODE_MENU(), rigModeRaw, v => { rigModeRaw = v; mode = RIG_MODES[v] || v; api("cat_set_mode", { mode: v }).catch(() => {}); lastTune = Date.now(); showRadio(); $("call").focus(); });
 });
 // power from the radio bar (can also change the power on the radio)
 function setPower(w) {
@@ -688,7 +688,7 @@ const DT_PRESETS = {   // label = translation key
   custom: { label: "settings.fmt.custom" },
   unix:   { label: "settings.fmt.unix", date: "%s", time: "" },
 };
-let dtCfg = Object.assign({ preset: "system", date: "%Y-%m-%d", time: "%H:%M:%S" }, JSON.parse(localStorage.getItem("makieta-czas") || "{}"));
+let dtCfg = Object.assign({ preset: "system", date: "%Y-%m-%d", time: "%H:%M:%S" }, JSON.parse(localStorage.getItem("log4wave-datetime") || "{}"));
 // "from system": pattern from the PREFERRED browser language (navigator.languages[0]), always for UTC.
 // The default JavaScript language is Chrome's UI language (from LANG), and the page cannot see LC_TIME — e.g. with
 // LANG=en_US, LC_TIME=pl_PL, Chrome languages pl-PL,…: the default would give the US format.
@@ -1133,7 +1133,7 @@ function fitProfile() {
   for (const p of [...extras.keys()]) if (!profileAllowed(p) || p === profile) extras.delete(p);
 }
 $("operator").addEventListener("change", e => {
-  operator = e.target.value; localStorage.setItem("makieta-operator", operator);
+  operator = e.target.value; localStorage.setItem("log4wave-operator", operator);
   fitProfile(); showProfiles(); $("call").focus();
 });
 // Settings → Callsigns and locations: who logs on which callsign (rows — callsigns, columns — operators)
@@ -1192,7 +1192,7 @@ $("fieldmenu").addEventListener("change", e => {
   const f = e.target.dataset.f;
   if (f === "__all") fields = e.target.checked ? new Set(Object.keys(FIELDS)) : new Set();
   else e.target.checked ? fields.add(f) : fields.delete(f);
-  localStorage.setItem("makieta-pola-szukania", JSON.stringify([...fields]));
+  localStorage.setItem("log4wave-search-fields", JSON.stringify([...fields]));
   showFieldMenu(); render();
 });
 // composedPath: the path at click time — works even when the menu was rebuilt and the clicked element is gone
@@ -1211,7 +1211,7 @@ const COLS = [   // [field, header translation key, default width]
 ];
 // column order and visibility (user settings); callsign always visible; new columns go to their default position
 const COL_KEYS = COLS.map(c => c[0]);
-let colLayout = JSON.parse(localStorage.getItem("makieta-kolumny-uklad") || "{}"), VCOLS = COLS;
+let colLayout = JSON.parse(localStorage.getItem("log4wave-columns-layout") || "{}"), VCOLS = COLS;
 function colOrder() {
   const o = (colLayout.order || []).filter(k => COL_KEYS.includes(k));
   COL_KEYS.forEach((k, i) => { if (!o.includes(k)) o.splice(Math.min(i, o.length), 0, k); });
@@ -1224,7 +1224,7 @@ function applyCols() {
 applyCols();
 const tableWidth = () => VCOLS.reduce((s, c) => s + widths[c[0]], 0) + "px";
 // widths: defaults (date and time computed from the format in settings) + set by hand by dragging (take precedence)
-let customW = JSON.parse(localStorage.getItem("makieta-kolumny") || "{}");
+let customW = JSON.parse(localStorage.getItem("log4wave-columns") || "{}");
 // text width in the log cell font — measured with a page element (same layout as the table), not a canvas:
 // in WebKit with view zoom the text in the table came out wider than the canvas measurement and the date got cut off
 function textWidth(t) {
@@ -1252,7 +1252,7 @@ $("head").addEventListener("mousedown", e => {
     document.querySelector(`th[data-k="${k}"]`).style.width = widths[k] + "px";
     $("logtable").style.width = tableWidth(); };
   const up = () => { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
-    e.target.classList.remove("drag"); customW[k] = widths[k]; localStorage.setItem("makieta-kolumny", JSON.stringify(customW)); };
+    e.target.classList.remove("drag"); customW[k] = widths[k]; localStorage.setItem("log4wave-columns", JSON.stringify(customW)); };
   document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
 });
 // dragging the header (outside the width handle) changes the column order
@@ -1293,10 +1293,10 @@ $("head").addEventListener("dblclick", e => {
     const td = tr.cells[i]; if (td) w = Math.max(w, natural(td));
   }
   widths[k] = Math.max(36, Math.ceil(w) + 18);   // + cell padding (2 × 8 px) and a margin
-  customW[k] = widths[k]; localStorage.setItem("makieta-kolumny", JSON.stringify(customW)); showHead();
+  customW[k] = widths[k]; localStorage.setItem("log4wave-columns", JSON.stringify(customW)); showHead();
 });
 function saveCols() {
-  localStorage.setItem("makieta-kolumny-uklad", JSON.stringify(colLayout));
+  localStorage.setItem("log4wave-columns-layout", JSON.stringify(colLayout));
   applyCols(); showHead(); renderWindow(); if ($("colsmenu").classList.contains("open")) showColsMenu();
 }
 function showColsMenu() {
@@ -1323,7 +1323,7 @@ $("colsmenu").addEventListener("click", e => {
     const k = e.target.closest(".colrow").dataset.k, o = colOrder(), i = o.indexOf(k), j = i + Number(e.target.dataset.mv);
     [o[i], o[j]] = [o[j], o[i]]; colLayout.order = o; saveCols();
   } else if (e.target.id === "colsdefault") { colLayout = {}; saveCols(); }
-  else if (e.target.id === "colswidths") { localStorage.removeItem("makieta-kolumny"); customW = {}; widths = defaultWidths(); showHead(); }
+  else if (e.target.id === "colswidths") { localStorage.removeItem("log4wave-columns"); customW = {}; widths = defaultWidths(); showHead(); }
 });
 document.addEventListener("click", e => { if (!clickedIn(e, "colsel")) $("colsmenu").classList.remove("open"); });
 
@@ -1491,14 +1491,14 @@ function showMap(p) {
 // Tiles are fetched by the program (tiles.rs: disk cache, OSM policy). Mercator projection, wheel zoom, mouse pan,
 // double-click — fit. Layers (⚙ → Map, each can be turned off): grey line, my QSOs (period, band), cluster spots,
 // me + contact + great-circle path. Position without a locator — country centre from cty.csv (hollow circle, "≈").
-const mapSrc = () => localStorage.getItem("makieta-mapa") || "osm";
+const mapSrc = () => localStorage.getItem("log4wave-map") || "osm";
 const MAP_LAYERS_DEFAULT = { path: true, spots: true, qsos: true, grey: true, range: "30d", from: "", to: "", band: false, look: "auto", dim: 90 };
 // dark map: OSM has no dark tiles (the standard layer is light only, also on openstreetmap.org);
 // like Dark Reader for openstreetmap.org: invert(100%) hue-rotate(180deg) — light ↔ dark, hues stay (sea
 // blue, forests green) — plus brightness from the slider and 90% contrast. Layers (dots, path) unfiltered, in their own colours.
 const mapDark = () => mapLayers.look === "dark" || (mapLayers.look !== "light" && document.documentElement.style.colorScheme === "dark");
 const mapFilter = () => mapDark() ? `invert(100%) hue-rotate(180deg) brightness(${mapLayers.dim}%) contrast(90%)` : "none";
-let mapLayers = Object.assign({}, MAP_LAYERS_DEFAULT, JSON.parse(localStorage.getItem("makieta-mapa-warstwy") || "{}"));
+let mapLayers = Object.assign({}, MAP_LAYERS_DEFAULT, JSON.parse(localStorage.getItem("log4wave-map-layers") || "{}"));
 const TILE = 256;
 const mv = { z: 4, cx: 0, cy: 0, key: null, user: false, tiles: new Map(), hits: [], w: 0, h: 0 };
 const worldW = z => TILE * 2 ** z;
@@ -1707,7 +1707,7 @@ function mapDraw(cv, me, dx) {
   }
 }
 function mapResetView() { mv.user = false; osmMap(); }
-function saveMapLayers() { localStorage.setItem("makieta-mapa-warstwy", JSON.stringify(mapLayers)); osmMap();
+function saveMapLayers() { localStorage.setItem("log4wave-map-layers", JSON.stringify(mapLayers)); osmMap();
   if (!$("setbg").hidden && setSec === "map") showSettings(); }
 // right-click on the map: layers, look, brightness — applied right on the map; same as ⚙ → Map
 function openMapMenu(x, y) {
@@ -1899,7 +1899,7 @@ $("grid").addEventListener("input", () => showInfo());
 for (const id of ["location", "profile"]) $(id).addEventListener("change", () => showInfo());
 // map and azimuth area in the contact panel (⚙ → Map) — without it the data spans the whole panel width,
 // distance and azimuth stay in the data table
-const mapOn = () => localStorage.getItem("makieta-panel-mapa") !== "0";
+const mapOn = () => localStorage.getItem("log4wave-panel-map") !== "0";
 function applyMapPanel() {
   $("infowrap").classList.toggle("nomap", !mapOn()); $("infotabs").classList.toggle("nomap", !mapOn());
   if (!mapOn() && $("infowrap").classList.contains("tab-map")) setInfoTab("info");
@@ -1911,10 +1911,10 @@ function setInfoTab(tab) {
   $("infowrap").classList.toggle("tab-spots", tab === "spots");
   if (tab === "spots") renderSpots();
   for (const b of document.querySelectorAll("#infotabs button")) b.classList.toggle("on", b.dataset.tab === tab);
-  localStorage.setItem("makieta-panel", tab);
+  localStorage.setItem("log4wave-panel", tab);
 }
 $("infotabs").addEventListener("click", e => { if (e.target.dataset.tab) setInfoTab(e.target.dataset.tab); });
-setTimeout(() => { applyMapPanel(); setInfoTab(["map", "spots"].includes(localStorage.getItem("makieta-panel")) ? localStorage.getItem("makieta-panel") : "info"); }, 0);
+setTimeout(() => { applyMapPanel(); setInfoTab(["map", "spots"].includes(localStorage.getItem("log4wave-panel")) ? localStorage.getItem("log4wave-panel") : "info"); }, 0);
 $("call").addEventListener("input", () => {
   const t0 = performance.now(); render(); const t1 = performance.now(); showInfo(); const t2 = performance.now();
   if (APP && t2 - t0 > 30) api("js_log", { msg: `callsign "${$("call").value}": filter ${Math.round(t1 - t0)} ms, panel ${Math.round(t2 - t1)} ms` }).catch(() => {});
@@ -2324,8 +2324,8 @@ let setSec = "general", accounts = null, modeFilter = "";
 // Size = zoom of the whole view in the app (like Ctrl + in a browser): fonts, spacing and columns grow together,
 // and the minimum window grows in the same proportion — the layout in page units stays the same (≥ 1200 × 600), nothing
 // overlaps. In the mock-up (browser) only saved — zoom with Ctrl +.
-let uiZoom = Number(localStorage.getItem("makieta-skala")) || 100;
-let fonts = JSON.parse(localStorage.getItem("makieta-czcionki") || "{}");
+let uiZoom = Number(localStorage.getItem("log4wave-zoom")) || 100;
+let fonts = JSON.parse(localStorage.getItem("log4wave-fonts") || "{}");
 const fontFamilies = { all: [], mono: [] };   // from the system (app); in the mock-up the list is empty — type a name
 // defaults as in index.html (:root and the read before painting) — Linux: Noto/DejaVu; Windows: Segoe UI/Consolas; macOS: Helvetica Neue/Menlo
 const FONT_UI_DEF = '"Noto Sans", "DejaVu Sans", "Segoe UI", "Helvetica Neue", sans-serif', FONT_MONO_DEF = '"DejaVu Sans Mono", Consolas, Menlo, monospace';
@@ -2346,11 +2346,11 @@ function applyFonts() {
   const q = n => '"' + String(n).replace(/["\\]/g, "") + '"', root = document.documentElement.style;
   root.setProperty("--font-ui", fonts.ui ? q(fonts.ui) + ", " + FONT_UI_DEF : FONT_UI_DEF);
   root.setProperty("--font-mono", fonts.mono ? q(fonts.mono) + ", " + FONT_MONO_DEF : FONT_MONO_DEF);
-  localStorage.setItem("makieta-czcionki", JSON.stringify(fonts));
+  localStorage.setItem("log4wave-fonts", JSON.stringify(fonts));
   widths = { ...defaultWidths(), ...customW }; showHead(); render(); showInfo();   // date and time widths depend on the font
 }
 function applyZoom() {
-  localStorage.setItem("makieta-skala", String(uiZoom));
+  localStorage.setItem("log4wave-zoom", String(uiZoom));
   // after the zoom is applied the default widths are recomputed: WebKit snaps glyphs to screen pixels, so the text
   // at 130% is not exactly 1.3 × wider than at 100% (the date in the log got cut off)
   if (APP) api("set_ui_zoom", { zoom: uiZoom / 100 })
@@ -2476,7 +2476,7 @@ function showSettings() {
       `<fieldset><legend>${esc(t("settings.wl.pull"))}</legend><div class="note">${esc(t("settings.wl.push.note"))}</div>
         ${fld("settings.wl.pull.when", `<select id="wlpull">${["manual", "start", "15", "60"].map(k => `<option value="${k}"${pullMode() === k ? " selected" : ""}>${esc(t(PULL_LABELS[k]))}</option>`).join("")}</select>`)}</fieldset>` +
       `<div class="note">${esc(t("settings.wl.how"))}</div>`,
-    map: () => { const m = localStorage.getItem("makieta-mapa") || "osm";
+    map: () => { const m = localStorage.getItem("log4wave-map") || "osm";
       return `<h4>${esc(t("settings.sec.map"))}</h4><label style="flex-direction:row;gap:6px;color:var(--text);margin-bottom:8px"><input type="checkbox" id="mappanel" style="width:auto"${mapOn() ? " checked" : ""}> ${esc(t("settings.map.panel"))}</label>` + [["osm", "settings.map.osm"], ["offline", "settings.map.offline"]].map(([k, label]) => `<label style="flex-direction:row;gap:6px;color:var(--text)"><input type="radio" name="mapsrc" value="${k}"${k === m ? " checked" : ""} style="width:auto"> ${esc(t(label))}</label>`).join("") +
         `<div class="row2">${fld("settings.map.look", `<select id="maplook">${[["auto", "settings.map.look.auto"], ["dark", "settings.map.look.dark"], ["light", "settings.map.look.light"]].map(([k, l]) => `<option value="${k}"${mapLayers.look === k ? " selected" : ""}>${esc(t(l))}</option>`).join("")}</select>`)}
           ${fld("settings.map.dim", `<span style="display:flex;gap:8px;align-items:center"><input type="range" id="mapdim" min="50" max="200" step="5" value="${mapLayers.dim}" style="flex:1"><b id="mapdimv" style="color:var(--text);min-width:3em">${mapLayers.dim}%</b></span>`)}</div>` +
@@ -2520,25 +2520,25 @@ const LOOKUP_SOURCES = [["log", "lookup.src.log", "lookup.gives.log", "lookup.st
   ["qrz", "lookup.src.qrz", "lookup.gives.qrz", "lookup.state.qrz"]];
 const LOOKUP_DEFAULT = [{ k: "log", on: true }, { k: "wavelog", on: true }, { k: "hamqth", on: false }, { k: "qrz", on: false }];   // HamQTH usually already through Wavelog (the server's callbook)
 function lookupOrder() {
-  const saved = (JSON.parse(localStorage.getItem("makieta-zrodla") || "null") || LOOKUP_DEFAULT).filter(x => LOOKUP_SOURCES.some(d => d[0] === x.k));
+  const saved = (JSON.parse(localStorage.getItem("log4wave-lookup-sources") || "null") || LOOKUP_DEFAULT).filter(x => LOOKUP_SOURCES.some(d => d[0] === x.k));
   for (const d of LOOKUP_DEFAULT) if (!saved.some(x => x.k === d.k)) saved.push({ ...d });
   return saved.map(x => x.k === "log" ? { k: "log", on: true } : x);
 }
 // when to ask the next online source: first — when the previous one does not know the callsign (like Wavelog; saves limits, e.g. QRZ
 // 100 a day), missing — also when fields are missing, all — always; "My log" (local, free) never stops the chain
-const lookupWhen = () => ["first", "missing", "all"].includes(localStorage.getItem("makieta-zrodla-kiedy")) ? localStorage.getItem("makieta-zrodla-kiedy") : "first";
+const lookupWhen = () => ["first", "missing", "all"].includes(localStorage.getItem("log4wave-lookup-when")) ? localStorage.getItem("log4wave-lookup-when") : "first";
 // fields whose absence (in "missing" mode) triggers asking the next source; default name and locator — a missing photo
 // or address must not use up limits (hardly anyone has everything)
 const LOOKUP_FIELDS = [["name", "field.name"], ["grid", "field.grid"], ["qth", "field.qth"], ["photo", "lookup.field.photo"],
   ["address", "lookup.field.address"], ["email", "lookup.field.email"], ["zones", "lookup.field.zones"]];
-const lookupFields = () => { const v = JSON.parse(localStorage.getItem("makieta-zrodla-pola") || "null"); return Array.isArray(v) ? v : ["name", "grid"]; };
+const lookupFields = () => { const v = JSON.parse(localStorage.getItem("log4wave-lookup-fields") || "null"); return Array.isArray(v) ? v : ["name", "grid"]; };
 // logStops: the callsign is in my log → do not ask services at all (default yes); skipLog: do not search online for fields
 // present in the log (matters only without logStops); cacheDays: how long to remember results (0 = do not remember)
 // trigger: when to look up — "pause" after a pause in typing (pauseMs), "blur" after leaving the callsign field (like the QSO
 // time start); in "pause" mode leaving the field also looks up right away
-const lookupCfg = () => Object.assign({ logStops: true, skipLog: true, cacheDays: 10, trigger: "pause", pauseMs: 700 }, JSON.parse(localStorage.getItem("makieta-zrodla-opcje") || "{}"));
-const saveLookupCfg = c => localStorage.setItem("makieta-zrodla-opcje", JSON.stringify(c));
-const saveLookup = o => { localStorage.setItem("makieta-zrodla", JSON.stringify(o)); showSettings(); };
+const lookupCfg = () => Object.assign({ logStops: true, skipLog: true, cacheDays: 10, trigger: "pause", pauseMs: 700 }, JSON.parse(localStorage.getItem("log4wave-lookup-options") || "{}"));
+const saveLookupCfg = c => localStorage.setItem("log4wave-lookup-options", JSON.stringify(c));
+const saveLookup = o => { localStorage.setItem("log4wave-lookup-sources", JSON.stringify(o)); showSettings(); };
 function openSettings() {
   showSettings(); $("setbg").hidden = false; $("setnav").querySelector(".on").focus();
   if (APP && accounts === null) api("list_accounts").then(a => { accounts = a; if (!$("setbg").hidden && setSec === "wavelog") showSettings(); }).catch(() => { accounts = []; });
@@ -2546,7 +2546,7 @@ function openSettings() {
 const closeSettings = () => { $("setbg").hidden = true; $("call").focus(); };
 function applyFormat(update) {
   const live = $("live").checked, keep = live ? null : manualTimes();   // with manual time reformat the typed values
-  update(); localStorage.setItem("makieta-czas", JSON.stringify(dtCfg));
+  update(); localStorage.setItem("log4wave-datetime", JSON.stringify(dtCfg));
   widths = { ...defaultWidths(), ...customW }; showHead();
   showDateField(); showSettings(); render(); showInfo(); tickTime();
   if (keep) { $("qdate").value = fmtDate(keep[0]); $("qtime").value = fmtTime(keep[0]); $("qtimeoff").value = fmtTime(keep[1]); manualDur(); }
@@ -2568,22 +2568,22 @@ $("setmenu").addEventListener("change", e => {
   if (b || m) {   // bands and modes: at least one stays enabled
     const set = b ? usedBands : usedModes, k = b || m;
     if (e.target.checked) set.add(k); else if (set.size > 1) set.delete(k); else e.target.checked = true;
-    localStorage.setItem(b ? "makieta-pasma" : "makieta-emisje", JSON.stringify([...set]));
+    localStorage.setItem(b ? "log4wave-bands" : "log4wave-modes", JSON.stringify([...set]));
     $("e_band").innerHTML = bandOptions(); if (manual) fillRadioLists();
   }
-  if (e.target.name === "mapsrc") { localStorage.setItem("makieta-mapa", e.target.value); showMap(pathInfo()); }
+  if (e.target.name === "mapsrc") { localStorage.setItem("log4wave-map", e.target.value); showMap(pathInfo()); }
   if (e.target.dataset.layer || ["maprange", "mapfrom", "mapto", "maplook"].includes(e.target.id)) {
     if (e.target.id === "maplook") mapLayers.look = e.target.value;
     if (e.target.dataset.layer) mapLayers[e.target.dataset.layer] = e.target.checked;
     if (e.target.id === "maprange") { mapLayers.range = e.target.value; $("maprangec").hidden = e.target.value !== "custom"; }
     if (e.target.id === "mapfrom") mapLayers.from = e.target.value;
     if (e.target.id === "mapto") mapLayers.to = e.target.value;
-    localStorage.setItem("makieta-mapa-warstwy", JSON.stringify(mapLayers)); showMap(pathInfo());
+    localStorage.setItem("log4wave-map-layers", JSON.stringify(mapLayers)); showMap(pathInfo());
   }
-  if (e.target.name === "lookupwhen") { localStorage.setItem("makieta-zrodla-kiedy", e.target.value); showSettings(); }
+  if (e.target.name === "lookupwhen") { localStorage.setItem("log4wave-lookup-when", e.target.value); showSettings(); }
   if (e.target.dataset.lkfield) {
     const f = new Set(lookupFields()); if (e.target.checked) f.add(e.target.dataset.lkfield); else f.delete(e.target.dataset.lkfield);
-    localStorage.setItem("makieta-zrodla-pola", JSON.stringify(LOOKUP_FIELDS.map(x => x[0]).filter(k => f.has(k))));
+    localStorage.setItem("log4wave-lookup-fields", JSON.stringify(LOOKUP_FIELDS.map(x => x[0]).filter(k => f.has(k))));
   }
   if (e.target.id === "lkskiplog") saveLookupCfg({ ...lookupCfg(), skipLog: e.target.checked });
   if (e.target.id === "lklogstops") { saveLookupCfg({ ...lookupCfg(), logStops: e.target.checked }); showSettings(); }
@@ -2596,13 +2596,13 @@ $("setmenu").addEventListener("change", e => {
   if (e.target.dataset.dxband || e.target.dataset.dxcat) {
     const k = e.target.dataset.dxband ? "bands" : "cats", v = e.target.dataset.dxband || e.target.dataset.dxcat;
     const set = new Set(dxcCfg[k]); if (e.target.checked) set.add(v); else set.delete(v);
-    dxcCfg = { ...dxcCfg, [k]: [...set] }; localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg)); renderSpots(); dxcSuggest();
+    dxcCfg = { ...dxcCfg, [k]: [...set] }; localStorage.setItem("log4wave-dxc", JSON.stringify(dxcCfg)); renderSpots(); dxcSuggest();
   }
-  if (e.target.id === "mappanel") { localStorage.setItem("makieta-panel-mapa", e.target.checked ? "1" : "0"); applyMapPanel(); renderSpots(); }
-  if (e.target.id === "dxcneed") { dxcCfg = { ...dxcCfg, needOnly: e.target.checked }; localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg)); renderSpots(); }
-  if (e.target.id === "dxcplace") { dxcCfg = { ...dxcCfg, place: e.target.value }; localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg)); renderSpots(); }
+  if (e.target.id === "mappanel") { localStorage.setItem("log4wave-panel-map", e.target.checked ? "1" : "0"); applyMapPanel(); renderSpots(); }
+  if (e.target.id === "dxcneed") { dxcCfg = { ...dxcCfg, needOnly: e.target.checked }; localStorage.setItem("log4wave-dxc", JSON.stringify(dxcCfg)); renderSpots(); }
+  if (e.target.id === "dxcplace") { dxcCfg = { ...dxcCfg, place: e.target.value }; localStorage.setItem("log4wave-dxc", JSON.stringify(dxcCfg)); renderSpots(); }
   if (e.target.id === "dxcage") { dxcCfg = { ...dxcCfg, maxAge: Math.max(5, Math.min(180, Math.round(Number(e.target.value) || 30))) }; e.target.value = dxcCfg.maxAge;
-    localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg)); renderSpots(); }
+    localStorage.setItem("log4wave-dxc", JSON.stringify(dxcCfg)); renderSpots(); }
   if (e.target.name === "lktrigger") { saveLookupCfg({ ...lookupCfg(), trigger: e.target.value }); showSettings(); }
   if (e.target.id === "lkpause") { const v = Math.max(0.2, Math.min(5, Math.round((Number(e.target.value) || 0.7) * 10) / 10)); e.target.value = v.toFixed(1); saveLookupCfg({ ...lookupCfg(), pauseMs: Math.round(v * 1000) }); }
   if (e.target.id === "lkcache") { const d = Math.max(0, Math.min(365, Math.round(Number(e.target.value) || 0))); e.target.value = d; saveLookupCfg({ ...lookupCfg(), cacheDays: d }); }
@@ -2612,11 +2612,11 @@ $("setmenu").addEventListener("change", e => {
 $("setmenu").addEventListener("input", e => {
   if (e.target.id !== "mapdim") return;
   mapLayers.dim = Number(e.target.value); $("mapdimv").textContent = mapLayers.dim + "%";
-  localStorage.setItem("makieta-mapa-warstwy", JSON.stringify(mapLayers)); if ($("map").classList.contains("osm")) osmMap();
+  localStorage.setItem("log4wave-map-layers", JSON.stringify(mapLayers)); if ($("map").classList.contains("osm")) osmMap();
 });
 // default reports: saved and applied to the form right away (if it still holds the default)
 function saveRst(cfg) {
-  rstCfg = cfg; localStorage.setItem("makieta-raporty", JSON.stringify(rstCfg));
+  rstCfg = cfg; localStorage.setItem("log4wave-rst", JSON.stringify(rstCfg));
   applyRstDefault();
 }
 $("setmenu").addEventListener("change", e => {
@@ -2632,7 +2632,7 @@ $("setmenu").addEventListener("change", e => {
     fitProfile(); showProfiles();
   }
   if (e.target.id === "allcalls") {
-    showAllCalls = e.target.checked; localStorage.setItem("makieta-wszystkie-znaki", showAllCalls ? "1" : "0");
+    showAllCalls = e.target.checked; localStorage.setItem("log4wave-all-calls", showAllCalls ? "1" : "0");
     fitProfile(); showProfiles();
   }
 });
@@ -2697,14 +2697,14 @@ const SKIN_VARS = [["bg","skin.var.bg"],["topbar","skin.var.topbar"],["panel","s
   ["text","skin.var.text"],["dim","skin.var.dim"],["line","skin.var.line"],["row2","skin.var.row2"],["hover","skin.var.hover"],
   ["accent","skin.var.accent"],["hit","skin.var.hit"],["ok","skin.var.ok"],["warn","skin.var.warn"],["bad","skin.var.bad"],
   ["tpota","skin.var.tpota"],["twwff","skin.var.twwff"],["tsota","skin.var.tsota"],["tiota","skin.var.tiota"],["tsig","skin.var.tsig"]];
-// built-in skin names are also localStorage keys — the list shows the translation, the name is saved
-const SKIN_NAMES = { "Ciemna": "skin.builtin.dark", "Kontrast (jak QLog)": "skin.builtin.contrast", "Jasna": "skin.builtin.light" };
+// built-in skin identifiers are stored in settings (formerly Polish names — settings-migrate.js); the list shows the translation
+const SKIN_NAMES = { "dark": "skin.builtin.dark", "contrast": "skin.builtin.contrast", "light": "skin.builtin.light" };
 const skinLabel = n => SKIN_NAMES[n] ? t(SKIN_NAMES[n]) : n;
 // BUILTIN_SKINS — in <head>, so the remembered skin is applied before the first paint
-let mySkins = JSON.parse(localStorage.getItem("makieta-skorki") || "{}");
-let skinName = localStorage.getItem("makieta-skorka") || "Ciemna";
+let mySkins = JSON.parse(localStorage.getItem("log4wave-skins") || "{}");
+let skinName = localStorage.getItem("log4wave-skin") || "dark";
 const allSkins = () => ({ ...BUILTIN_SKINS, ...mySkins });
-const withDefaults = v => ({ ...BUILTIN_SKINS["Ciemna"], ...v });   // older skins lack newer colours
+const withDefaults = v => ({ ...BUILTIN_SKINS["dark"], ...v });   // older skins lack newer colours
 let skin = withDefaults(allSkins()[skinName] || {});
 function applySkin() {
   for (const [k] of SKIN_VARS) document.documentElement.style.setProperty("--" + k, skin[k]);
@@ -2722,19 +2722,19 @@ function showSkinMenu() {
 $("skinbtn").addEventListener("click", () => { showSkinMenu(); $("skinmenu").classList.toggle("open"); });
 $("skinmenu").addEventListener("input", e => { const v = e.target.dataset.v; if (v) { skin[v] = e.target.value; applySkin(); } });
 $("skinmenu").addEventListener("change", e => {
-  if (e.target.id === "skinpick") { skinName = e.target.value; skin = withDefaults(allSkins()[skinName]); localStorage.setItem("makieta-skorka", skinName); applySkin(); showSkinMenu(); }
+  if (e.target.id === "skinpick") { skinName = e.target.value; skin = withDefaults(allSkins()[skinName]); localStorage.setItem("log4wave-skin", skinName); applySkin(); showSkinMenu(); }
 });
 $("skinmenu").addEventListener("click", e => {
   const id = e.target.id;
   if (id === "skinsave") { uiDialog({ title: t("skin.save.title"), message: t("skin.save.prompt"), input: BUILTIN_SKINS[skinName] ? t("skin.mine", { name: skinLabel(skinName) }) : skinName, ok: t("skin.save.ok") }).then(n => { if (!n) return;
-    mySkins[n] = { ...skin }; skinName = n; localStorage.setItem("makieta-skorki", JSON.stringify(mySkins)); localStorage.setItem("makieta-skorka", n); showSkinMenu(); }); }
-  if (id === "skindel" && mySkins[skinName]) { delete mySkins[skinName]; skinName = "Ciemna"; skin = { ...BUILTIN_SKINS[skinName] };
-    localStorage.setItem("makieta-skorki", JSON.stringify(mySkins)); localStorage.setItem("makieta-skorka", skinName); applySkin(); showSkinMenu(); }
+    mySkins[n] = { ...skin }; skinName = n; localStorage.setItem("log4wave-skins", JSON.stringify(mySkins)); localStorage.setItem("log4wave-skin", n); showSkinMenu(); }); }
+  if (id === "skindel" && mySkins[skinName]) { delete mySkins[skinName]; skinName = "dark"; skin = { ...BUILTIN_SKINS[skinName] };
+    localStorage.setItem("log4wave-skins", JSON.stringify(mySkins)); localStorage.setItem("log4wave-skin", skinName); applySkin(); showSkinMenu(); }
   if (id === "skinexp") { const ta = $("skinjson"); ta.hidden = false; ta.value = JSON.stringify({ [skinName]: skin }, null, 1); ta.select(); }
   if (id === "skinimp") { const ta = $("skinjson"); if (ta.hidden || !ta.value.trim()) { ta.hidden = false; ta.value = ""; ta.focus(); return; }
     try { const obj = JSON.parse(ta.value); const [n, v] = Object.entries(obj)[0];
       if (!Object.values(v).every(c => /^#[0-9a-f]{6}$/i.test(c)) || !v.bg || !v.text) throw new Error(t("skin.import.nocolors"));
-      mySkins[n] = withDefaults(v); skinName = n; skin = withDefaults(v); localStorage.setItem("makieta-skorki", JSON.stringify(mySkins)); localStorage.setItem("makieta-skorka", n); applySkin(); showSkinMenu();
+      mySkins[n] = withDefaults(v); skinName = n; skin = withDefaults(v); localStorage.setItem("log4wave-skins", JSON.stringify(mySkins)); localStorage.setItem("log4wave-skin", n); applySkin(); showSkinMenu();
     } catch (err) { uiDialog({ title: t("skin.import.title"), message: t("skin.import.bad", { err: err.message }), cancel: null }); } }
 });
 document.addEventListener("click", e => { if (!clickedIn(e, "skinsel")) $("skinmenu").classList.remove("open"); });
@@ -2792,7 +2792,7 @@ window.addEventListener("online", () => { if (sync.pushWaiting) schedulePush(0);
 
 // ---- downloading changes from Wavelog (full run) per settings: manual / at start-up / every 15 min / every hour;
 // automatic, in the background — no progress window and no report (result in the status bar); never for an account without a first sync
-const PULL_KEY = "makieta-wl-pobieranie";
+const PULL_KEY = "log4wave-wl-pull";
 let pullTimer = null;
 const pullMode = () => localStorage.getItem(PULL_KEY) || "manual";
 function setupPull() {
@@ -3106,7 +3106,7 @@ if (APP) {
 // Default is 127.0.0.1:2237 alone — the WSJT-X port of a fresh install; this computer only, so the Windows firewall does not
 // ask (the earlier default multicast 224.0.0.222:2239 = listening on all interfaces → firewall prompt at first start).
 const UDP_DEFAULT = { enabled: true, listeners: ["127.0.0.1:2237"] };
-let udpCfg = Object.assign({}, UDP_DEFAULT, JSON.parse(localStorage.getItem("makieta-udp-in") || "{}"));
+let udpCfg = Object.assign({}, UDP_DEFAULT, JSON.parse(localStorage.getItem("log4wave-udp-in") || "{}"));
 const wsjtx = { listeners: {}, seen: {}, last: null, grid: {} };   // grid: instance → the program's mismatching locator
 function wsjtxStatus() {
   const el = $("wsjtxstat"); if (!el) return;
@@ -3149,7 +3149,7 @@ function udpInStatHtml() {
       f: s.dial_hz ? (s.dial_hz / 1e6).toFixed(6) : "—", ago: Math.round((Date.now() - s.at) / 1000) }))}</td></tr>`).join("") + `</table>`;
 }
 function applyUdp() {
-  localStorage.setItem("makieta-udp-in", JSON.stringify(udpCfg));
+  localStorage.setItem("log4wave-udp-in", JSON.stringify(udpCfg));
   wsjtx.listeners = {};
   if (APP) api("udp_config", { cfg: udpCfg }).catch(() => {});
   wsjtxStatus();
@@ -3167,11 +3167,11 @@ if (APP) {
 // listener). A new QSO (from the window and from WSJT-X) is sent automatically; "Send via UDP" for the selected ones. Targets are off by default —
 // enabling one is a conscious decision (during an event the port serves real work).
 const UDP_OUT_DEFAULT = [{ name: "RadioDyplom Bridge", host: "127.0.0.1", port: 12060, format: "adif", enabled: false, profiles: [], ascii: false, from_udp: false }];
-var udpOut = JSON.parse(localStorage.getItem("makieta-udp-out") || "null") || UDP_OUT_DEFAULT.map(x => ({ ...x }));
+var udpOut = JSON.parse(localStorage.getItem("log4wave-udp-out") || "null") || UDP_OUT_DEFAULT.map(x => ({ ...x }));
 const udpLast = { at: 0, text: "", bad: false };
 function applyUdpOut() {
   setTimeout(showSendBtns, 0);
-  localStorage.setItem("makieta-udp-out", JSON.stringify(udpOut));
+  localStorage.setItem("log4wave-udp-out", JSON.stringify(udpOut));
   if (APP) api("udp_out_config", { targets: udpOut }).catch(() => {});
   showSelBar();
 }
@@ -3292,7 +3292,7 @@ const DXC_DEFAULT = { place: "side", enabled: true, host: "hamqth.com", port: 73
   // spots also from programme services (spotsrc.rs) — off by default, selectable in settings and in the list menu
   sources: { pota: false, wwff: false, llota: false } };
 const SPOT_SOURCES = [["pota", "POTA"], ["wwff", "WWFF"], ["llota", "LLOTA"]];
-let dxcCfg = Object.assign({}, DXC_DEFAULT, JSON.parse(localStorage.getItem("makieta-dxc") || "{}"));
+let dxcCfg = Object.assign({}, DXC_DEFAULT, JSON.parse(localStorage.getItem("log4wave-dxc") || "{}"));
 var dxc = { spots: [], connected: false, server: "", error: "", lines: [], mine: null, timer: null, suggest: "", src: {} };
 dxcCfg.sources = { ...DXC_DEFAULT.sources, ...(dxcCfg.sources || {}) };
 // switch for the whole spot window (one switch for the window plus per-source switches in settings and in the menu, kept
@@ -3311,7 +3311,7 @@ function setCluster(on) {
 }
 // enabling / disabling a source (settings, right-click menu on the spot list)
 function setSpotSource(k, on) {
-  dxcCfg = { ...dxcCfg, sources: { ...dxcCfg.sources, [k]: on } }; localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg));
+  dxcCfg = { ...dxcCfg, sources: { ...dxcCfg.sources, [k]: on } }; localStorage.setItem("log4wave-dxc", JSON.stringify(dxcCfg));
   if (!on) { const name = SPOT_SOURCES.find(x => x[0] === k)[1]; dxc.spots = dxc.spots.filter(s => s.source !== name); delete dxc.src[name]; }
   sendSpotSources(); renderSpots(); dxcSuggest();
 }
@@ -3424,7 +3424,7 @@ const DXCC_ST_KEY = { new: "dxc.dxcc.new", band: "dxc.dxcc.band", ok: "dxc.dxcc.
 if (APP) setTimeout(() => api("cty_table").then(t => { cty = t; ctyMemo.clear(); renderSpots(); }).catch(() => {}), 0);
 if (APP) {
   setTimeout(() => api("ref_catalogs").then(applyCatalogs).catch(() => {}), 0);
-  window.__TAURI__.event.listen("katalogi", ev => { applyCatalogs(ev.payload.info); refCatMsg = ev.payload.results.filter(r => r.error).map(r => r.error).join("; "); if (!$("setbg").hidden && $("refcatmsg")) $("refcatmsg").textContent = refCatalogsMsg(); });
+  window.__TAURI__.event.listen("catalogs", ev => { applyCatalogs(ev.payload.info); refCatMsg = ev.payload.results.filter(r => r.error).map(r => r.error).join("; "); if (!$("setbg").hidden && $("refcatmsg")) $("refcatmsg").textContent = refCatalogsMsg(); });
 }
 function spotAt(s) {
   if (!s.time) return Date.now();
@@ -3691,7 +3691,7 @@ $("call").addEventListener("keydown", e => {
 });
 $("call").addEventListener("input", () => dxcSuggest());
 function applyDxc() {
-  localStorage.setItem("makieta-dxc", JSON.stringify(dxcCfg));
+  localStorage.setItem("log4wave-dxc", JSON.stringify(dxcCfg));
   if (!dxcOn()) dxc.connected = false;
   if (!spotsOn() && $("infowrap").classList.contains("tab-spots")) setInfoTab("map");
   applyDxc.login = dxcLogin();
@@ -3753,7 +3753,7 @@ function dxcSettingsHtml() {
 // A: form | contact panel (form width), B: upper part | log (upper part height),
 // C: log | spot strip (strip width), D: data | map or spots in the panel (ratio). Remembered; double-click — default.
 // Minimum sizes enforced: form ≥ 460 px and always fully visible, panel ≥ 320 px, log ≥ 160 px, strip 240 px–60% of the window.
-let layout = JSON.parse(localStorage.getItem("makieta-uklad") || "{}");
+let layout = JSON.parse(localStorage.getItem("log4wave-layout") || "{}");
 // limits of allowed sizes for the current window — stored and displayed values are always within them
 function clampLayout() {
   const mw = $("middle").clientWidth - 24 - 10;
@@ -3779,7 +3779,7 @@ const formMinH = () => {
   const bottom = Math.max(...[...f.children].map(c => c.getBoundingClientRect().bottom));
   return Math.ceil(bottom - top + parseFloat(getComputedStyle(f).paddingBottom) + 2 + 10);
 };
-function saveLayout() { localStorage.setItem("makieta-uklad", JSON.stringify(layout)); applyLayout(); }
+function saveLayout() { localStorage.setItem("log4wave-layout", JSON.stringify(layout)); applyLayout(); }
 function grip(id, onDrag, key) {
   const g = $(id);
   g.addEventListener("pointerdown", e => {
@@ -3802,7 +3802,7 @@ setTimeout(applyLayout, 0);
 
 // database backups (⚙ → General): list from the program (backups.rs), "Back up now"
 let backups = null, backupMsg = "";
-const BK_KIND = { dzienna: "settings.bk.kind.daily", reczna: "settings.bk.kind.manual" };
+const BK_KIND = { daily: "settings.bk.kind.daily", manual: "settings.bk.kind.manual" };   // kinds from backups.rs (old file names: mapped there)
 // program version and data directory (for users outside the household): a report shows the version,
 // and the log4wave.log file is one click away (Windows: %APPDATA% is hard to find)
 let appInfo = null;
@@ -3838,7 +3838,7 @@ document.addEventListener("click", e => { const a = e.target.closest("a[data-url
 // and a check at start-up: updates.rs asks GitHub at start-up and once a day. Only
 // a notice — the program does not update itself. Can be turned off on the "About" tab (it contacts api.github.com).
 // after a failed attempt (no network, GitHub rate limit) — again in an hour, not only after a day
-const UPD_KEY = "makieta-aktualizacje", UPD_START_MS = 5000, UPD_EVERY_MS = 24 * 3600 * 1000, UPD_RETRY_MS = 3600 * 1000;
+const UPD_KEY = "log4wave-updates", UPD_START_MS = 5000, UPD_EVERY_MS = 24 * 3600 * 1000, UPD_RETRY_MS = 3600 * 1000;
 let upd = { res: null, err: "", at: null, busy: false, retry: null };
 const updOn = () => localStorage.getItem(UPD_KEY) !== "off";
 function updCheck(manual) {
@@ -3889,7 +3889,7 @@ function backupsHtml() {
     api("backup_list").then(b => { backups = b; if (!$("setbg").hidden && setSec === "general") showSettings(); }).catch(e => { backups = { dir: "", items: [], err: String(e) }; });
     return head + `<div class="note">…</div>`;
   }
-  const kind = k => k.startsWith("przed-schematem-") ? t("settings.bk.kind.schema", { n: k.slice(16) }) : t(BK_KIND[k] || "settings.bk.kind.manual");
+  const kind = k => k.startsWith("before-schema-") ? t("settings.bk.kind.schema", { n: k.slice(14) }) : t(BK_KIND[k] || "settings.bk.kind.manual");
   const rows = backups.items.slice(0, 6).map(k => `<tr><td>${esc(whenUtc(k.created))}</td><td>${esc(kind(k.kind))}</td><td class="n">${(k.size / 1048576).toFixed(1)} MB</td></tr>`).join("");
   return head + `<div class="note">${esc(t("settings.bk.note"))}</div>
     <div class="meta">${esc(t("settings.bk.dir", { dir: backups.dir }))} · ${esc(t("settings.bk.count", { n: backups.items.length }))}</div>` +
@@ -3977,7 +3977,7 @@ $("setmenu").addEventListener("change", e => {
   if (e.target.id !== "sigorder") return;
   const v = e.target.value.toUpperCase().split(/[\s,;>]+/).filter(Boolean);
   sigOrder = v.length ? [...new Set(v)] : SIG_ORDER_DEFAULT.slice();
-  localStorage.setItem("makieta-sig-kolejnosc", JSON.stringify(sigOrder)); e.target.value = sigOrder.join(", ");
+  localStorage.setItem("log4wave-sig-order", JSON.stringify(sigOrder)); e.target.value = sigOrder.join(", ");
   $("ref").dispatchEvent(new Event("input"));   // tags in the form per the new order
 });
 $("setmenu").addEventListener("focusin", e => {

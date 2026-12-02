@@ -210,6 +210,7 @@
   "status.start.load": "Wczytywanie logu…",
   "status.start.show": "Wczytywanie logu: {n} łączności…",
   "status.start.error": "Baza się nie otworzyła: {error}",
+  "status.start.failed": "BŁĄD ŁADOWANIA",
   "status.data": "Dane: ostatnie QSO z QLoga + QSO z referencjami (kopia lokalna) · lokalizacje przykładowe",
   "status.mockup": "MAKIETA — nic nie trafia do QLoga ani do Waveloga",
 
@@ -338,6 +339,8 @@
   "settings.prof.plan": "Znaki i lokalizacje przychodzą z logu i ze stacji Waveloga; nowa lokalizacja — przyciskiem wyżej albo „+ nowa lokalizacja…” na pasku.",
   "radio.cat.off": "CAT wyłączony (⚙ → Radio) — wartości wpisywane ręcznie",
   "radio.mode.pick": "Kliknij — zmień emisję w radiu",
+  "radio.mode.pktusb": "USB-D (dane, FT8)",
+  "radio.mode.pktlsb": "LSB-D (dane)",
   "radio.band.pick": "Kliknij — przestrój radio na inne pasmo (wstęga LSB/USB według pasma)",
   "radio.power.pick": "Kliknij — ustaw moc w radiu",
   "radio.power.other": "Inna…",

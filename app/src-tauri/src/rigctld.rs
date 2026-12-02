@@ -47,12 +47,12 @@ pub fn init(data_dir: PathBuf) {
     let _ = PID_FILE.set(f);
 }
 
-/// rigctld to start: LOGGER_RIGCTLD; `hamlib/rigctld(.exe)` next to the program (Windows installer); from PATH;
+/// rigctld to start: LOG4WAVE_RIGCTLD; `hamlib/rigctld(.exe)` next to the program (Windows installer); from PATH;
 /// on macOS also from the Homebrew and MacPorts directories — a program started from Finder / the Dock gets only
 /// PATH=/usr/bin:/bin:/usr/sbin:/sbin from launchd, so `brew install hamlib` (/opt/homebrew/bin, /usr/local/bin) would
 /// not be visible.
 pub fn binary() -> PathBuf {
-    if let Some(p) = std::env::var_os("LOGGER_RIGCTLD") {
+    if let Some(p) = std::env::var_os("LOG4WAVE_RIGCTLD") {
         return p.into();
     }
     let name = if cfg!(windows) { "rigctld.exe" } else { "rigctld" };
@@ -193,7 +193,7 @@ fn stop_locked(g: &mut Option<Running>) {
     if let Some(mut r) = g.take() {
         let _ = r.child.kill();
         let _ = r.child.wait();
-        eprintln!("rigctld: zamknięty (PID {})", r.child.id());
+        eprintln!("rigctld: closed (PID {})", r.child.id());
         clear_pid();
     }
 }

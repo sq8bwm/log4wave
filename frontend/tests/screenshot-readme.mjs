@@ -2,7 +2,7 @@
 // made-up callsigns, spots from DX Cluster and POTA, real OpenStreetMap tiles. No data from the real log
 // (frontend/data.js — other people's names and addresses — is not loaded).
 //   node screenshot-readme.mjs ../../docs/screenshot-en.png en
-// Tiles are fetched from tile.openstreetmap.org (a dozen or so, cached in the directory from KAFELKI, /tmp by default).
+// Tiles are fetched from tile.openstreetmap.org (a dozen or so, cached in the directory from LOG4WAVE_TILES, /tmp by default).
 import { createRequire } from "module";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
@@ -17,7 +17,7 @@ const src = readFileSync(new URL("test32.mjs", import.meta.url), "utf8");
 const fakeSrc = src.slice(src.indexOf("function fakeBackend("), src.indexOf("\n}\n", src.indexOf("function fakeBackend(")) + 2);
 const fakeBackend = new Function("return " + fakeSrc)();
 
-const TILES = process.env.KAFELKI || "/tmp/log4wave-kafelki";
+const TILES = process.env.LOG4WAVE_TILES || "/tmp/log4wave-tiles";
 mkdirSync(TILES, { recursive: true });
 async function tile(z, x, y) {
   const f = `${TILES}/${z}-${x}-${y}.png`;
@@ -71,10 +71,10 @@ function scene(lang) {
   H.spot_sources = () => null;
   H.system_locale = () => lang === "pl" ? "pl-PL" : "en-GB";
   F.pending = [];   // nothing to decide after sync
-  F.backups = [{ name: "log-dzienna.sqlite.gz", path: "/x", size: 10485760, created: new Date(now - 5 * 3600000).toISOString(), kind: "dzienna" }];
+  F.backups = [{ name: "log-daily.sqlite.gz", path: "/x", size: 10485760, created: new Date(now - 5 * 3600000).toISOString(), kind: "daily" }];
   const bl = H.backup_list; H.backup_list = () => ({ ...bl(), db: "~/.local/share/pl.sq8bwm.log4wave/log.sqlite" });
-  localStorage.setItem("makieta-dxc", JSON.stringify({ sources: { pota: true, wwff: true, llota: true } }));
-  localStorage.setItem("makieta-panel", "info");
+  localStorage.setItem("log4wave-dxc", JSON.stringify({ sources: { pota: true, wwff: true, llota: true } }));
+  localStorage.setItem("log4wave-panel", "info");
 }
 
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox", `--lang=${lang}`] });

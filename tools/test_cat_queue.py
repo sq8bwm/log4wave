@@ -10,7 +10,7 @@ frequency and whether nothing was left to execute after the logger exited. Test 
 import json, os, socket, subprocess, sys, threading, time, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
+LOGGER = os.environ.get("LOG4WAVE_BIN") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
 # backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
 os.environ["LOG4WAVE_LANG"] = "pl"
 # temporary program data directory — the test never touches the real ~/.local/share (a test without --db once moved
@@ -198,7 +198,7 @@ for flag in ([], ["--set-clock", "--clock-mode", "utc"]):
     st["clock"] = []
     st["gets"] = 0
     r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", *flag, "--seconds", "3"], capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "LOGGER_CLOCK_NOW": "1"})   # without waiting for the first second of a minute
+                       env={**os.environ, "LOG4WAVE_CLOCK_NOW": "1"})   # without waiting for the first second of a minute
     ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
     if not flag:
         ok(st["clock"] == [], f"without the option the radio clock is untouched ({st['clock']})")
@@ -211,7 +211,7 @@ for flag in ([], ["--set-clock", "--clock-mode", "utc"]):
     # local time: the argument carries the computer's zone offset (TZ=Europe/Warsaw → +01 in winter / +02 in summer)
     st["clock"] = []; st["gets"] = 0
     subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--set-clock", "--seconds", "3"], capture_output=True, text=True, timeout=60,
-                   env={**os.environ, "LOGGER_CLOCK_NOW": "1", "TZ": "Europe/Warsaw"})
+                   env={**os.environ, "LOG4WAVE_CLOCK_NOW": "1", "TZ": "Europe/Warsaw"})
     ok(len(st["clock"]) == 1 and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0[12]", st["clock"][0]) is not None,
        f"\"local time\" mode: with the zone offset ({st['clock']})")
     ok(ce and ce[0].get("ok") and ce[0].get("verified") is True and st["gets"] >= 2,

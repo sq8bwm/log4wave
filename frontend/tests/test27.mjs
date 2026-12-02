@@ -5,10 +5,10 @@ const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
 const puppeteer = require("puppeteer-core");
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage(); await p.setViewport({ width: 1500, height: 900 });
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-jezyk", "pl"));
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-lang", "pl"));
 const errors = []; p.on("pageerror", e => errors.push(String(e)));
 const URL = new globalThis.URL("../index.html", import.meta.url).href;
-await p.evaluateOnNewDocument(() => localStorage.setItem("makieta-mapa", "offline"));   // this test checks the compass (the "offline" source); the OSM map is in test32
+await p.evaluateOnNewDocument(() => localStorage.setItem("log4wave-map", "offline"));   // this test checks the compass (the "offline" source); the OSM map is in test32
 await p.goto(URL);
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fails++; };

@@ -91,7 +91,8 @@ Baza, kopie i dziennik `log4wave.log`:
 | macOS   | `~/Library/Application Support/pl.sq8bwm.log4wave`      |
 
 Najprościej otworzyć go przyciskiem **⚙ → O programie → „📂 Pokaż dziennik i dane”** (tam też numer wersji programu).
-Kopia bazy robi się sama raz dziennie i przed każdą zmianą budowy bazy przy aktualizacji.
+Kopia bazy robi się sama raz dziennie i przed każdą zmianą budowy bazy przy aktualizacji (podkatalog `backups/`;
+do wersji 0.1.1 nazywał się `kopie/` — program zmienia nazwę sam przy następnym uruchomieniu).
 
 ## 3. Konto Waveloga
 

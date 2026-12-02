@@ -10,7 +10,7 @@ below officer (a note, no retries), an account without station:write and a locat
 import json, os, socket, sqlite3, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGGER = os.environ.get("LOGGER") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
+LOGGER = os.environ.get("LOG4WAVE_BIN") or os.path.join(ROOT, "app/src-tauri/target/debug/log4wave")
 # backend messages in Polish: the checks below match the Polish texts (otherwise the system locale decides)
 os.environ["LOG4WAVE_LANG"] = "pl"
 # temporary program data directory — the test never touches the real ~/.local/share (a test without --db once moved
@@ -170,7 +170,7 @@ try:
     print("editing a location:")
     upd = lambda **kw: run("--update-location", json.dumps(kw))
     r = upd(id=lid2, name="Działka nad Wisłą", qth="Włostowice", active=True)
-    ok(r.stdout.strip() == "do wysłania", f"name and QTH of a linked location → to be sent ({r.stdout.strip()} {r.stderr.strip()})")
+    ok(r.stdout.strip() == "to send", f"name and QTH of a linked location → to be sent ({r.stdout.strip()} {r.stderr.strip()})")
     rep, err = sync(1, "--push")
     s43 = next(x for x in state()["stations"] if x["id"] == 43)
     ok((s43["name"], s43["city"]) == ("Działka nad Wisłą", "Włostowice") and rep and rep["stations_updated"]["n"] == 1,
@@ -181,7 +181,7 @@ try:
     dom = c.execute("SELECT id FROM location WHERE callsign='SQ8ABC' AND wavelog_station_id=31").fetchone()[0]
     r = upd(id=dom, name="Dom", qth="", active=True)
     act = c.execute("SELECT name FROM location WHERE callsign='SQ8ABC' AND active=1").fetchall()
-    ok(r.stdout.strip() == "zapisane" and act == [("Dom",)], f"only ★ — logger only, star moved ({r.stdout.strip()}, {act})")
+    ok(r.stdout.strip() == "saved" and act == [("Dom",)], f"only ★ — logger only, star moved ({r.stdout.strip()}, {act})")
     ok(not any(x.get("active") is True and x["id"] != 31 for x in state()["stations"] if x["user_id"] == 30), "Wavelog's active station untouched")
     r = upd(id=dom, name="  ", qth="", active=False)
     ok("loc.err.name|" in r.stderr, f"empty name rejected: {r.stderr.strip()}")

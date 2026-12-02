@@ -1,10 +1,11 @@
 //! Database backups (the logger is the main log; there is no other copy of the data).
 //!
 //! Backup = `VACUUM INTO` (consistent, also with the database open and a sync running) → `PRAGMA quick_check` on the
-//! copy → gzip (≈ 9× smaller: 92 MB → 10 MB). Directory `kopie/` next to the database, name
-//! `log-<kind>-<YYYYMMDD-HHMMSS>Z.sqlite.gz` (UTC). Kinds: `dzienna` (daily, automatic when the window starts and the
-//! latest is older than ~20 h), `reczna` (manual: button, `logger --backup`), `przed-schematem-N` (before every
-//! database schema change).
+//! copy → gzip (≈ 9× smaller: 92 MB → 10 MB). Directory `backups/` next to the database, name
+//! `log-<kind>-<YYYYMMDD-HHMMSS>Z.sqlite.gz` (UTC). Kinds: `daily` (automatic when the window starts and the latest is
+//! older than ~20 h), `manual` (button, `log4wave --backup`), `before-schema-N` (before every database schema change).
+//! Older versions used Polish names (`kopie/`, `dzienna`, `reczna`, `przed-schematem-N`): `migrate` renames them at
+//! startup, and the list still reads the old kind names (mapped to the new ones) in case a file could not be renamed.
 //! Kept: the 7 newest daily/manual ones, of the older ones — the newest from each of 4 consecutive weeks; of the
 //! "before schema" ones — the 3 newest. Restore: close the program, `gunzip -k <backup>`, replace `log.sqlite`
 //! (and delete `log.sqlite-wal`, `log.sqlite-shm`).
@@ -19,7 +20,7 @@ const KEEP_WEEKS: usize = 4;
 const KEEP_SCHEMA: usize = 3;
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct Kopia {
+pub struct Backup {
     pub name: String,
     pub path: String,
     pub size: u64,
@@ -28,20 +29,110 @@ pub struct Kopia {
     pub kind: String,
 }
 
+pub const DIR: &str = "backups";
+const OLD_DIR: &str = "kopie";
+pub const DAILY: &str = "daily";
+pub const MANUAL: &str = "manual";
+/// Prefix of the kind made before a schema change: `before-schema-<new version>`.
+pub const BEFORE_SCHEMA: &str = "before-schema-";
+
 pub fn dir(db: &Path) -> PathBuf {
-    db.with_file_name("kopie")
+    db.with_file_name(DIR)
 }
 
-fn parse(name: &str) -> Option<(String, chrono::NaiveDateTime)> {
+/// File name → (kind as written, `YYYYMMDD-HHMMSS`, time).
+fn split(name: &str) -> Option<(&str, &str, chrono::NaiveDateTime)> {
     let stem = name.strip_prefix("log-")?.strip_suffix("Z.sqlite.gz")?;
-    let (kind, ts) = stem.rsplit_once('-').and_then(|(k, t)| k.rsplit_once('-').map(|(k2, d)| (k2.to_string(), format!("{d}-{t}"))))?;
-    let t = chrono::NaiveDateTime::parse_from_str(&ts, "%Y%m%d-%H%M%S").ok()?;
-    Some((kind, t))
+    let (rest, time) = stem.rsplit_once('-')?;
+    let (kind, date) = rest.rsplit_once('-')?;
+    let ts = &stem[kind.len() + 1..];
+    let t = chrono::NaiveDateTime::parse_from_str(&format!("{date}-{time}"), "%Y%m%d-%H%M%S").ok()?;
+    (!kind.is_empty()).then_some((kind, ts, t))
+}
+
+/// New name of an old (Polish) kind; None — the kind is not an old one.
+fn new_kind(kind: &str) -> Option<String> {
+    match kind {
+        "dzienna" => Some(DAILY.into()),
+        "reczna" => Some(MANUAL.into()),
+        k => k
+            .strip_prefix("przed-schematem-")
+            .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .map(|n| format!("{BEFORE_SCHEMA}{n}")),
+    }
+}
+
+/// File name → (kind, time); old kind names are mapped to the new ones.
+fn parse(name: &str) -> Option<(String, chrono::NaiveDateTime)> {
+    let (kind, _, t) = split(name)?;
+    Some((new_kind(kind).unwrap_or_else(|| kind.to_string()), t))
+}
+
+/// New file name for a backup with an old kind name (`log-dzienna-…` → `log-daily-…`); None — nothing to rename.
+fn renamed(name: &str) -> Option<String> {
+    let (kind, ts, _) = split(name)?;
+    new_kind(kind).map(|k| format!("log-{k}-{ts}Z.sqlite.gz"))
+}
+
+/// Whether something (also a dangling symlink) already has this name — a rename never replaces it.
+fn taken(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok()
+}
+
+/// One-time rename of the old names in the data directory `data`: `kopie/` → `backups/` (as a whole when it holds only
+/// backups and `backups/` does not exist yet; otherwise the backup files are moved one by one and anything else stays in
+/// `kopie/`), then the old kind names inside (`log-dzienna-…` → `log-daily-…`). Never overwrites, never deletes;
+/// idempotent. Returns lines for the log (empty — nothing to do).
+pub fn migrate(data: &Path) -> Vec<String> {
+    let mut log = Vec::new();
+    let (old, new) = (data.join(OLD_DIR), data.join(DIR));
+    if fs::metadata(&old).map(|m| m.is_dir()).unwrap_or(false) {
+        let names: Vec<String> =
+            fs::read_dir(&old).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let only_backups = names.iter().all(|n| parse(n).is_some() || n.starts_with(".tmp-"));
+        if !taken(&new) && only_backups {
+            match fs::rename(&old, &new) {
+                Ok(()) => log.push(format!("backups: directory {} renamed to {}", old.display(), new.display())),
+                Err(e) => log.push(format!("backups: cannot rename {} to {}: {e}", old.display(), new.display())),
+            }
+        } else if names.iter().any(|n| parse(n).is_some()) {
+            if let Err(e) = fs::create_dir_all(&new) {
+                log.push(format!("backups: cannot create {}: {e}", new.display()));
+                return log;
+            }
+            let (mut moved, mut left) = (0, 0);
+            for n in names.iter().filter(|n| parse(n).is_some()) {
+                let target = new.join(renamed(n).unwrap_or_else(|| n.clone()));
+                if !taken(&target) && fs::rename(old.join(n), &target).is_ok() {
+                    moved += 1;
+                } else {
+                    left += 1;
+                }
+            }
+            log.push(format!("backups: {moved} files moved from {} to {}, {left} left in place (name taken or error), \
+                other files untouched",
+                old.display(), new.display()));
+        }
+    }
+    let (mut n, mut left) = (0, 0);
+    for name in fs::read_dir(&new).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()) {
+        let Some(to) = renamed(&name) else { continue };
+        if !taken(&new.join(&to)) && fs::rename(new.join(&name), new.join(&to)).is_ok() {
+            n += 1;
+        } else {
+            left += 1;
+        }
+    }
+    if n + left > 0 {
+        log.push(format!("backups: {n} files renamed to the new kind names (daily, manual, before-schema-N), {left} left \
+            (name taken or error)"));
+    }
+    log
 }
 
 /// Backups in the directory, newest first.
-pub fn list(db: &Path) -> Vec<Kopia> {
-    let mut v: Vec<(chrono::NaiveDateTime, Kopia)> = fs::read_dir(dir(db))
+pub fn list(db: &Path) -> Vec<Backup> {
+    let mut v: Vec<(chrono::NaiveDateTime, Backup)> = fs::read_dir(dir(db))
         .into_iter()
         .flatten()
         .flatten()
@@ -49,7 +140,7 @@ pub fn list(db: &Path) -> Vec<Kopia> {
             let name = e.file_name().to_string_lossy().to_string();
             let (kind, t) = parse(&name)?;
             let size = e.metadata().ok()?.len();
-            Some((t, Kopia { path: e.path().display().to_string(), name, size, created: t.format("%Y-%m-%dT%H:%M:%SZ").to_string(), kind }))
+            Some((t, Backup { path: e.path().display().to_string(), name, size, created: t.format("%Y-%m-%dT%H:%M:%SZ").to_string(), kind }))
         })
         .collect();
     v.sort_by(|a, b| b.0.cmp(&a.0));
@@ -57,7 +148,7 @@ pub fn list(db: &Path) -> Vec<Kopia> {
 }
 
 /// New backup: VACUUM INTO a temporary file, check, compress; the temporary file is always deleted.
-pub fn make(conn: &Connection, db: &Path, kind: &str) -> Result<Kopia, String> {
+pub fn make(conn: &Connection, db: &Path, kind: &str) -> Result<Backup, String> {
     let d = dir(db);
     fs::create_dir_all(&d).map_err(|e| tr!("backup directory {}: {e}", "katalog kopii {}: {e}", d.display()))?;
     let now = chrono::Utc::now();
@@ -102,8 +193,8 @@ pub fn make(conn: &Connection, db: &Path, kind: &str) -> Result<Kopia, String> {
 /// Deletes old backups according to the rules in the module header. Returns the names of the deleted ones.
 pub fn prune(db: &Path) -> Vec<String> {
     let all = list(db); // newest first
-    let mut keep: Vec<&Kopia> = Vec::new();
-    let (schema, regular): (Vec<&Kopia>, Vec<&Kopia>) = all.iter().partition(|k| k.kind.starts_with("przed-schematem"));
+    let mut keep: Vec<&Backup> = Vec::new();
+    let (schema, regular): (Vec<&Backup>, Vec<&Backup>) = all.iter().partition(|k| k.kind.starts_with(BEFORE_SCHEMA));
     keep.extend(schema.iter().take(KEEP_SCHEMA));
     keep.extend(regular.iter().take(KEEP_RECENT));
     let mut weeks: Vec<(i32, u32)> = Vec::new();
@@ -126,13 +217,13 @@ pub fn prune(db: &Path) -> Vec<String> {
 }
 
 /// Daily backup if the newest one (of any kind except "before schema") is older than `hours`.
-pub fn if_due(conn: &Connection, db: &Path, hours: i64) -> Result<Option<Kopia>, String> {
-    let last = list(db).into_iter().find(|k| !k.kind.starts_with("przed-schematem"));
+pub fn if_due(conn: &Connection, db: &Path, hours: i64) -> Result<Option<Backup>, String> {
+    let last = list(db).into_iter().find(|k| !k.kind.starts_with(BEFORE_SCHEMA));
     let due = match last.and_then(|k| chrono::NaiveDateTime::parse_from_str(&k.created, "%Y-%m-%dT%H:%M:%SZ").ok()) {
         Some(t) => chrono::Utc::now().naive_utc() - t > chrono::Duration::hours(hours),
         None => true,
     };
-    if due { make(conn, db, "dzienna").map(Some) } else { Ok(None) }
+    if due { make(conn, db, DAILY).map(Some) } else { Ok(None) }
 }
 
 /// Unpacks a backup into the given file (checking and manual restore / tests).
@@ -152,35 +243,101 @@ mod tests {
 
     #[test]
     fn names_and_rules() {
-        assert_eq!(parse("log-dzienna-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("dzienna"));
-        assert_eq!(parse("log-przed-schematem-5-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("przed-schematem-5"));
-        assert!(parse("cos-innego.gz").is_none());
+        assert_eq!(parse("log-daily-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("daily"));
+        assert_eq!(parse("log-before-schema-5-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("before-schema-5"));
+        // old (Polish) kind names are still read, as the new kinds
+        assert_eq!(parse("log-dzienna-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("daily"));
+        assert_eq!(parse("log-reczna-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("manual"));
+        assert_eq!(parse("log-przed-schematem-5-20261121-183000Z.sqlite.gz").map(|x| x.0).as_deref(), Some("before-schema-5"));
+        assert!(parse("something-else.gz").is_none());
         // backup, check, unpack — on a small database in a new directory
-        let d = std::env::temp_dir().join(format!("logger-test-kopie-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("log4wave-test-backups-{}", std::process::id()));
         let db = d.join("log.sqlite");
         let conn = crate::db::open(&db).unwrap();
         conn.execute("INSERT INTO account (name, base_url, created_at, updated_at) VALUES ('x', 'http://x', 'a', 'a')", []).unwrap();
-        let k = make(&conn, &db, "reczna").unwrap();
-        assert!(k.size > 0 && k.kind == "reczna");
-        let out = d.join("odtworzona.sqlite");
+        let k = make(&conn, &db, MANUAL).unwrap();
+        assert!(k.size > 0 && k.kind == "manual" && k.name.starts_with("log-manual-") && Path::new(&k.path).parent() == Some(&*dir(&db)), "{k:?}");
+        let out = d.join("restored.sqlite");
         unpack(Path::new(&k.path), &out).unwrap();
         let c = Connection::open(&out).unwrap();
         assert_eq!(c.query_row("SELECT name FROM account", [], |r| r.get::<_, String>(0)).unwrap(), "x");
-        // rules: 12 fake backups from different days/weeks + 5 "before schema"
+        // rules: 12 fake backups from different days/weeks + 5 "before schema" (3 of them under the old name — they must
+        // count as "before schema", not as regular ones)
         for i in 0..12 {
             let t = chrono::Utc::now() - chrono::Duration::days(i * 4 + 1);
-            fs::write(dir(&db).join(format!("log-dzienna-{}Z.sqlite.gz", t.format("%Y%m%d-%H%M%S"))), b"x").unwrap();
+            fs::write(dir(&db).join(format!("log-daily-{}Z.sqlite.gz", t.format("%Y%m%d-%H%M%S"))), b"x").unwrap();
         }
         for i in 0..5 {
             let t = chrono::Utc::now() - chrono::Duration::days(i + 1);
-            fs::write(dir(&db).join(format!("log-przed-schematem-{}-{}Z.sqlite.gz", i + 1, t.format("%Y%m%d-%H%M%S"))), b"x").unwrap();
+            let kind = if i < 3 { "przed-schematem" } else { "before-schema" };
+            fs::write(dir(&db).join(format!("log-{kind}-{}-{}Z.sqlite.gz", i + 1, t.format("%Y%m%d-%H%M%S"))), b"x").unwrap();
         }
         let removed = prune(&db);
         let left = list(&db);
-        let reg = left.iter().filter(|k| !k.kind.starts_with("przed")).count();
-        let sch = left.iter().filter(|k| k.kind.starts_with("przed")).count();
+        let reg = left.iter().filter(|k| !k.kind.starts_with(BEFORE_SCHEMA)).count();
+        let sch = left.iter().filter(|k| k.kind.starts_with(BEFORE_SCHEMA)).count();
         assert_eq!(sch, KEEP_SCHEMA, "before schema: {left:?}");
         assert!(reg <= KEEP_RECENT + KEEP_WEEKS && reg >= KEEP_RECENT, "regular: {reg}, deleted {removed:?}");
         assert!(left.iter().any(|x| x.name == k.name), "the newest manual backup is kept");
+        drop(conn);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn files(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(d).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn migrate_old_names() {
+        let base = std::env::temp_dir().join(format!("log4wave-test-backup-names-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        // 1) only backups in kopie/, no backups/ — the directory is renamed, then the files inside
+        let a = base.join("a");
+        fs::create_dir_all(a.join("kopie")).unwrap();
+        for n in ["log-dzienna-20261121-183000Z.sqlite.gz", "log-reczna-20261120-100000Z.sqlite.gz",
+                  "log-przed-schematem-12-20261119-090000Z.sqlite.gz", "log-daily-20261122-183000Z.sqlite.gz", ".tmp-77.gz"] {
+            fs::write(a.join("kopie").join(n), n).unwrap();
+        }
+        let log = migrate(&a);
+        assert!(!a.join("kopie").exists(), "{log:?}");
+        assert_eq!(files(&a.join("backups")), [".tmp-77.gz", "log-before-schema-12-20261119-090000Z.sqlite.gz", "log-daily-20261121-183000Z.sqlite.gz",
+            "log-daily-20261122-183000Z.sqlite.gz", "log-manual-20261120-100000Z.sqlite.gz"]);
+        assert_eq!(fs::read_to_string(a.join("backups/log-daily-20261121-183000Z.sqlite.gz")).unwrap(), "log-dzienna-20261121-183000Z.sqlite.gz", "content kept");
+        assert_eq!(log.len(), 2, "{log:?}");
+        assert!(migrate(&a).is_empty(), "second run: nothing to do");
+        let kinds: Vec<String> = list(&a.join("log.sqlite")).into_iter().map(|k| k.kind).collect();
+        assert_eq!(kinds, ["daily", "daily", "manual", "before-schema-12"]);
+
+        // 2) kopie/ with a file of the user's and backups/ already there: backups move one by one, a taken name and the
+        //    foreign file stay; nothing is overwritten
+        let b = base.join("b");
+        fs::create_dir_all(b.join("kopie")).unwrap();
+        fs::create_dir_all(b.join("backups")).unwrap();
+        fs::write(b.join("kopie/notes.txt"), "mine").unwrap();
+        fs::write(b.join("kopie/log-dzienna-20261121-183000Z.sqlite.gz"), "old").unwrap();
+        fs::write(b.join("kopie/log-reczna-20261120-100000Z.sqlite.gz"), "old manual").unwrap();
+        fs::write(b.join("backups/log-daily-20261121-183000Z.sqlite.gz"), "new").unwrap();
+        fs::write(b.join("backups/log-przed-schematem-3-20261101-000000Z.sqlite.gz"), "s").unwrap();
+        fs::write(b.join("backups/log-before-schema-3-20261101-000000Z.sqlite.gz"), "s new").unwrap();
+        let log = migrate(&b);
+        assert_eq!(files(&b.join("kopie")), ["log-dzienna-20261121-183000Z.sqlite.gz", "notes.txt"], "{log:?}");
+        assert_eq!(files(&b.join("backups")), ["log-before-schema-3-20261101-000000Z.sqlite.gz", "log-daily-20261121-183000Z.sqlite.gz",
+            "log-manual-20261120-100000Z.sqlite.gz", "log-przed-schematem-3-20261101-000000Z.sqlite.gz"]);
+        assert_eq!(fs::read_to_string(b.join("backups/log-daily-20261121-183000Z.sqlite.gz")).unwrap(), "new", "not overwritten");
+        assert_eq!(fs::read_to_string(b.join("backups/log-before-schema-3-20261101-000000Z.sqlite.gz")).unwrap(), "s new", "not overwritten");
+        assert_eq!(fs::read_to_string(b.join("kopie/notes.txt")).unwrap(), "mine");
+        let again = migrate(&b);
+        assert_eq!((files(&b.join("kopie")).len(), files(&b.join("backups")).len()), (2, 4), "second run changes nothing: {again:?}");
+
+        // 3) kopie/ with a foreign file only (no backups) — left alone, no backups/ created
+        let c = base.join("c");
+        fs::create_dir_all(c.join("kopie")).unwrap();
+        fs::write(c.join("kopie/photo.jpg"), "x").unwrap();
+        assert!(migrate(&c).is_empty() && !c.join("backups").exists() && c.join("kopie/photo.jpg").exists());
+        // 4) nothing there at all
+        assert!(migrate(&base.join("none")).is_empty());
+        let _ = fs::remove_dir_all(&base);
     }
 }

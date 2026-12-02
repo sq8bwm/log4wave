@@ -56,12 +56,12 @@ pub fn table(db_path: &Path) -> Result<Value, String> {
     if let Ok(t) = std::fs::read_to_string(&p) {
         if let Ok(mut v) = parse(&t) {
             let at = std::fs::metadata(&p).and_then(|m| m.modified()).ok().map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
-            v["source"] = json!("pobrana"); v["updated"] = json!(at);
+            v["source"] = json!("downloaded"); v["updated"] = json!(at);
             return Ok(v);
         }
     }
     let mut v = parse(BUILTIN)?;
-    v["source"] = json!("wbudowana"); v["updated"] = Value::Null;
+    v["source"] = json!("builtin"); v["updated"] = Value::Null;
     Ok(v)
 }
 
@@ -77,7 +77,7 @@ pub fn refresh_if_old(db_path: &Path, days: u64) -> Result<bool, String> {
         .get(URL).call().map_err(|e| format!("cty.csv: {e}"))?
         .into_string().map_err(|e| format!("cty.csv: {e}"))?;
     parse(&text)?;   // only a valid table replaces the previous one
-    let tmp = p.with_extension("csv.nowy");
+    let tmp = p.with_extension("csv.new");
     std::fs::write(&tmp, &text).map_err(|e| format!("writing cty.csv: {e}"))?;
     std::fs::rename(&tmp, &p).map_err(|e| format!("writing cty.csv: {e}"))?;
     Ok(true)

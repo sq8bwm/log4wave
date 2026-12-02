@@ -1,14 +1,15 @@
 //! Window size, position and maximised state between runs.
 //!
-//! File `okno.json` next to the database, written when the window closes, read at startup (setup). No
-//! tauri-plugin-window-state: its build dependency (tauri-plugin ≥ 2.4 → latest) would bump all of Tauri when added
-//! (wry 0.58, webkit2gtk 3). The position is restored only when the window overlaps one of the current monitors — after
-//! a monitor is unplugged (docking station) the window does not land off-screen but where the system puts it. Maximised:
-//! the previous normal size is kept (un-maximising returns to it). Values in physical pixels (as the system reports).
+//! File `window.json` next to the database (formerly `okno.json` — renamed at startup, db::migrate_names), written when
+//! the window closes, read at startup (setup). No tauri-plugin-window-state: its build dependency (tauri-plugin ≥ 2.4 →
+//! latest) would bump all of Tauri when added (wry 0.58, webkit2gtk 3). The position is restored only when the window
+//! overlaps one of the current monitors — after a monitor is unplugged (docking station) the window does not land
+//! off-screen but where the system puts it. Maximised: the previous normal size is kept (un-maximising returns to it).
+//! Values in physical pixels (as the system reports).
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub const FILE: &str = "okno.json";
+pub const FILE: &str = "window.json";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct State {
