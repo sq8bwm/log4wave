@@ -1,6 +1,6 @@
 pkgbase = log4wave-bin
 	pkgdesc = Amateur radio logger — offline companion for Wavelog (CAT via Hamlib, DX Cluster, WSJT-X, POTA/WWFF/SOTA/LLOTA)
-	pkgver = 0.1.0
+	pkgver = 0.1.1
 	pkgrel = 1
 	url = https://github.com/sq8bwm/log4wave
 	arch = x86_64
@@ -22,9 +22,9 @@ pkgbase = log4wave-bin
 	conflicts = log4wave
 	options = !strip
 	options = !debug
-	source_x86_64 = log4wave_0.1.0_amd64.deb::https://github.com/sq8bwm/log4wave/releases/download/v0.1.0/log4wave_0.1.0_amd64.deb
-	source_x86_64 = LICENSE-0.1.0::https://raw.githubusercontent.com/sq8bwm/log4wave/v0.1.0/LICENSE
-	sha256sums_x86_64 = 5f9d363ffb0be2ebc5b405844087b2901e2532f2d50529ef12273200b02ec6f1
+	source_x86_64 = log4wave_0.1.1_amd64.deb::https://github.com/sq8bwm/log4wave/releases/download/v0.1.1/log4wave_0.1.1_amd64.deb
+	source_x86_64 = LICENSE-0.1.1::https://raw.githubusercontent.com/sq8bwm/log4wave/v0.1.1/LICENSE
+	sha256sums_x86_64 = aeae9bf537c6e85c1ec1751f7b8981bcfbbdc40194ed348316594628d44c26b3
 	sha256sums_x86_64 = 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
 
 pkgname = log4wave-bin
