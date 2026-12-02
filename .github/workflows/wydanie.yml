@@ -14,6 +14,13 @@ on:
   push:
     tags: ["v*"]
 
+# jeden przebieg na znacznik naraz — drugi czeka w kolejce (2.12.2026, v0.1.1: zdarzenie znacznika zginęło w awarii GitHuba,
+# budowa uruchomiona ręcznie, a spóźnione zdarzenie przyszło kilka minut później — drugi przebieg nie zobaczył szkicu
+# pierwszego, bo lista wydań w API była opóźniona, i założył drugi szkic)
+concurrency:
+  group: wydanie-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # jeden szkic wydania na znacznik, zanim ruszą budowy (2.12.2026: przy v0.1.0 każda budowa szukała szkicu sama i powstały
   # dwa — Linux w jednym, Windows i macOS w drugim). Szkic już istniejący jest używany ponownie (ponowne uruchomienie zadania).
@@ -22,14 +29,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     outputs:
       id: ${{ steps.r.outputs.id }}
+      skip: ${{ steps.r.outputs.skip }}
     steps:
       - id: r
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
+          # ten sam commit pod tym znacznikiem już zbudowany wcześniejszym udanym przebiegiem (ten czekał za nim w kolejce) — bez drugiej
+          # budowy i drugiego szkicu. Celowa ponowna budowa tego samego commitu: najpierw usunąć tamten przebieg (gh run delete).
+          done=$(gh run list -R "$GITHUB_REPOSITORY" --workflow wydanie.yml --commit "$GITHUB_SHA" --status success --limit 20 \
+            --json databaseId,headBranch --jq "map(select(.databaseId != $GITHUB_RUN_ID and .headBranch == \"$TAG\")) | length")
+          if [ "$done" != "0" ]; then
+            echo "::notice::$TAG ($GITHUB_SHA) już zbudowany udanym przebiegiem — pomijam"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -1)
           [ -n "$id" ] || id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="$TAG" -F draft=true --jq .id)
           echo "szkic wydania $TAG: $id"
@@ -38,7 +56,7 @@ jobs:
   budowanie:
     needs: szkic
     # bez znacznika (uruchomienie ręczne) zadanie „szkic” jest pominięte — budowa i tak rusza, bez wydania
-    if: ${{ !cancelled() && needs.szkic.result != 'failure' }}
+    if: ${{ !cancelled() && needs.szkic.result != 'failure' && needs.szkic.outputs.skip != 'true' }}
     permissions:
       contents: write
     strategy:
