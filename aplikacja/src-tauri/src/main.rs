@@ -746,6 +746,11 @@ fn print_stats(conn: &rusqlite::Connection) -> Result<(), String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // wersja bez okna i bez dotykania danych (pakiety, zgłoszenia błędów — 2.12, pakiet AUR)
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("Log4Wave {VERSION}");
+        return;
+    }
     // nazwa programu zmieniona 26.11 (logger → Log4Wave): stary katalog danych przenoszony — tylko przy domyślnej bazie
     let moved = if arg_value(&args, "--db").is_none() { db::migrate_data_dir() } else { Ok(None) };
     let db_path = arg_value(&args, "--db").map(PathBuf::from).unwrap_or_else(db::default_path);

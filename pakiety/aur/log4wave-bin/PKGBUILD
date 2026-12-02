@@ -1,0 +1,34 @@
+# Maintainer: SQ8BWM
+# Log4Wave z gotowej paczki .deb z wydania na GitHubie (budowa: .github/workflows/wydanie.yml, znacznik v*).
+# Nowa wersja: pkgver, pkgrel=1, sumy (updpkgsums), makepkg --printsrcinfo > .SRCINFO — patrz pakiety/aur/README.md.
+pkgname=log4wave-bin
+_appname=log4wave
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Amateur radio logger — offline companion for Wavelog (CAT via Hamlib, DX Cluster, WSJT-X, POTA/WWFF/SOTA/LLOTA)'
+arch=('x86_64')
+url='https://github.com/sq8bwm/log4wave'
+license=('GPL-3.0-or-later')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'dbus' 'glib2' 'cairo' 'gdk-pixbuf2' 'gstreamer' 'libgcc' 'glibc' 'hicolor-icon-theme')
+optdepends=('hamlib: radio CAT over USB/serial (rigctld)'
+            'gnome-keyring: storing Wavelog API tokens (or another Secret Service provider, e.g. KeePassXC)')
+provides=("${_appname}")
+conflicts=("${_appname}")
+options=('!strip' '!debug')
+source_x86_64=("Log4Wave_${pkgver}_amd64.deb::${url}/releases/download/v${pkgver}/Log4Wave_${pkgver}_amd64.deb"
+               "LICENSE-${pkgver}::https://raw.githubusercontent.com/sq8bwm/log4wave/v${pkgver}/LICENSE")
+sha256sums_x86_64=('SKIP'
+                   'SKIP')
+
+package() {
+  bsdtar -xf data.tar.* -C "${pkgdir}"
+  # katalogi z paczki Debiana: tylko to, czego Arch potrzebuje
+  chmod 755 "${pkgdir}/usr" "${pkgdir}/usr/bin"
+  # Tauri kładzie ikonę 256 px do katalogu „256x256@2”, którego motywy ikon nie znają
+  if [[ -d "${pkgdir}/usr/share/icons/hicolor/256x256@2" ]]; then
+    install -Dm644 "${pkgdir}/usr/share/icons/hicolor/256x256@2/apps/${_appname}.png" \
+      "${pkgdir}/usr/share/icons/hicolor/256x256/apps/${_appname}.png"
+    rm -r "${pkgdir}/usr/share/icons/hicolor/256x256@2"
+  fi
+  install -Dm644 "LICENSE-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
