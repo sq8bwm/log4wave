@@ -3510,15 +3510,22 @@ function renderSpots() {
   const head = `<div class="head"><span class="${dxc.connected ? "ok" : dxc.error || dxcNoCall() ? "bad" : ""}">●</span><span class="srv" title="${esc(dxcStateText())}">${esc(dxcStateText())}</span>
     <span style="margin-left:auto">${esc(t("dxc.count", { n: vis.length }))}${vis.length !== all.length ? esc(" / " + all.length) : ""}</span>
     <button id="spotfind" class="${spotFindOpen ? "on" : ""}" title="${esc(t("dxc.search.btn"))}">🔍</button>${dxc.connected && log.length ? `<button id="spotlast" title="${esc(t("dxc.spot.last.title", { call: log[0].callsign }))}">${esc(t("dxc.spot.last"))}</button>` : ""}</div>`;
+  const need = [];   // referencje z komentarzy bez nazwy jeszcze — jedno zapytanie po narysowaniu
   const rows = vis.slice(0, 200).map(s => {
     const wb = workedBands(s.call), st = !wb ? "new" : wb.has(s.band) ? "worked" : "band";
     const dx = spotDxcc(s);
-    const tip = t(DXC_ST_KEY[st]) + (dx ? ` · ${dx.e[1]}: ${t(DXCC_ST_KEY[dx.st], { band: s.band })}` : "") + (s.grid ? ` · ${s.grid}` : "") + ` · ${t("dxc.by", { by: s.spotter })}`;
+    // nazwy parków, obszarów, szczytów z katalogów dla referencji z komentarza (2.12, Marek: „w liście spotów w dymkach nie
+    // wypisuje nazwy parku”) — te same reguły co przy wstawianiu spotu do formularza (spotRefs)
+    const rs = s.comment ? parseRefs(spotRefs(s.comment).join(" ")) : [];
+    need.push(...rs);
+    const names = rs.map(r => { const n = refName(r); return n ? `${r.prog} ${r.ref}: ${n}` : ""; }).filter(Boolean);
+    const tip = (names.length ? names.join("\n") + "\n" : "") + t(DXC_ST_KEY[st]) + (dx ? ` · ${dx.e[1]}: ${t(DXCC_ST_KEY[dx.st], { band: s.band })}` : "") + (s.grid ? ` · ${s.grid}` : "") + ` · ${t("dxc.by", { by: s.spotter })}`;
     return `<tr class="sp-${st}${PROFILES.includes(s.call) ? " mine" : ""}" data-spot="${esc(s.call)}|${s.freq_khz}" title="${esc(tip)}">` +
       `<td>${esc(new Date(s.at).toISOString().slice(11, 16))}</td><td style="text-align:right">${esc(s.freq_khz.toFixed(1))}</td>` +
       `<td class="c">${hlAny(s.call, sq.pos)}${s.source ? `<span class="spsrc" title="${esc(t("dxc.src.title", { src: s.source }))}">${esc(s.source[0])}</span>` : ""}</td>` + (dx ? `<td class="dx dx-${dx.st}" title="${esc(dx.e[1] + " — " + t(DXCC_ST_KEY[dx.st], { band: s.band }))}">${hlAny(dx.e[0], sq.pos)}</td>` : `<td class="dx"></td>`) +
       `<td class="cm">${hlAny(s.comment, sq.pos)}</td></tr>`;
   }).join("");
+  fetchRefNames(need, () => { clearTimeout(renderSpots.names); renderSpots.names = setTimeout(renderSpots, 0); });
   // pole wyszukiwania przenoszone między przerysowaniami (lista co nowy spot) — z fokusem i kursorem, żeby pisanie nie przerywało
   const inp = spotSearchInput(), had = document.activeElement === inp, [a, b] = [inp.selectionStart, inp.selectionEnd];
   // przewinięta lista zostaje na tym samym spocie (28.11, Marek: „nie przewijać do początku przy odświeżeniu”): pierwszy widoczny

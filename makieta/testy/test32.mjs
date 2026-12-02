@@ -781,6 +781,15 @@ console.log("DX Cluster:");
   await p.evaluate(() => { $("ref").value = ""; $("ref").dispatchEvent(new Event("input", { bubbles: true }));
     window.FAKE.emitEv("dxc", { type: "spot", freq_khz: 7158.0, call: "TE5TPOTA", spotter: "SP9XYZ", comment: "POTA PL-0660 WWFF SPFF-2449 Ra", time: new Date().toISOString().slice(11, 16).replace(":", ""), date: null, grid: null, live: true }); });
   await sleep(400);
+  // nazwy z katalogów w dymku wiersza (2.12, Marek: „w liście spotów w dymkach nie wypisuje nazwy parku”)
+  await p.evaluate(() => window.FAKE.emitEv("dxc", { type: "spot", freq_khz: 14244.0, call: "TE5TNAME", spotter: "SP9XYZ", comment: "PL-0993 / SPFF-0026 tnx", time: new Date().toISOString().slice(11, 16).replace(":", ""), date: null, grid: null, live: true }));
+  await sleep(400);
+  const stt = await p.$eval('#spots tr[data-spot="TE5TNAME|14244"]', e => e.title);
+  ok(stt.startsWith("POTA PL-0993: Bielańsko-Tyniecki Landscape Park (PL-MA)\nWWFF SPFF-0026: Bielansko-Tyniecki Landscape Park\n") && /SP9XYZ/.test(stt), `spot: nazwy POTA i WWFF w dymku wiersza (${JSON.stringify(stt)})`);
+  const st2 = await p.$eval('#spots tr[data-spot="TE5TPOTA|7158"]', e => e.title);
+  ok(!/PL-0660|SPFF-2449/.test(st2), `spot z referencjami spoza katalogu — dymek bez nazw (${JSON.stringify(st2)})`);
+  const nq0 = (await calls(p, "ref_names")).length; await p.evaluate(() => renderSpots()); await sleep(150);
+  ok((await calls(p, "ref_names")).length === nq0, "lista spotów — znane nazwy nie są pobierane drugi raz");
   await p.click('#spots tr[data-spot="TE5TPOTA|7158"]'); await sleep(150);
   let rf = await p.evaluate(() => ({ v: $("ref").value, tags: [...document.querySelectorAll("#reftags .tag i")].map(e => e.textContent) }));
   ok(rf.v === "PL-0660 SPFF-2449" && rf.tags.join() === "POTA,WWFF", `klik w spot z referencjami → pole „Referencje”: ${JSON.stringify(rf)}`);
