@@ -17,7 +17,7 @@ conflicts=("${_appname}")
 options=('!strip' '!debug')
 source_x86_64=("log4wave_${pkgver}_amd64.deb::${url}/releases/download/v${pkgver}/log4wave_${pkgver}_amd64.deb"
                "LICENSE-${pkgver}::https://raw.githubusercontent.com/sq8bwm/log4wave/v${pkgver}/LICENSE")
-sha256sums_x86_64=('d46eca96a616e5c5f1a3a33e6a3a9283a9115f93e4ed548975c812dbe91a20d1'
+sha256sums_x86_64=('0013b71b16fd76a07324538fe9c6752e70290926b72b1a8a50e25267a74a5d58'
                    '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
 
 package() {
