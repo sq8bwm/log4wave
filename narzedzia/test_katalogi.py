@@ -21,7 +21,7 @@ def pga(n):
                    f'<td> <a class=text3>Powiat</td><td> <a class=text3>Łódzkie</td><td> <a class=text3>tak</td>' for i in range(n))
     return rows.replace("AA00", "UL02").replace("Gmina 0<", "Szadek<")
 def pota(n):
-    return '"reference","name","active","entityId","locationDesc"\n' + "".join(f'"PL-{i:04d}","Park {i}","1","269","PL-LU"\n' for i in range(n)).replace("Park 371", "Kazimierski Landscape Park")
+    return '"reference","name","active","entityId","locationDesc","latitude","longitude"\n' + "".join(f'"PL-{i:04d}","Park {i}","1","269","PL-LU","51.2479","22.5684"\n' for i in range(n)).replace("Park 371", "Kazimierski Landscape Park")
 def wwff(n):
     return "reference,status,name,program\n" + "".join(f'SPFF-{i:04d},{"deleted" if i == 1 else "active"},"Obszar {i}, Polska",SPFF\n' for i in range(n))
 
@@ -50,8 +50,8 @@ base = f"http://127.0.0.1:{srv.server_address[1]}"
 d = tempfile.mkdtemp(prefix="test-katalogi.")
 env = dict(os.environ, LOGGER_KATALOG_LLOTA=base + "/llota", LOGGER_KATALOG_SOTA=base + "/sota", LOGGER_KATALOG_IOTA=base + "/iota", LOGGER_KATALOG_PGA=base + "/pga", LOGGER_KATALOG_POTA=base + "/pota", LOGGER_KATALOG_WWFF=base + "/wwff", LOGGER_KNOB="off")
 
-def run():
-    r = subprocess.run([LOGGER, "--db", os.path.join(d, "log.sqlite"), "--katalogi", "--force", "--names",
+def run(force=True):
+    r = subprocess.run([LOGGER, "--db", os.path.join(d, "log.sqlite"), "--katalogi", *(["--force"] if force else []), "--names",
                         "PGA:UL02,POTA:PL-0371,WWFF:SPFF-0001,WWFF:XXFF-0001,IOTA:EU-004,LLOTA:LLPL-0137,SOTA:SP/BZ-001,SOTA:SP/BZ-099"], capture_output=True, text=True, env=env, timeout=120)
     out = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
     return {o["prog"]: o for o in out if "prog" in o}, next((o["info"] for o in out if "info" in o), {}), next((o["names"] for o in out if "names" in o), {})
@@ -64,6 +64,14 @@ ok(res["PGA"]["n"] == 2100 and res["POTA"]["n"] == 51000 and res["WWFF"]["n"] ==
 ok(names.get("PGA UL02", [None])[0] == "Szadek" and names.get("POTA PL-0371", [None])[0] == "Kazimierski Landscape Park"
    and names.get("WWFF SPFF-0001", [None, None])[1] == 0 and names.get("WWFF XXFF-0001", "x") is None, f"nazwy: {names}")
 ok(names.get("WWFF SPFF-0001", [""])[0] == "Obszar 1, Polska", "przecinek w cudzysłowie CSV — cała nazwa")
+ok((names.get("POTA PL-0371") or [None] * 4)[3] == "KO11gf", f"lokator ze współrzędnych POTA (2.12): {names.get('POTA PL-0371')}")
+
+print("odświeżanie bez --force (co 30 dni) i stary format bez lokatora:")
+res, info, names = run(False)
+ok(all(r["n"] is None and r["error"] is None for r in res.values()), f"świeże katalogi — nic nie pobrane ({ {p: r['n'] for p, r in res.items()} })")
+f = os.path.join(d, "katalog-pota.json"); v = json.load(open(f, encoding="utf-8")); v.pop("v", None); json.dump(v, open(f, "w", encoding="utf-8"))
+res, info, names = run(False)
+ok(res["POTA"]["n"] == 51000 and all(r["n"] is None for p, r in res.items() if p != "POTA"), f"katalog POTA w starym formacie (bez „v”) — pobrany od razu, inne nie ({ {p: r['n'] for p, r in res.items()} })")
 
 print("ucięte pobranie i błąd serwera:")
 mode["v"] = SHORT

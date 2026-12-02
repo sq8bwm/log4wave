@@ -17,6 +17,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 pub const REFRESH_DAYS: u64 = 30;
+/// Wersja zapisu: 2 — z lokatorem i rodzajem obszaru (2.12). Katalog starszej wersji pobierany od razu, nie po 30 dniach.
+pub const FORMAT: u64 = 2;
 
 /// Pozycja katalogu: nazwa, aktywna, dodatek (region, województwo…), lokator (6 znaków; POTA, WWFF, SOTA, LLOTA — 2.12,
 /// Marek: „lokator też z referencji … z najmniejszej jednostki”), rodzaj obszaru (WWFF: kategoria IUCN — rezerwat Ia/Ib/IV
@@ -262,7 +264,7 @@ pub fn refresh_one(dir: &Path, k: &Kat) -> Result<usize, String> {
         return Err(format!("{}: niepełny katalog ({} pozycji, oczekiwane ≥ {}) — zostaje poprzedni", k.prog, g.len(), k.min));
     }
     let obj: serde_json::Map<String, Value> = g.iter().map(|(r, p)| (r.clone(), p.json())).collect();
-    let v = json!({"date": crate::db::now_iso().get(..10), "source": u, "n": g.len(), "g": obj});
+    let v = json!({"date": crate::db::now_iso().get(..10), "source": u, "n": g.len(), "v": FORMAT, "g": obj});
     let p = file(dir, k.prog);
     let tmp = p.with_extension("json.nowy");
     std::fs::write(&tmp, v.to_string()).map_err(|e| format!("zapis {}: {e}", p.display()))?;
@@ -281,7 +283,8 @@ pub fn refresh_if_old(dir: &Path, days: u64) -> Vec<(&'static str, Result<Option
             let old = std::fs::metadata(file(dir, k.prog))
                 .and_then(|m| m.modified())
                 .map(|t| t.elapsed().map(|e| e.as_secs() >= days * 86400).unwrap_or(true))
-                .unwrap_or(true);
+                .unwrap_or(true)
+                || load(dir, k.prog).map(|v| v["v"].as_u64().unwrap_or(1) < FORMAT).unwrap_or(true);
             (k.prog, if old { refresh_one(dir, k).map(Some) } else { Ok(None) })
         })
         .collect()
