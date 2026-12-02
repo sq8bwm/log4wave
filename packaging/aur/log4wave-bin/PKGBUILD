@@ -3,7 +3,7 @@
 # New version: pkgver, pkgrel=1, sums (updpkgsums), makepkg --printsrcinfo > .SRCINFO — see packaging/aur/README.md.
 pkgname=log4wave-bin
 _appname=log4wave
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc='Amateur radio logger — offline companion for Wavelog (CAT via Hamlib, DX Cluster, WSJT-X, POTA/WWFF/SOTA/LLOTA)'
 arch=('x86_64')
@@ -17,7 +17,7 @@ conflicts=("${_appname}")
 options=('!strip' '!debug')
 source_x86_64=("log4wave_${pkgver}_amd64.deb::${url}/releases/download/v${pkgver}/log4wave_${pkgver}_amd64.deb"
                "LICENSE-${pkgver}::https://raw.githubusercontent.com/sq8bwm/log4wave/v${pkgver}/LICENSE")
-sha256sums_x86_64=('aeae9bf537c6e85c1ec1751f7b8981bcfbbdc40194ed348316594628d44c26b3'
+sha256sums_x86_64=('78e09132bdd89f2ccc79a81d4be038c834a6d5bb84dd9d7765f44290d2b5d03a'
                    '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
 
 package() {
