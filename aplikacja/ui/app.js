@@ -2314,7 +2314,9 @@ $("editbg").addEventListener("keydown", e => {
 // ---------- ustawienia: osobne okno z działami ----------
 const SET_SECTIONS = [["general", "settings.sec.general"], ["bands", "settings.sec.bands"], ["modes", "settings.sec.modes"],
   ["profiles", "settings.sec.profiles"], ["cat", "settings.sec.cat"], ["udp", "settings.sec.udp"], ["wavelog", "settings.sec.wavelog"],
-  ["map", "settings.sec.map"], ["lookup", "settings.sec.lookup"], ["dxc", "settings.sec.dxc"]];
+  ["map", "settings.sec.map"], ["lookup", "settings.sec.lookup"], ["dxc", "settings.sec.dxc"],
+  // osobna karta (2.12, Marek: „może w ustawieniach osobna karta O programie/About”) — wersja, autor, licencja, dziennik
+  ["about", "settings.sec.about"]];
 let setSec = "general", accounts = null, modeFilter = "";
 // ---------- wygląd: rozmiar interfejsu i czcionki ----------
 // Rozmiar = powiększenie całego widoku w aplikacji (jak Ctrl + w przeglądarce): czcionki, odstępy i kolumny rosną razem,
@@ -2402,7 +2404,8 @@ function showSettings() {
       <label>${esc(t("settings.dt.timepat"))} <input id="dttime" value="${esc(dtCfg.time)}" spellcheck="false" style="font-family:var(--font-mono)"></label>
       <div class="legend">${t("settings.dt.legend_html")}</div>` : ""}
     ${dtCfg.preset === "system" ? `<div class="legend">${esc(t(APP ? "settings.dt.system.app" : "settings.dt.system", { locale: sysLocale(), date: P.date, time: P.time }))}</div>` : ""}
-    <div class="pv">${esc(t("settings.dt.now", { now: strftime(now, P.date) + (P.time ? " " + strftime(now, P.time) : "") }))}</div>` + sigOrderHtml() + backupsHtml() + aboutHtml(),
+    <div class="pv">${esc(t("settings.dt.now", { now: strftime(now, P.date) + (P.time ? " " + strftime(now, P.time) : "") }))}</div>` + sigOrderHtml() + backupsHtml(),
+    about: () => aboutHtml(),
     bands: () => `<h4>${esc(t("settings.sec.bands"))}</h4><div class="note">${esc(t("settings.bands.note"))}</div>
       <div class="chk">${BANDS.map(b => `<label><input type="checkbox" data-band="${b[2]}"${usedBands.has(b[2]) ? " checked" : ""}> ${b[2]}</label>`).join("")}</div>`,
     modes: () => `<h4>${esc(t("settings.sec.modes"))}</h4>
@@ -3782,7 +3785,7 @@ function legalHtml() {
 // linki do stron w oknach programu: przeglądarka systemu (openUrl), nie okno loggera
 document.addEventListener("click", e => { const a = e.target.closest("a[data-url]"); if (a) { e.preventDefault(); openUrl(a.dataset.url); } });
 function aboutHtml() {
-  const head = `<div style="margin-top:10px"><b>${esc(t("settings.about.head"))}</b></div>`;
+  const head = `<h4>${esc(t("settings.sec.about"))}</h4>`;
   if (!APP) return head + `<div class="note">${esc(t("settings.about.mock"))}</div>` + legalHtml();
   return head + `<div class="meta">${esc(t("app.version", { v: appInfo ? appInfo.version : "…" }))}</div>` + legalHtml() + `
     <div style="margin-top:6px"><button id="opendata">📂 ${esc(t("settings.about.open"))}</button></div>

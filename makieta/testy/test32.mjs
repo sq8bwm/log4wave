@@ -1068,14 +1068,17 @@ ok((await calls(p, "backup_now")).length === 1 && /Kopia zrobiona: log-reczna/.t
 ok(/Katalogi referencji: PGA 2482 \(2026-12-01\) · POTA 106146 \(2026-12-01\) · WWFF 69771/.test(bk), "Ogólne: stan katalogów referencji");
 await p.click("#refcatnow"); await sleep(100);
 ok((await calls(p, "ref_catalogs_refresh")).length === 1 && /pobieranie/.test(await p.$eval("#refcatmsg", e => e.textContent)), "„Odśwież katalogi teraz” → ref_catalogs_refresh, w trakcie — pobieranie");
-// wersja i katalog danych (1.12, przed SP8X): widać wersję, dziennik jednym kliknięciem
-ok(/Log4Wave 0\.1\.0 · abc1234 · 2026-12-01/.test(bk) && /Katalog danych: \/dom\/dane/.test(bk), "Ogólne → Program: wersja i katalog danych");
+// wersja i katalog danych (1.12, przed SP8X): widać wersję, dziennik jednym kliknięciem; od 2.12 na karcie „O programie”
+ok(!/Log4Wave 0\.1\.0/.test(bk) && !/© 2026/.test(bk), "Ogólne bez wersji i licencji (są na karcie „O programie”)");
+await p.click('#setnav button[data-sec="about"]'); await sleep(200);
+bk = await p.evaluate(() => $("setmenu").innerText);
+ok(/^O programie/.test(bk.trim()) && /Log4Wave 0\.1\.0 · abc1234 · 2026-12-01/.test(bk) && /Katalog danych: \/dom\/dane/.test(bk), "O programie: wersja i katalog danych");
 await p.click("#opendata"); await sleep(100);
 ok((await calls(p, "open_data_dir")).length === 1, "„Pokaż dziennik i dane” → open_data_dir");
 ok(await p.evaluate(() => $("helpver").textContent === "Log4Wave 0.1.0 · abc1234 · 2026-12-01"), "wersja także w oknie pomocy (F1)");
 // autorstwo, licencja i źródło (2.12, Marek: „nie ma żadnej informacji o autorstwie i źródle programu, nawet licencji”)
 ok(/© 2026 SQ8BWM/.test(bk) && /GNU GPL w wersji 3 lub nowszej/.test(bk) && /bez jakiejkolwiek gwarancji/.test(bk) && /Kod źródłowy: github\.com\/sq8bwm\/log4wave/.test(bk)
-   && /Licencja \(GPL-3\.0\)/.test(bk) && /Hamlib/.test(bk) && /OpenStreetMap/.test(bk) && /country-files\.com/.test(bk), "Ogólne → Program: autor, licencja, brak gwarancji, źródło, z czego korzysta");
+   && /Licencja \(GPL-3\.0\)/.test(bk) && /Hamlib/.test(bk) && /OpenStreetMap/.test(bk) && /country-files\.com/.test(bk), "O programie: autor, licencja, brak gwarancji, źródło, z czego korzysta");
 const urlsBefore = (await calls(p, "open_url")).length;
 await p.evaluate(() => [...$("setmenu").querySelectorAll("a[data-url]")].find(a => /Kod źródłowy/.test(a.textContent)).click()); await sleep(50);
 await p.evaluate(() => [...$("setmenu").querySelectorAll("a[data-url]")].find(a => /Licencja/.test(a.textContent)).click()); await sleep(50);

@@ -83,7 +83,7 @@ Baza, kopie i dziennik `log4wave.log`:
 | Linux   | `~/.local/share/pl.sq8bwm.log4wave`                     |
 | macOS   | `~/Library/Application Support/pl.sq8bwm.log4wave`      |
 
-Najprościej otworzyć go przyciskiem **⚙ → Ogólne → „📂 Pokaż dziennik i dane”** (tam też numer wersji programu).
+Najprościej otworzyć go przyciskiem **⚙ → O programie → „📂 Pokaż dziennik i dane”** (tam też numer wersji programu).
 Kopia bazy robi się sama raz dziennie i przed każdą zmianą budowy bazy przy aktualizacji.
 
 ## 3. Konto Waveloga
@@ -178,6 +178,6 @@ stan i przycisk „Odśwież katalogi teraz” — **⚙ → Ogólne**.
 
 ## Zgłaszanie uwag
 
-Opisz, co robiłeś i co się stało; dołącz plik `log4wave.log` (⚙ → Ogólne → „📂 Pokaż dziennik i dane”; dziennik
-programu — bez tokenów i haseł) i podaj numer wersji oraz system (⚙ → Ogólne → Program, albo w oknie pomocy F1).
+Opisz, co robiłeś i co się stało; dołącz plik `log4wave.log` (⚙ → O programie → „📂 Pokaż dziennik i dane”; dziennik
+programu — bez tokenów i haseł) i podaj numer wersji oraz system (⚙ → O programie, albo w oknie pomocy F1).
 Zrzut ekranu też pomaga. Zgłoszenia: [Issues](https://github.com/sq8bwm/log4wave/issues) albo bezpośrednio do SQ8BWM.

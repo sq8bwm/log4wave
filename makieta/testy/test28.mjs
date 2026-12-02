@@ -16,7 +16,7 @@ console.log("okno ustawień:");
 await p.click("#setbtn");
 ok(await open(), "⚙ otwiera okno");
 const secs = await p.$$eval("#setnav button", b => b.map(x => x.textContent));
-ok(secs.length === 10 && secs.at(-1) === "DX Cluster", "działy: " + secs.join(" | "));
+ok(secs.length === 11 && secs.at(-2) === "DX Cluster" && secs.at(-1) === "O programie", "działy: " + secs.join(" | "));
 await p.keyboard.press("Escape"); await sleep(100);
 ok(!(await open()) && await p.evaluate(() => document.activeElement.id) === "call", "Esc zamyka, kursor wraca do znaku");
 await p.click("#setbtn"); await p.mouse.click(30, 880); await sleep(100);

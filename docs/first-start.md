@@ -82,7 +82,7 @@ Database, backups and the `log4wave.log` file:
 | Linux   | `~/.local/share/pl.sq8bwm.log4wave`                     |
 | macOS   | `~/Library/Application Support/pl.sq8bwm.log4wave`      |
 
-The easiest way to open it: **⚙ → General → „📂 Show log and data”** (the program version is shown there too).
+The easiest way to open it: **⚙ → About → „📂 Show log and data”** (the program version is shown there too).
 The database is backed up automatically once a day and before every database structure change in an update.
 
 ## 3. Wavelog account
@@ -179,6 +179,6 @@ every 30 days); status and the „Refresh catalogs now” button — **⚙ → G
 
 ## Reporting problems
 
-Describe what you did and what happened; attach `log4wave.log` (⚙ → General → „📂 Show log and data”; the program's
-log — no tokens or passwords) and give the version and your system (⚙ → General → Program, or in the help window, F1).
+Describe what you did and what happened; attach `log4wave.log` (⚙ → About → „📂 Show log and data”; the program's
+log — no tokens or passwords) and give the version and your system (⚙ → About, or in the help window, F1).
 A screenshot helps too. Reports: [Issues](https://github.com/sq8bwm/log4wave/issues) or directly to SQ8BWM.
