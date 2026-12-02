@@ -47,7 +47,10 @@ pub fn init(data_dir: PathBuf) {
     let _ = PID_FILE.set(f);
 }
 
-/// rigctld do uruchomienia: LOGGER_RIGCTLD; obok programu `hamlib/rigctld(.exe)` (instalator Windows); inaczej z PATH.
+/// rigctld do uruchomienia: LOGGER_RIGCTLD; obok programu `hamlib/rigctld(.exe)` (instalator Windows); z PATH;
+/// na macOS także z katalogów Homebrew i MacPorts — program uruchomiony z Findera / Docka dostaje od launchd tylko
+/// PATH=/usr/bin:/bin:/usr/sbin:/sbin, więc `brew install hamlib` (/opt/homebrew/bin, /usr/local/bin) nie byłby widoczny
+/// (2.12.2026, przy instrukcji dla macOS).
 pub fn binary() -> PathBuf {
     if let Some(p) = std::env::var_os("LOGGER_RIGCTLD") {
         return p.into();
@@ -59,7 +62,18 @@ pub fn binary() -> PathBuf {
             return p;
         }
     }
-    name.into()
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    find_in(std::env::split_paths(&path).chain(EXTRA_DIRS.iter().map(PathBuf::from)), name).unwrap_or_else(|| name.into())
+}
+
+#[cfg(target_os = "macos")]
+const EXTRA_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+#[cfg(not(target_os = "macos"))]
+const EXTRA_DIRS: &[&str] = &[];
+
+/// Pierwszy katalog z plikiem `name`.
+fn find_in(dirs: impl Iterator<Item = PathBuf>, name: &str) -> Option<PathBuf> {
+    dirs.map(|d| d.join(name)).find(|p| p.is_file())
 }
 
 fn command(bin: &PathBuf) -> Command {
@@ -291,6 +305,21 @@ pub fn ports() -> Vec<serde_json::Value> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rigctld_z_katalogow() {
+        let a = std::env::temp_dir().join(format!("rigctld-a-{}", std::process::id()));
+        let b = std::env::temp_dir().join(format!("rigctld-b-{}", std::process::id()));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(b.join("rigctld")).unwrap(); // katalog o tej nazwie to nie program
+        assert_eq!(super::find_in([b.clone(), a.clone()].into_iter(), "rigctld"), None);
+        std::fs::write(a.join("rigctld"), "").unwrap();
+        assert_eq!(super::find_in([b.clone(), a.clone()].into_iter(), "rigctld"), Some(a.join("rigctld")));
+        let _ = std::fs::remove_file(a.join("rigctld"));
+        let _ = std::fs::remove_dir(&a);
+        let _ = std::fs::remove_dir(b.join("rigctld"));
+        let _ = std::fs::remove_dir(&b);
+    }
+
     use super::*;
 
     #[test]

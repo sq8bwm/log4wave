@@ -50,8 +50,8 @@ Instalatory buduje GitHub Actions przy każdym wydaniu — [Releases](https://gi
 `.deb`, `.rpm` i AppImage dla Linuksa, `.msi` / `.exe` dla Windows, `.dmg` dla macOS. Pakiet dla Arch Linuksa
 (`log4wave-bin`, AUR) jest w przygotowaniu: [pakiety/aur/](pakiety/aur/).
 
-Pierwsze uruchomienie na Windows — instalacja, konto Waveloga, radio przez USB, WSJT-X razem z Log4Wave:
-[docs/pierwsze-uruchomienie-windows.md](docs/pierwsze-uruchomienie-windows.md).
+Krok po kroku — instalacja na Windows, Linuksie i macOS, konto Waveloga, radio przez USB, WSJT-X razem z Log4Wave,
+DX Cluster, referencje: [docs/pierwsze-uruchomienie.md](docs/pierwsze-uruchomienie.md).
 
 ## WSJT-X i zapora Windows
 

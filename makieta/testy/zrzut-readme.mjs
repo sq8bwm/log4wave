@@ -72,7 +72,7 @@ function scene(lang) {
   H.system_locale = () => lang === "pl" ? "pl-PL" : "en-GB";
   F.pending = [];   // nic do decyzji po synchronizacji
   F.backups = [{ name: "log-dzienna.sqlite.gz", path: "/x", size: 10485760, created: new Date(now - 5 * 3600000).toISOString(), kind: "dzienna" }];
-  const bl = H.backup_list; H.backup_list = () => ({ ...bl(), db: "~/.local/share/log4wave/log.sqlite" });
+  const bl = H.backup_list; H.backup_list = () => ({ ...bl(), db: "~/.local/share/pl.sq8bwm.log4wave/log.sqlite" });
   localStorage.setItem("makieta-dxc", JSON.stringify({ sources: { pota: true, wwff: true, llota: true } }));
   localStorage.setItem("makieta-panel", "info");
 }
