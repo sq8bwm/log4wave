@@ -3787,13 +3787,15 @@ document.addEventListener("click", e => { const a = e.target.closest("a[data-url
 // nowa wersja (2.12, Marek: „sprawdzanie nowej wersji z informacją o nowej w pasku na dole — coś takiego mamy już
 // w radiodyplom-bridge … i sprawdzanie przy starcie”): updates.rs pyta GitHuba przy starcie i raz na dobę. Tylko
 // informacja — program sam się nie aktualizuje. Wyłączane na karcie „O programie” (wychodzi do api.github.com).
-const UPD_KEY = "makieta-aktualizacje", UPD_START_MS = 5000, UPD_EVERY_MS = 24 * 3600 * 1000;
-let upd = { res: null, err: "", at: null, busy: false };
+// po nieudanej próbie (brak sieci, limit GitHuba) — jeszcze raz za godzinę, nie dopiero za dobę
+const UPD_KEY = "makieta-aktualizacje", UPD_START_MS = 5000, UPD_EVERY_MS = 24 * 3600 * 1000, UPD_RETRY_MS = 3600 * 1000;
+let upd = { res: null, err: "", at: null, busy: false, retry: null };
 const updOn = () => localStorage.getItem(UPD_KEY) !== "off";
 function updCheck(manual) {
   if (!APP || upd.busy || (!manual && !updOn())) return Promise.resolve();
   upd.busy = true; if (manual) refreshAbout();
-  return api("update_check").then(r => { upd.res = r; upd.err = ""; }, e => { upd.err = String(e); })
+  clearTimeout(upd.retry); upd.retry = null;
+  return api("update_check").then(r => { upd.res = r; upd.err = ""; }, e => { upd.err = String(e); upd.retry = setTimeout(() => updCheck(), UPD_RETRY_MS); })
     .finally(() => { upd.busy = false; upd.at = new Date(); showUpd(); refreshAbout(); });
 }
 // pasek stanu (2.12, Marek: „w pasku na dole niech będzie nazwa i wersja — jak jest nowa wersja to uwydatniona, np. na

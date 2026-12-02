@@ -43,17 +43,52 @@ pub fn from_release(v: &serde_json::Value, current: &str) -> Result<serde_json::
     Ok(serde_json::json!({"latest": latest, "current": current, "newer": is_newer(latest, current), "url": url}))
 }
 
-/// Najnowsze wydanie z api.github.com (bez tokenu; limit 60 zapytań na godzinę z jednego adresu — okno pyta raz
-/// na dobę i przy starcie).
+/// Numer wydania z adresu, na który przekierowuje strona `…/releases/latest`: `…/releases/tag/v0.1.1` → `v0.1.1`.
+/// Tylko nasze repozytorium i kształt numeru wersji — cokolwiek innego → None.
+pub fn tag_from_location(loc: &str) -> Option<String> {
+    let tag = loc.trim().strip_prefix(&format!("https://github.com/{REPO}/releases/tag/"))?;
+    parts(tag).map(|_| tag.to_string())
+}
+
+/// Strona `github.com/<repo>/releases/latest` przekierowuje (302) na najnowsze wydanie — bez limitu API (2.12, 16:25:
+/// api.github.com oddał 403, bo 60 zapytań na godzinę dzielą wszystkie urządzenia za jednym adresem domowej sieci).
+fn via_redirect(agent: &ureq::Agent, ua: &str) -> Result<String, String> {
+    let url = format!("https://github.com/{REPO}/releases/latest");
+    let resp = match agent.head(&url).set("User-Agent", ua).call() {
+        Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+        Err(e) => return Err(e.to_string()),
+    };
+    let loc = resp.header("location").ok_or_else(|| format!("{url}: HTTP {} bez przekierowania", resp.status()))?;
+    tag_from_location(loc).ok_or_else(|| format!("{url}: przekierowanie na {loc}"))
+}
+
+/// Zapasowo: api.github.com (`releases/latest` — bez szkiców i wydań wstępnych; 60 zapytań na godzinę z adresu).
+fn via_api(agent: &ureq::Agent, ua: &str) -> Result<serde_json::Value, String> {
+    let resp = agent.get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))
+        .set("Accept", "application/vnd.github+json").set("User-Agent", ua).call();
+    match resp {
+        Ok(r) => r.into_json().map_err(|e| e.to_string()),
+        Err(ureq::Error::Status(403 | 429, _)) => Err("GitHub chwilowo ogranicza zapytania z tego adresu (HTTP 403)".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Najnowsze wydanie: najpierw przekierowanie strony wydań, potem API. Błąd tylko, gdy obie drogi zawiodą.
 pub fn check() -> Result<serde_json::Value, String> {
     let current = env!("CARGO_PKG_VERSION");
-    let v: serde_json::Value = ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).build()
-        .get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))
-        .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", &format!("Log4Wave/{current}"))
-        .call().map_err(|e| format!("sprawdzanie wersji: {e}"))?
-        .into_json().map_err(|e| format!("sprawdzanie wersji: {e}"))?;
-    from_release(&v, current)
+    let ua = format!("Log4Wave/{current}");
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
+    let e1 = match via_redirect(&agent, &ua) {
+        Ok(tag) => {
+            let url = format!("https://github.com/{REPO}/releases/tag/{tag}");
+            return from_release(&serde_json::json!({"tag_name": tag, "html_url": url}), current);
+        }
+        Err(e) => e,
+    };
+    match via_api(&agent, &ua) {
+        Ok(v) => from_release(&v, current),
+        Err(e2) => Err(format!("sprawdzanie wersji: {e2} (strona wydań: {e1})")),
+    }
 }
 
 #[cfg(test)]
@@ -82,6 +117,15 @@ mod tests {
         println!("{r}");
         assert!(r["latest"].as_str().is_some_and(|v| parts(v).is_some()));
         assert!(r["url"].as_str().unwrap().starts_with("https://github.com/sq8bwm/log4wave/releases/"));
+    }
+
+    #[test]
+    fn przekierowanie() {
+        assert_eq!(tag_from_location("https://github.com/sq8bwm/log4wave/releases/tag/v0.1.1").as_deref(), Some("v0.1.1"));
+        assert_eq!(tag_from_location("https://github.com/sq8bwm/log4wave/releases/tag/0.2.0").as_deref(), Some("0.2.0"));
+        assert_eq!(tag_from_location("https://github.com/sq8bwm/log4wave/releases"), None);   // brak wydań
+        assert_eq!(tag_from_location("https://github.com/inny/log4wave/releases/tag/v9.9.9"), None);
+        assert_eq!(tag_from_location("https://github.com/sq8bwm/log4wave/releases/tag/nightly"), None);
     }
 
     #[test]

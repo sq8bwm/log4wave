@@ -1116,14 +1116,17 @@ ok(await p.evaluate(() => !$("updstat").classList.contains("newer") && $("updsta
 await p.evaluate(() => { window.FAKE.update = { latest: "0.1.1", current: "0.1.1", newer: false, url: "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.1" }; });
 await p.click("#updnow"); await sleep(150);
 ab = await p.evaluate(() => $("setmenu").innerText);
-ok((await calls(p, "update_check")).length === n0 + 1 && /Masz najnowszą wersję \(sprawdzone \d\d:\d\d\)/.test(ab) && await p.evaluate(() => $("updstat").textContent === "Log4Wave 0.1.1"),
+ok((await calls(p, "update_check")).length === n0 + 1 && /Masz najnowszą wersję \(sprawdzone \d\d:\d\d UTC\)/.test(ab) && await p.evaluate(() => $("updstat").textContent === "Log4Wave 0.1.1"),
    "„Sprawdź teraz” działa także przy wyłączonym: „Masz najnowszą wersję (sprawdzone …)”");
 await p.evaluate(() => { window.FAKE.handlers.update_check = () => Promise.reject("sprawdzanie wersji: Dns Failed"); });
 await p.click("#updnow"); await sleep(150);
 ab = await p.evaluate(() => $("setmenu").innerText);
-ok(/Nie udało się sprawdzić, czy jest nowsza wersja \(\d\d:\d\d\): sprawdzanie wersji: Dns Failed/.test(ab) && await p.evaluate(() => !$("updstat").classList.contains("newer")),
+ok(/Nie udało się sprawdzić, czy jest nowsza wersja \(\d\d:\d\d UTC\): sprawdzanie wersji: Dns Failed/.test(ab) && await p.evaluate(() => !$("updstat").classList.contains("newer")),
    `brak sieci: opis na karcie, pasek bez wyróżnienia (${ab.split("\n").filter(l => /prawdz/.test(l)).join(" / ")})`);
+ok(await p.evaluate(() => upd.retry !== null), "po nieudanej próbie — ponowienie zaplanowane (za godzinę)");
 await p.click("#updon"); await sleep(50);
+await p.evaluate(() => { window.FAKE.handlers.update_check = () => ({ latest: "0.1.0", current: "0.1.0", newer: false, url: "https://github.com/sq8bwm/log4wave/releases/tag/v0.1.0" }); return updCheck(true); });
+ok(await p.evaluate(() => upd.retry === null), "udana próba odwołuje ponowienie");
 ok(await p.evaluate(() => localStorage.getItem("makieta-aktualizacje") === "on"), "włączone z powrotem");
 await p.evaluate(() => { delete window.FAKE.handlers.update_check; delete window.FAKE.update; });
 await p.keyboard.press("Escape"); await sleep(50);
