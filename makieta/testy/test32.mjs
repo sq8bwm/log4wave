@@ -75,7 +75,9 @@ function fakeBackend(lang) {
     cat_ports: () => [{ port: "COM5", name: "Silicon Labs Dual CP2105 USB to UART Bridge: Enhanced COM Port" }, { port: "COM6", name: "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port" }], cat_set_freq: () => null, cat_set_mode: () => null, cat_set_power: () => null,
     ref_catalogs: () => ({ PGA: { n: 2482, date: "2026-12-01" }, POTA: { n: 106146, date: "2026-12-01", prefixes: ["PL", "US"] }, WWFF: { n: 69771, date: "2026-12-01" } }),
     ref_names: a => Object.fromEntries(a.refs.map(([p, r]) => [`${p} ${r}`, { "SPFF-0049": ["Kazimierski Landscape Park", 1, "SPFF"], "SPFF-0001": ["Stary obszar", 0, "SPFF"],
-      "PL-0371": ["Kazimierski Landscape Park", 1, "PL-LU"] }[r] ?? null])),
+      "PL-0371": ["Kazimierski Landscape Park", 1, "PL-LU"], "PL-0993": ["Bielańsko-Tyniecki Landscape Park", 1, "PL-MA", "JO90wb"],
+      "LLPL-0044": ["Zalew Zakrzówek", 1, "Małopolskie, Poland", "JO90wa"], "PL-0675": ["Las Lipowy Obrożyska Nature Reserve", 1, "PL-MA", "KN09kk"],
+      "PL-0251": ["Popradzki Landscape Park", 1, "PL-MA", "KN09jl"], "SPFF-0026": ["Bielansko-Tyniecki Landscape Park", 1, "SPFF", "JO90wb", "V"] }[r] ?? null])),
     ref_catalogs_refresh: () => null,
     app_info: () => ({ version: "0.1.0 · abc1234 · 2026-12-01", data_dir: "/dom/dane", log: "/dom/dane/log4wave.log" }),
     open_data_dir: () => null,
@@ -835,6 +837,32 @@ console.log("DX Cluster:");
   ok(pg.length === 2 && /Szadek \(powiat Zduńska Wola, Łódzkie\)/.test(pg[0][1]) && /ZZ99 — nie ma takiej gminy na liście PGA/.test(pg[1][1]) && /jedną parę SIG/.test(pg[1][1]) && pg[1][2],
      `PGA: UL02 = Szadek w dymku, ZZ99 spoza listy — ostrzeżenie (${JSON.stringify(pg.map(x => x[1].slice(0, 50)))})`);
   await p.$eval("#ref", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  // QTH i lokator z referencji (2.12, Marek): nie z poprzedniej aktywacji tej stacji; przy kilku — najmniejsza jednostka
+  await p.evaluate(() => { log.unshift({ ...log[0], _cu: undefined, _base: undefined, _id: nextId++, uuid: "sir", callsign: "TE5SIR", qth: "Promno Landscape Park", grid: "JO82PK", name: "Artur", pota: "", wwff: "", sig: "", sig_info: "" });
+    for (const id of ["call", "name", "qth", "grid", "ref"]) $(id).value = ""; Object.assign(autoFilled, { name: "", qth: "", grid: "" });
+    $("call").value = "TE5SIR"; $("call").dispatchEvent(new Event("input", { bubbles: true })); });
+  await sleep(150);
+  const form = () => p.evaluate(() => ({ name: $("name").value, qth: $("qth").value, grid: $("grid").value }));
+  const setRef = async v => { await p.$eval("#ref", (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); }, v); await sleep(200); };
+  let f = await form();
+  ok(f.qth === "Promno Landscape Park" && f.grid === "JO82PK" && f.name === "Artur", `bez referencji — imię, QTH i lokator z poprzedniej łączności (${JSON.stringify(f)})`);
+  await setRef("PL-0993 LLOTA:LLPL-0044"); f = await form();
+  ok(f.qth === "Zalew Zakrzówek" && f.grid === "JO90wa" && f.name === "Artur", `park krajobrazowy + jezioro LLOTA — QTH i lokator z jeziora, imię zostaje (${JSON.stringify(f)})`);
+  await setRef("PL-0251 PL-0675 SPFF-0026"); f = await form();
+  ok(f.qth === "Las Lipowy Obrożyska Nature Reserve" && f.grid === "KN09kk", `park krajobrazowy + rezerwat w nim — z rezerwatu (${JSON.stringify(f)})`);
+  await setRef("PL-9999"); f = await form();
+  ok(f.qth === "" && f.grid === "", `referencja spoza katalogu — QTH i lokator puste, nie z innej aktywacji (${JSON.stringify(f)})`);
+  await setRef(""); f = await form();
+  ok(f.qth === "Promno Landscape Park" && f.grid === "JO82PK", `referencje usunięte — znów z poprzedniej łączności (${JSON.stringify(f)})`);
+  await p.$eval("#qth", e => { e.value = "Kraków, Tyniec"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  await setRef("PL-0993"); f = await form();
+  ok(f.qth === "Kraków, Tyniec" && f.grid === "JO90wb", `QTH wpisane ręcznie zostaje, lokator z referencji (${JSON.stringify(f)})`);
+  await p.evaluate(() => { for (const id of ["call", "name", "qth", "grid", "ref"]) $(id).value = ""; Object.assign(autoFilled, { name: "", qth: "", grid: "" });
+    useSpot({ call: "TE5SIR", freq_khz: 7154, comment: "POTA PL-0993 · Bielańsko-Tyniecki Landscape Park · SSB", grid: "JO90wc", source: "POTA" }); });
+  await sleep(300); f = await form();
+  ok(f.qth === "Bielańsko-Tyniecki Landscape Park" && f.grid === "JO90wc", `klik w spot POTA z lokatorem — QTH z referencji, lokator ze spotu (${JSON.stringify(f)})`);
+  await p.evaluate(() => { log.shift(); for (const id of ["call", "name", "qth", "grid", "ref"]) $(id).value = ""; Object.assign(autoFilled, { name: "", qth: "", grid: "" }); spotCtx = { call: "", grid: "" };
+    $("ref").dispatchEvent(new Event("input", { bubbles: true })); $("call").dispatchEvent(new Event("input", { bubbles: true })); render(); });
   // dwa programy w jednej łączności: do SIG pierwszy według kolejności (domyślnie LLOTA, WCA, TOTA, PGA), reszta do komentarza
   const two = await p.evaluate(() => { const rs = parseRefs("PGA UL02 WCA SP-127"); const sp = sigSplit(rs, "test");
     return { tags: rs.map(r => [r.prog, r.ref, !!r.warn].join(" ")), sp }; });

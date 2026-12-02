@@ -201,9 +201,45 @@ function refsOf(q) {  // referencje zapisane w łączności -> lista {prog, ref}
   if (q.sig) out.push({ prog: q.sig.toUpperCase(), ref: q.sig_info || "", ok: true });
   return out;
 }
+// miejsce aktywacji z referencji (2.12, Marek: „lokator też z referencji … jeśli aktywacja jest kilku parków, to często jeden
+// jest duży, a drugi mały, wewnątrz — najlepiej brać z najmniejszej jednostki”): QTH i lokator z katalogu, przy kilku
+// referencjach — najmniejszej. Katalogi nie podają powierzchni, więc rodzaj obszaru z nazwy (w WWFF też kategoria IUCN):
+// szczyt SOTA, potem jezioro LLOTA i rezerwat, zespół przyrodniczo-krajobrazowy, Natura 2000, park krajobrazowy / narodowy,
+// obszar chronionego krajobrazu. Równe — kolejność programów (SOTA, LLOTA, POTA, WWFF), potem kolejność w polu.
+const PLACE_PROGS = ["SOTA", "LLOTA", "POTA", "WWFF"];
+function placeRank(prog, n) {
+  if (prog === "SOTA") return 0;
+  if (prog === "LLOTA") return 1;
+  const s = String(n[0] || ""), k = String(n[4] || "").toUpperCase();
+  if (/biosphere|protected landscape|chronionego krajobrazu|national landscape|landschaftsschutz/i.test(s) || k === "V") return 5;
+  if (/reserve|rezerwat|reservat|riserva|r[ée]serve|reserva|ecological|u[żz]ytek|pomnik|monument/i.test(s) || ["IA", "IB", "III", "IV"].includes(k)) return 1;
+  if (/complex|zesp[óo][łl]|historic|city park/i.test(s)) return 2;
+  if (/landscape park|nature park|national park|regional park|park krajobrazowy|park narodowy|naturpark|nationalpark|trail/i.test(s) || k === "II") return 4;
+  return 3;   // Natura 2000 i pozostałe
+}
+// → {name, grid, prog, ref} | null — null: brak referencji z miejscem albo katalog nie pobrany (bez zmian w QTH i lokatorze);
+// referencja spoza katalogu — puste (QTH i lokator z poprzedniej łączności byłyby z innej aktywacji)
+function refPlace(rs) {
+  const cand = rs.filter(r => r.ok && PLACE_PROGS.includes(r.prog)).map((r, i) => ({ r, i, n: refNames.get(`${r.prog} ${String(r.ref).toUpperCase()}`) }));
+  if (!cand.length) return null;
+  const known = cand.filter(c => Array.isArray(c.n));
+  if (!known.length) return cand.some(c => c.n === null) ? { name: "", grid: "", prog: "", ref: "" } : null;
+  known.sort((a, b) => placeRank(a.r.prog, a.n) - placeRank(b.r.prog, b.n) || PLACE_PROGS.indexOf(a.r.prog) - PLACE_PROGS.indexOf(b.r.prog) || a.i - b.i);
+  const { r, n } = known[0];
+  return { name: n[0] || "", grid: n[3] || "", prog: r.prog, ref: r.ref };
+}
+// spot, z którego wzięto znak: jego lokator (POTA podaje miejsce aktywatora) ma pierwszeństwo przed lokatorem z katalogu
+let spotCtx = { call: "", grid: "" };
+function placeValues() {
+  const p = refPlace(parseRefs($("ref").value));
+  if (!p) return {};
+  const sg = spotCtx.call && spotCtx.call === $("call").value.trim().toUpperCase() ? spotCtx.grid : "";
+  return { qth: p.name, grid: sg || p.grid };
+}
 $("ref").addEventListener("input", () => {
   const rs = parseRefs($("ref").value);
   fetchRefNames(rs, () => $("ref").dispatchEvent(new Event("input")));
+  autofill(autofill.last || {});
   $("reftags").innerHTML = rs.map(tag).join("") + (rs.some(r => !r.ok) ? ` <span class="meta">— ${esc([...new Set(rs.filter(r => !r.ok).map(r => r.why))].join("; "))}</span>` : "");
 });
 
@@ -1403,9 +1439,12 @@ let keepForm = false;   // panel przeliczany po wypełnieniu formularza z klikni
 function autofill(values) {
   autofill.last = values;
   if (keepForm) return;
+  // referencja z miejscem (park, szczyt, jezioro) — QTH i lokator z niej, nie z poprzedniej łączności ani z callbooka
+  // (2.12: 39 łączności w logu miało QTH i lokator z wcześniejszej aktywacji tej samej stacji)
+  const v = { ...values, ...placeValues() };
   for (const id of Object.keys(autoFilled)) {
     const cur = $(id).value, mine = autoFilled[id];
-    if (cur === "" || cur === mine) { $(id).value = values[id] || ""; autoFilled[id] = values[id] || ""; }
+    if (cur === "" || cur === mine) { $(id).value = v[id] || ""; autoFilled[id] = v[id] || ""; }
   }
 }
 // lokator Maidenhead (2–8 znaków) → środek pola [szerokość, długość]
@@ -3559,6 +3598,7 @@ function useSpot(s) {   // lista spotów i mapa: radio na częstotliwość i emi
   mode = m.log;
   if (APP && catConnected && !manual) { rigModeRaw = m.rig; api("cat_set_mode", { mode: m.rig }).catch(() => {}); }
   setFreqHz(Math.round(s.freq_khz * 1000), true);   // emisja ze spotu — bez automatycznej wstęgi
+  spotCtx = { call: String(s.call).toUpperCase(), grid: s.grid || "" };
   $("call").value = s.call; $("call").dispatchEvent(new Event("input", { bubbles: true }));
   // referencje z komentarza spota (27.11, Marek): „POTA PL-0660 WWFF SPFF-2449” → pole „Referencje”; pole wpisane ręcznie
   // zostaje, a referencje poprzedniego spota (bez zmian od wstawienia) — zastępowane, także pustymi
