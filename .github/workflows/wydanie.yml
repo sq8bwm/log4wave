@@ -15,7 +15,30 @@ on:
     tags: ["v*"]
 
 jobs:
+  # jeden szkic wydania na znacznik, zanim ruszą budowy (2.12.2026: przy v0.1.0 każda budowa szukała szkicu sama i powstały
+  # dwa — Linux w jednym, Windows i macOS w drugim). Szkic już istniejący jest używany ponownie (ponowne uruchomienie zadania).
+  szkic:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.r.outputs.id }}
+    steps:
+      - id: r
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -1)
+          [ -n "$id" ] || id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="$TAG" -F draft=true --jq .id)
+          echo "szkic wydania $TAG: $id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   budowanie:
+    needs: szkic
+    # bez znacznika (uruchomienie ręczne) zadanie „szkic” jest pominięte — budowa i tak rusza, bez wydania
+    if: ${{ !cancelled() && needs.szkic.result != 'failure' }}
     permissions:
       contents: write
     strategy:
@@ -75,10 +98,8 @@ jobs:
           projectPath: aplikacja
           tauriScript: npx -y @tauri-apps/cli@2
           args: ${{ matrix.args }}
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseDraft: true
-          prerelease: false
+          # pliki do szkicu z zadania „szkic”; bez znacznika puste — bez wydania
+          releaseId: ${{ needs.szkic.outputs.id }}
 
       # instalatory do pobrania z przebiegu (tauri-action@v0 sam ich nie dołącza)
       - uses: actions/upload-artifact@v4

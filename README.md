@@ -1,84 +1,95 @@
 # Log4Wave
 
-Logger krótkofalarski na komputer: szybkie wpisywanie łączności, radio przez CAT, praca bez sieci i synchronizacja
-z [Wavelogiem](https://github.com/wavelog/wavelog) — Log4Wave to jego rozszerzenie na komputer, nie zamiennik (wysyłki do
-serwisów, potwierdzenia i dyplomy zostają w Wavelogu). Niezależny projekt, niezwiązany z Wavelogiem ani z Log4OM.
-Polski i angielski interfejs.
+**English** · [Polski](README.pl.md)
 
-> Wczesna wersja, rozwijana na potrzeby autora (SQ8BWM). Działa na co dzień na Linuksie; Windows i macOS budują się
-> w GitHub Actions, ale są mniej sprawdzone.
+A desktop amateur radio logger: fast QSO entry, radio control over CAT, offline work and two-way sync with
+[Wavelog](https://github.com/wavelog/wavelog). Log4Wave is a desktop companion for Wavelog, not a replacement — uploads to
+online services, confirmations and awards stay in Wavelog. Independent project, not affiliated with Wavelog or Log4OM.
+English and Polish user interface.
 
-## Co umie
+![Log4Wave: QSO form filled from a POTA spot, station info with map, log and spot list](docs/screenshot-en.png)
 
-- **Log**: szybki formularz (Tab, skróty), edycja, zmiana masowa, filtrowanie, kolumny do ułożenia, menu pod prawym
-  przyciskiem, kilka znaków naraz (dodatkowe znaki do jednej łączności).
-- **Wavelog (API v2)**: dwustronna synchronizacja z rozwiązywaniem konfliktów, wysyłka zaraz po zapisie (bez sieci —
-  później), konta osobiste i klubowe, lokalizacje (stacje) zakładane i zmieniane z loggera, przenoszenie łączności
-  między lokalizacjami.
-- **Radio (CAT)** przez rigctld (Hamlib NET; także wfweb / wfview) albo radio przez USB / port COM — Log4Wave sam uruchamia
-  rigctld z Hamliba (Windows: w instalatorze): częstotliwość, emisja, moc, strojenie kółkiem
-  i pokrętłem, nadawanie (PTT), zegar radia, zasilanie.
-- **WSJT-X** (UDP): łączności z WSJT-X / JTDX / MSHV do logu; wysyłka łączności przez UDP (ADIF i „Logged ADIF”).
-- **DX Cluster**: lista spotów z kolorami (nowy kraj / nowe pasmo), strojenie kliknięciem, wysyłanie spotów.
-- **Mapa** (OpenStreetMap): moje QTH, korespondent i droga po kole wielkim, spoty, wcześniejsze łączności,
-  szara strefa; tryb ciemny.
-- **Dane o korespondencie** z Waveloga (callbook: HamQTH, QRZ.com), kraj DXCC z tabeli cty.csv.
-- **Bezpieczeństwo danych**: baza SQLite, kopie dzienne i przed każdą zmianą schematu, tokeny w systemowym sejfie haseł.
-- Pokrętło USB do strojenia (na razie tylko Linux).
+*Example data; all callsigns are made up.*
 
-## Wymagania
+> Early version, developed for the author's own use (SQ8BWM). Used daily on Linux; Windows and macOS are built in GitHub
+> Actions and see less testing.
 
-- Linux z WebKitGTK 4.1 (Ubuntu 22.04+, Mint 21+, Debian 12+), Windows 10/11 (WebView2) albo macOS.
-- Wavelog z API v2 (gałąź `dev`) — do synchronizacji; bez niego logger działa lokalnie.
-- Opcjonalnie: rigctld / wfweb (CAT), WSJT-X, internet (Wavelog, cluster, mapa).
+## Features
 
-## Pierwsze uruchomienie na Windows
+- **Log**: fast entry form (Tab, keyboard shortcuts), editing, bulk changes, filtering, configurable columns,
+  context menus, several callsigns at once (one QSO logged for a second callsign too).
+- **Wavelog (API v2)**: two-way sync with conflict resolution, upload right after saving (later when offline),
+  personal and club accounts, stations (locations) created and changed from the logger, moving QSOs between locations.
+- **Radio (CAT)** via rigctld (Hamlib NET; also wfweb / wfview) or a radio on USB / COM port — Log4Wave starts rigctld from
+  Hamlib itself (bundled with the Windows installer): frequency, mode, power, tuning with the mouse wheel and a USB knob,
+  transmit (PTT), radio clock, power on/off.
+- **WSJT-X** (UDP): QSOs from WSJT-X / JTDX / MSHV go straight to the log; QSOs can also be forwarded over UDP (ADIF and
+  „Logged ADIF”).
+- **Activity programs**: POTA, WWFF, SOTA, IOTA, LLOTA, PGA, WCA, TOTA — references in one field, recognised also
+  from spot comments. Reference catalogs (POTA, WWFF, SOTA, IOTA, LLOTA, PGA) are downloaded by the program: reference
+  names are shown in the logger, and QTH and locator are filled from the reference (the smallest unit when there are several, e.g.
+  a reserve inside a landscape park).
+- **Spots**: DX Cluster with colours (new country / new band / worked), tuning by click, sending spots; also spots
+  from pota.app, wwff.co and llota.app.
+- **Map** (OpenStreetMap): my QTH, the other station and the great-circle path, spots, earlier QSOs, grey line;
+  dark mode.
+- **Station info** from Wavelog (callbook: HamQTH, QRZ.com), DXCC country from cty.csv.
+- **Data safety**: SQLite database, daily backups and a backup before every schema change, tokens in the system
+  password store.
+- USB tuning knob (Linux only for now).
 
-Instalacja, konto Waveloga, radio przez USB (Log4Wave sam uruchamia rigctld z Hamliba — w instalatorze), WSJT-X razem
-z Log4Wave: [docs/pierwsze-uruchomienie-windows.md](docs/pierwsze-uruchomienie-windows.md).
+## Requirements
 
-## WSJT-X i zapora Windows
+- Linux with WebKitGTK 4.1 (Ubuntu 22.04+, Mint 21+, Debian 12+, Arch), Windows 10/11 (WebView2) or macOS.
+  Windows 7 and 8 are not supported.
+- Wavelog with API v2 (currently the `dev` branch) for sync; without it the logger works locally.
+- Optional: rigctld / wfweb (CAT), WSJT-X, internet (Wavelog, cluster, map, catalogs).
 
-Log4Wave odbiera łączności z WSJT-X / JTDX / MSHV przez UDP. Domyślnie nasłuchuje na `127.0.0.1:2237` — to adres i port,
-które WSJT-X ma ustawione po instalacji, więc działa bez zmian po obu stronach. Adresy nasłuchu: Ustawienia → UDP.
+## Installation
 
-- **Port zajęty** (pasek stanu: „port zajęty przez inny program?”): na `2237` słucha już np. JTAlert albo GridTracker, a zwykły
-  port może mieć tylko jeden program. Wtedy w WSJT-X (Settings → Reporting → UDP Server) ustawić adres multicast, np.
-  `224.0.0.222`, port `2239`, i ten sam adres wpisać w Log4Wave oraz w pozostałych programach — multicast słyszą wszystkie naraz.
-- **Zapora Windows** pyta o dostęp do sieci, gdy nasłuch obejmuje karty sieciowe (multicast albo adres inny niż `127.0.0.1`).
-  Wystarczy zezwolić w **sieciach prywatnych**. Po odmowie logger działa normalnie (Wavelog, CAT, DX Cluster i mapa to
-  połączenia wychodzące), tylko łączności z WSJT-X na innym komputerze nie dojdą. Decyzję można zmienić w ustawieniach zapory
-  („Zezwalaj aplikacji na dostęp przez Zaporę Windows”).
+Installers are built by GitHub Actions for every release — see [Releases](https://github.com/sq8bwm/log4wave/releases):
+`.deb`, `.rpm` and AppImage for Linux, `.msi` / `.exe` for Windows, `.dmg` for macOS. An Arch Linux package
+(`log4wave-bin`, AUR) is being prepared in [pakiety/aur/](pakiety/aur/).
 
-## Budowanie
+First start on Windows — installation, Wavelog account, radio over USB, WSJT-X together with Log4Wave (in Polish):
+[docs/pierwsze-uruchomienie-windows.md](docs/pierwsze-uruchomienie-windows.md).
+
+## WSJT-X and the Windows firewall
+
+Log4Wave receives QSOs from WSJT-X / JTDX / MSHV over UDP. By default it listens on `127.0.0.1:2237` — the address and port
+WSJT-X uses after installation, so nothing needs changing on either side. Listening addresses: Settings → UDP.
+
+- **Port in use** (status bar: „port in use by another program?”): something else, e.g. JTAlert or GridTracker, already
+  listens on `2237`, and an ordinary port can belong to one program only. Set a multicast address in WSJT-X (Settings →
+  Reporting → UDP Server), e.g. `224.0.0.222`, port `2239`, and enter the same address in Log4Wave and the other programs —
+  all of them hear multicast at once.
+- **Windows firewall** asks for network access when listening covers network adapters (multicast or an address other than
+  `127.0.0.1`). Allowing it for **private networks** is enough. If refused, the logger works normally (Wavelog, CAT,
+  DX Cluster and the map are outgoing connections); only QSOs from WSJT-X on another computer will not arrive.
+
+## Building
 
 ```sh
-# Linux: biblioteki
+# Linux: libraries
 sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-# program do uruchomienia
-cargo build --release            # wynik: aplikacja/src-tauri/target/release/log4wave
-# instalatory (deb, rpm, AppImage / msi, exe / dmg)
+# the program
+cargo build --release            # result: aplikacja/src-tauri/target/release/log4wave
+# installers (deb, rpm, AppImage / msi, exe / dmg)
 cd aplikacja && npx @tauri-apps/cli@2 build
 ```
 
-Instalatory dla wszystkich systemów buduje też GitHub Actions (`.github/workflows/wydanie.yml`).
+GitHub Actions builds installers for all systems too (`.github/workflows/wydanie.yml`, on a `v*` tag).
 
-## Struktura
+## Layout
 
-- `aplikacja/src-tauri/` — część systemowa (Rust, Tauri 2): baza, synchronizacja, CAT, UDP, cluster, mapa.
-- `aplikacja/ui/` — okno (HTML/JS); źródło w `makieta/` (działa też w przeglądarce, na danych przykładowych).
-- `makieta/testy/` — testy okna (Chrome bez okna, `npm install` w tym katalogu, potem `uruchom.sh`).
-- `atrapa-wavelog/`, `narzedzia/` — atrapy Waveloga i rigctld oraz testy całości.
+The code and comments are in Polish.
 
-## Licencja
+- `aplikacja/src-tauri/` — the backend (Rust, Tauri 2): database, sync, CAT, UDP, cluster, map, catalogs.
+- `aplikacja/ui/` — the window (HTML/JS); the source is `makieta/` (it also runs in a browser on example data).
+- `makieta/testy/` — UI tests (headless Chrome; `npm install` in that directory, then `uruchom.sh`).
+- `atrapa-wavelog/`, `narzedzia/` — Wavelog and rigctld mocks, end-to-end tests.
+- `pakiety/aur/` — Arch Linux package.
 
-GPL-3.0 — zob. [LICENSE](LICENSE).
+## License
 
----
-
-**English:** Log4Wave is an amateur radio logger for the desktop — an offline companion for Wavelog: fast QSO entry,
-CAT via rigctld, two-way sync with Wavelog (API v2), WSJT-X UDP, DX Cluster, OpenStreetMap map. Polish and English UI.
-Not affiliated with Wavelog or Log4OM. Early version; daily use on Linux, Windows/macOS builds via GitHub Actions.
-WSJT-X: listens on 127.0.0.1:2237 by default (WSJT-X's own default); for several programs at once use multicast (e.g. 224.0.0.222:2239) —
-on Windows the firewall then asks for network access: allow it for private networks.
-Licensed under GPL-3.0.
+GPL-3.0 — see [LICENSE](LICENSE).
