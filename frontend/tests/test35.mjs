@@ -72,7 +72,7 @@ console.log("button and the whole flow (Polish):");
   let ex = (await exports(p)).at(-1);
   ok(ex && ex.fields === null && ex.utf8 === false && JSON.stringify(ex.uuids) === '["a1","a2"]' && ex.dir === null,
      `adif_export: fields ${ex && ex.fields}, utf8 ${ex && ex.utf8}, uuids ${ex && JSON.stringify(ex.uuids)}`);
-  ok(ex && /^SQ8BWM@PL-0371_2026-11-19_2-QSO_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.adi$/.test(ex.name), `suggested file name: ${ex && ex.name}`);
+  ok(ex && /^SQ8BWM@PL-0371_20261119_2-QSO_\d{8}-\d{4}\.adi$/.test(ex.name), `suggested file name: ${ex && ex.name}`);
   ok(ex && ex.set === "Wszystkie pola", `field set name for the header: ${ex && ex.set}`);
   const done = await p.evaluate(() => document.querySelector("#uidlg") && document.querySelector("#uidlg").textContent);
   ok(!(await p.$("#adifdlg")) && /Zapisano 2 łączności:\s*\/home\/op\/Dokumenty\/x\.adi/.test(done || ""), `result: ${(done || "").replace(/\s+/g, " ")}`);
@@ -97,7 +97,7 @@ console.log("button and the whole flow (Polish):");
   ex = (await exports(p)).at(-1);
   ok(ex.utf8 === true && ex.fields.includes("MY_WWFF_REF") && ex.fields.includes("STATION_CALLSIGN") && !ex.fields.includes("NAME"),
      `activation fields (${ex.fields.length}), utf8 ${ex.utf8}`);
-  ok(/^SQ8BWM_2026-11-18_1-QSO_[\d_-]+\.adi$/.test(ex.name) && !/\s/.test(ex.name) && ex.dir === "/home/op/Dokumenty", `home QSO: name "${ex.name}", folder ${ex.dir}`);
+  ok(/^SQ8BWM_20261118_1-QSO_\d{8}-\d{4}\.adi$/.test(ex.name) && !/\s/.test(ex.name) && ex.dir === "/home/op/Dokumenty", `home QSO: name "${ex.name}", folder ${ex.dir}`);
   await p.click("#uidlg-ok"); await sleep(100);
 
   // own field set
