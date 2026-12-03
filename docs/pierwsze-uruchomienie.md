@@ -194,8 +194,10 @@ stan i przycisk „Odśwież katalogi teraz” — **⚙ → Ogólne**.
 (Ctrl+A — wszystkie widoczne) albo tylko wyszukaj, np. numer parku — nad logiem pojawi się przycisk **„ADIF (n) ↓”**
 (to samo w menu pod prawym przyciskiem). Do wyboru: **wszystkie pola**, **aktywacja** (tylko pola potrzebne w logu
 aktywacji) albo **własny zestaw** pól. Domyślnie plik jest bez polskich liter, jak wymaga standard ADIF; z polskimi
-literami (UTF-8) — dla programów, które to obsługują (np. Wavelog). Dla jednej aktywacji jednego dnia program proponuje
-nazwę `ZNAK@REFERENCJA RRRRMMDD.adi`.
+literami (UTF-8) — dla programów, które to obsługują (np. Wavelog). Program proponuje nazwę ze znakiem stacji, datą
+łączności, ich liczbą i czasem eksportu (UTC), np. `SQ8BWM@PL-0371_20261119_6-QSO_20261203-1015.adi` dla jednej
+aktywacji jednego dnia. Gdy w eksporcie jest kilka znaków stacji (np. własny i klubowy), można zapisać **osobny plik dla
+każdego znaku** — wtedy program pyta o katalog, a pliku, który już istnieje, nie nadpisuje.
 
 **Import** — łączności zalogowane w innym programie, np. w Ham2K PoLo na telefonie: przycisk **„Import ADIF…”** nad
 logiem. Zanim cokolwiek się zapisze, okno pokazuje, ile łączności jest nowych, ile już jest w logu (te zostaną

@@ -1,7 +1,7 @@
 // ADIF export in the window — fake backend (window.__TAURI__): the button above the log (selected QSOs, or the visible ones
 // while searching; hidden otherwise and in the browser mock-up), the right-click item, the dialog (all fields / activation /
 // own field sets with counts, ASCII or UTF-8), the arguments of `adif_export` (fields, file name, folder), a cancelled
-// "Save as" window, remembered choices, the English version. The file itself is tested in Rust (adif_file.rs).
+// "Save as" window, remembered choices, separate files per station callsign (`adif_export_split`), the English version. The file itself is tested in Rust (adif_file.rs).
 import { createRequire } from "module";
 const require = createRequire(process.env.PUPPETEER_FROM || import.meta.url);
 const puppeteer = require("puppeteer-core");
@@ -17,10 +17,10 @@ function fake(cfg) {
   if (cfg.mockup) return;   // browser mock-up: no backend
   const q = (uuid, call, start, extra = {}) => ({ uuid, callsign: call, start_time: start, end_time: start, band: "20m", mode: "SSB", submode: "USB",
     freq: 14.2, rs: "59", rr: "59", st: "SQ8BWM", name: "", qth: "", grid: "", country: "", sync: "ok", ...extra });
-  const F = window.FAKE = { calls: [], saveAs: "/home/op/Dokumenty/x.adi" };
+  const F = window.FAKE = { calls: [], saveAs: "/home/op/Dokumenty/x.adi", folder: "/home/op/ADIF" };
   const qsos = [q("a1", "TE5TAA", "2026-11-19T10:00:00.000Z", { my_grid: "KO01XH", my_pota: "PL-0371", my_wwff: "SPFF-0049" }),
     q("a2", "TE5TAB", "2026-11-19T10:05:00.000Z", { my_grid: "KO01XH", my_pota: "PL-0371", my_wwff: "SPFF-0049" }),
-    q("h1", "SP9HOM", "2026-11-18T09:00:00.000Z", { my_grid: "KO11BB" })];
+    q("h1", "SP9HOM", "2026-11-18T09:00:00.000Z", { my_grid: "KO11BB", ...(cfg.club ? { st: "SN0LPU" } : {}) })];
   const h = {
     system_locale: () => "pl-PL", list_fonts: () => ({ all: [], mono: [] }), js_log: () => null, set_ui_zoom: () => null, set_ui_lang: () => null,
     list_locations: () => [{ id: 5, callsign: "SQ8BWM", name: "Dom", grid: "KO11BB", active: true, refs: [], qsos: 1 },
@@ -31,6 +31,8 @@ function fake(cfg) {
     map_tile: () => Promise.reject("no tiles"),
     adif_fields: a => [["CALL", a.uuids.length], ["QSO_DATE", a.uuids.length], ["MY_POTA_REF", 2], ["CQZ", 1]],
     adif_export: a => F.saveAs ? { path: F.saveAs, count: a.uuids.length } : null,
+    adif_export_split: a => F.splitErr ? Promise.reject(F.splitErr) : F.folder ? { dir: F.folder,
+      files: a.parts.map(x => ({ path: F.folder + "/" + x.name, name: x.name, count: x.uuids.length })) } : null,
   };
   window.__TAURI__ = {
     core: { invoke: (cmd, args) => { F.calls.push([cmd, args]); return h[cmd] ? Promise.resolve(h[cmd](args || {})) : Promise.reject("no such command " + cmd); } },
@@ -129,13 +131,47 @@ console.log("button and the whole flow (Polish):");
   await p.close();
 }
 
+console.log("a separate file for each station callsign:");
+{
+  const { p, errors } = await open({ club: true });
+  await (await rowOf(p, "TE5TAA")).click(); await sleep(100);
+  await p.keyboard.down("Control"); await (await rowOf(p, "SP9HOM")).click(); await p.keyboard.up("Control"); await sleep(150);
+  await p.click("#adifbtn"); await sleep(200);
+  let d = await p.evaluate(() => ({ title: document.querySelector("#adifdlg h3").textContent, box: $("ax-split") && !$("ax-split").checked,
+    label: $("ax-split")?.parentElement.textContent.trim(), ok: $("ax-ok").textContent }));
+  ok(d.title === "Eksport ADIF — 2 łączności" && d.box && d.ok === "Zapisz plik…", `two callsigns — box shown, unchecked; "${d.ok}"`);
+  ok(d.label === "Osobny plik dla każdego znaku stacji (2 znaki: SN0LPU, SQ8BWM)", `label: ${d.label}`);
+  await p.click("#ax-split"); await sleep(50);
+  ok((await p.evaluate(() => $("ax-ok").textContent)) === "Wybierz katalog i zapisz pliki…", "checked — the button says it will ask for a folder");
+  await p.evaluate(() => { window.FAKE.splitErr = "te pliki już istnieją, niczego nie zapisano: X.adi"; });
+  await p.click("#ax-ok"); await sleep(200);
+  ok(/już istnieją/.test(await p.evaluate(() => $("ax-msg").textContent)) && !!(await p.$("#adifdlg")), "files already there — the message in the dialog, it stays open");
+  await p.evaluate(() => { window.FAKE.splitErr = null; });
+  await p.click("#ax-ok"); await sleep(200);
+  const sp = await p.evaluate(() => window.FAKE.calls.filter(c => c[0] === "adif_export_split").map(c => c[1]).at(-1));
+  const names = sp.parts.map(x => x.name);
+  ok(names.length === 2 && /^SN0LPU_20261118_1-QSO_\d{8}-\d{4}\.adi$/.test(names[0]) && /^SQ8BWM@PL-0371_20261119_1-QSO_\d{8}-\d{4}\.adi$/.test(names[1])
+     && JSON.stringify(sp.parts.map(x => x.uuids)) === '[["h1"],["a1"]]' && names[0].slice(-17) === names[1].slice(-17),
+     `parts: ${names.join(", ")} (the same export time)`);
+  ok(!(await exports(p)).length, "no single-file export");
+  const msg = await p.evaluate(() => document.querySelector("#uidlg")?.textContent || "");
+  ok(/\/home\/op\/ADIF/.test(msg) && /SN0LPU_.*— 1 łączność/.test(msg) && /SQ8BWM@PL-0371_.*— 1 łączność/.test(msg), `result: ${msg.replace(/\s+/g, " ").slice(0, 170)}`);
+  const stored = JSON.parse(await p.evaluate(() => localStorage.getItem("log4wave-adif-export")));
+  ok(stored.split === true && stored.dir === "/home/op/ADIF", `remembered: split ${stored.split}, folder ${stored.dir}`);
+  await p.keyboard.press("Escape"); await sleep(100);
+  await p.click("#adifbtn"); await sleep(200);
+  ok(await p.evaluate(() => $("ax-split").checked && $("ax-ok").textContent === "Wybierz katalog i zapisz pliki…"), "next time — still checked");
+  ok(errors.length === 0, `page errors: ${errors.join(" | ") || "none"}`);
+  await p.close();
+}
+
 console.log("English:");
 {
   const { p, errors } = await open({ lang: "en" });
   const r = await rowOf(p, "TE5TAA"); await r.click(); await sleep(150);
   await p.click("#adifbtn"); await sleep(200);
-  const d = await p.evaluate(() => ({ title: document.querySelector("#adifdlg h3").textContent, ok: $("ax-ok").textContent }));
-  ok(d.title === "ADIF export — 1 QSO" && d.ok === "Save file…", `"${d.title}" / "${d.ok}"`);
+  const d = await p.evaluate(() => ({ title: document.querySelector("#adifdlg h3").textContent, ok: $("ax-ok").textContent, split: !!$("ax-split") }));
+  ok(d.title === "ADIF export — 1 QSO" && d.ok === "Save file…" && !d.split, `"${d.title}" / "${d.ok}", one callsign — no "separate files" box`);
   ok(errors.length === 0, `page errors: ${errors.join(" | ") || "none"}`);
   await p.close();
 }

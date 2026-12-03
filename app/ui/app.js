@@ -2137,6 +2137,10 @@ function adifFileName(qs, now = new Date()) {
 async function openAdifExport() {
   const sc = adifScope(); if (!sc || !sc.qs.length) return;
   const uuids = sc.qs.map(q => q.uuid).filter(Boolean), n = uuids.length;
+  // several station callsigns — optionally a separate file for each (in a folder chosen in the system window)
+  const byCall = new Map();
+  for (const q of sc.qs.filter(q => q.uuid)) { const c = String(q.st || "").toUpperCase(); if (!byCall.has(c)) byCall.set(c, []); byCall.get(c).push(q); }
+  const calls = [...byCall.keys()].sort();
   const own = adifCfg.own || {};
   let cur = adifCfg.set && (adifCfg.set === "full" || adifCfg.set === "act" || own[adifCfg.set.slice(4)]) ? adifCfg.set : "full";
   let counts = null;   // fields of these QSOs with counts — loaded when an own set is shown
@@ -2156,6 +2160,8 @@ async function openAdifExport() {
       <div id="ax-list" style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px 10px;font-family:var(--font-mono)"></div></div>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="ax-cs" value="ascii" style="width:auto"> ${esc(t("adif.cs.ascii"))}</label>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="ax-cs" value="utf8" style="width:auto"> ${esc(t("adif.cs.utf8"))}</label>
+    ${calls.length > 1 ? `<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="ax-split" style="width:auto"${adifCfg.split ? " checked" : ""}>
+      ${esc(t("adif.split", { n: calls.length, calls: calls.join(", ") }))}</label>` : ""}
     <div class="note" id="ax-msg" style="color:var(--warn)"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button id="ax-cancel">${esc(t("dialog.cancel"))}</button><button id="ax-ok" style="border-color:var(--accent)">${esc(t("adif.save"))}</button></div></div>`;
@@ -2163,6 +2169,10 @@ async function openAdifExport() {
   document.body.appendChild(bg);
   bg.querySelector(`input[name=ax-cs][value=${adifCfg.utf8 ? "utf8" : "ascii"}]`).checked = true;
   const close = () => { bg.remove(); if (prev && prev.focus) prev.focus(); };
+  const split = () => !!$("ax-split")?.checked;
+  const okText = () => { $("ax-ok").textContent = t(split() ? "adif.save.split" : "adif.save"); };
+  $("ax-split")?.addEventListener("change", () => { adifCfg.split = split(); adifSave(); okText(); });
+  okText();
   const ownName = () => cur.startsWith("own:") ? cur.slice(4) : null;
   const chosen = () => cur === "full" ? null : cur === "act" ? ADIF_ACTIVATION : own[ownName()] || [];
   const drawList = () => {
@@ -2215,13 +2225,19 @@ async function openAdifExport() {
     busy = true; $("ax-ok").disabled = true; $("ax-msg").textContent = t("adif.saving");
     let r;
     const set = $("ax-set").selectedOptions[0]?.textContent || "";
-    try { r = await api("adif_export", { uuids, fields, utf8: !!adifCfg.utf8, name: adifFileName(sc.qs), dir: adifCfg.dir || null, set }); }
-    catch (e) { busy = false; $("ax-ok").disabled = false; $("ax-msg").textContent = t("adif.err", { err: String(e) }); return; }
+    const now = new Date();
+    const parts = calls.map(c => ({ name: adifFileName(byCall.get(c), now), uuids: byCall.get(c).map(q => q.uuid) }));
+    try {
+      r = split() ? await api("adif_export_split", { parts, fields, utf8: !!adifCfg.utf8, dir: adifCfg.dir || null, set })
+        : await api("adif_export", { uuids, fields, utf8: !!adifCfg.utf8, name: adifFileName(sc.qs, now), dir: adifCfg.dir || null, set });
+    } catch (e) { busy = false; $("ax-ok").disabled = false; $("ax-msg").textContent = t("adif.err", { err: String(e) }); return; }
     busy = false; $("ax-ok").disabled = false;
-    if (!r) { $("ax-msg").textContent = ""; return; }   // the "Save as" window was cancelled — the dialog stays
-    adifCfg.dir = r.path.replace(/[\/\\][^\/\\]*$/, ""); adifSave();
+    if (!r) { $("ax-msg").textContent = ""; return; }   // the system window was cancelled — the dialog stays
+    adifCfg.dir = r.dir || r.path.replace(/[\/\\][^\/\\]*$/, ""); adifSave();
     close();
-    uiDialog({ title: t("adif.done.title"), message: t("adif.done", { n: r.count, path: r.path }), cancel: null });
+    const message = r.files ? t("adif.done.split", { dir: r.dir, list: r.files.map(f => t("adif.done.file", { n: f.count, name: f.name })).join("\n") })
+      : t("adif.done", { n: r.count, path: r.path });
+    uiDialog({ title: t("adif.done.title"), message, cancel: null });
   };
   $("ax-ok").addEventListener("click", go);
   $("ax-cancel").addEventListener("click", close);

@@ -216,6 +216,20 @@
   "adif.cs.ascii": "Bez polskich liter (ASCII) — zgodnie ze standardem ADIF, przyjmie każdy program",
   "adif.cs.utf8": "Z polskimi literami (UTF-8) — dla programów, które to obsługują (np. Wavelog, QLog)",
   "adif.save": "Zapisz plik…",
+  "adif.save.split": "Wybierz katalog i zapisz pliki…",
+  "adif.split": {
+    "one": "Osobny plik dla każdego znaku stacji ({n} znak: {calls})",
+    "few": "Osobny plik dla każdego znaku stacji ({n} znaki: {calls})",
+    "many": "Osobny plik dla każdego znaku stacji ({n} znaków: {calls})",
+    "other": "Osobny plik dla każdego znaku stacji ({n} znaku: {calls})"
+  },
+  "adif.done.split": "Zapisano w katalogu {dir}:\n{list}",
+  "adif.done.file": {
+    "one": "{name} — {n} łączność",
+    "few": "{name} — {n} łączności",
+    "many": "{name} — {n} łączności",
+    "other": "{name} — {n} łączności"
+  },
   "adif.saving": "Przygotowuję plik…",
   "adif.nofields": "Zaznacz co najmniej jedno pole.",
   "adif.err": "Eksport nie udał się: {err}",

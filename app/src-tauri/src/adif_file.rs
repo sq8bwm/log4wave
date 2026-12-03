@@ -234,6 +234,30 @@ pub fn field_counts(conn: &Connection, uuids: &[String]) -> Result<Vec<(String, 
     Ok(v)
 }
 
+/// Split export: the texts (file name, text, record count) into the folder. A name with a path is cut to the file name;
+/// if any of the files is already there, nothing is written. Returns (path, name, count) for each file.
+pub fn write_parts(folder: &std::path::Path, parts: Vec<(String, String, usize)>) -> Result<Vec<(std::path::PathBuf, String, usize)>, String> {
+    let mut out = Vec::new();
+    for (name, text, n) in parts {
+        let base = std::path::Path::new(&name).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+        if base.is_empty() || out.iter().any(|(_, b, _): &(String, String, usize)| *b == base) {
+            return Err(tr!("bad or repeated file name: {name}", "zła albo powtórzona nazwa pliku: {name}"));
+        }
+        out.push((text, base, n));
+    }
+    let taken: Vec<&str> = out.iter().filter(|(_, b, _)| folder.join(b).exists()).map(|(_, b, _)| b.as_str()).collect();
+    if !taken.is_empty() {
+        return Err(tr!("these files already exist, nothing was written: {}", "te pliki już istnieją, niczego nie zapisano: {}", taken.join(", ")));
+    }
+    let mut done = Vec::new();
+    for (text, base, n) in out {
+        let path = folder.join(&base);
+        std::fs::write(&path, text.as_bytes()).map_err(|e| tr!("writing {}: {e}", "zapis {}: {e}", path.display()))?;
+        done.push((path, base, n));
+    }
+    Ok(done)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,5 +328,25 @@ mod tests {
         let (i, j) = (names.iter().position(|n| *n == "NOTES").unwrap_or(0), names.iter().position(|n| *n == "CQZ").unwrap());
         assert!(!names.contains(&"NOTES") || i < j);
         assert!(names.contains(&"MY_CITY") && !names.contains(&"MY_CITY_INTL"));
+    }
+
+    #[test]
+    fn split_files_without_overwriting() {
+        let d = std::env::temp_dir().join(format!("log4wave-test-adif-split-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let parts = |a: &str| vec![(format!("../{a}"), "x".to_string(), 1), ("SN0LPU_1.adi".to_string(), "y".to_string(), 2)];
+        let r = write_parts(&d, parts("SQ8BWM_1.adi")).unwrap();
+        assert_eq!(r.iter().map(|x| (x.1.as_str(), x.2)).collect::<Vec<_>>(), [("SQ8BWM_1.adi", 1), ("SN0LPU_1.adi", 2)]);
+        assert_eq!(std::fs::read_to_string(d.join("SQ8BWM_1.adi")).unwrap(), "x");   // "../" cut off — written in the folder
+        // one of the files is already there — nothing is written, not even the new one
+        let e = write_parts(&d, parts("SQ8BWM_2.adi")).unwrap_err();
+        assert!(e.contains("SN0LPU_1.adi") && !e.contains("SQ8BWM_2.adi"), "{e}");
+        assert!(!d.join("SQ8BWM_2.adi").exists());
+        assert!(write_parts(&d, vec![("a.adi".into(), "".into(), 0), ("x/a.adi".into(), "".into(), 0)]).is_err());
+        assert!(!d.join("a.adi").exists());
+        for f in ["SQ8BWM_1.adi", "SN0LPU_1.adi"] {
+            std::fs::remove_file(d.join(f)).unwrap();
+        }
+        std::fs::remove_dir(&d).unwrap();
     }
 }

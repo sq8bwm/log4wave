@@ -195,8 +195,10 @@ every 30 days); status and the „Refresh catalogs now” button — **⚙ → G
 (Ctrl+A — all visible ones) or just search, e.g. for a park number — the **„ADIF (n) ↓”** button appears above the log
 (also in the right-click menu). Choose **all fields**, **activation** (only the fields an activation log needs) or your
 **own set** of fields. By default the file has no national characters, as the ADIF standard requires; with them
-(UTF-8) — for programs that support it (e.g. Wavelog). For one activation on one day the suggested name is
-`CALL@REFERENCE YYYYMMDD.adi`.
+(UTF-8) — for programs that support it (e.g. Wavelog). The suggested name has the station callsign, the QSO date, the
+number of QSOs and the export time (UTC), e.g. `SQ8BWM@PL-0371_20261119_6-QSO_20261203-1015.adi` for one activation on
+one day. When the export has several station callsigns (e.g. your own and a club one), you can save **a separate file
+for each callsign** — the program then asks for a folder and never overwrites a file that is already there.
 
 **Import** — QSOs logged in another program, e.g. Ham2K PoLo on a phone: the **„Import ADIF…”** button above the log.
 Before anything is saved, the dialog shows how many QSOs are new, how many are already in the log (they are skipped) and

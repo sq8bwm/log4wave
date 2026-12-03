@@ -192,6 +192,51 @@ async fn adif_export(
     Ok(Some(serde_json::json!({"path": path.display().to_string(), "count": n})))
 }
 
+/// One file of a split export: its name and its QSOs.
+#[derive(serde::Deserialize)]
+struct AdifPart {
+    name: String,
+    uuids: Vec<String>,
+}
+
+/// ADIF export to separate files (one per station callsign) in a folder chosen in the system window. Files that already
+/// exist are not overwritten — then nothing is written. None — the window was cancelled; otherwise the folder and the
+/// files with their record counts.
+#[tauri::command]
+async fn adif_export_split(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    parts: Vec<AdifPart>,
+    fields: Option<Vec<String>>,
+    utf8: bool,
+    dir: Option<String>,
+    set: Option<String>,
+) -> Result<Option<serde_json::Value>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let want: Option<std::collections::HashSet<String>> = fields.map(|f| f.into_iter().map(|x| x.to_uppercase()).collect());
+    let mut texts = Vec::new();
+    {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        for p in parts {
+            let (text, n) = adif_file::export(&conn, &p.uuids, want.as_ref(), utf8, env!("CARGO_PKG_VERSION"), set.as_deref().unwrap_or(""))?;
+            texts.push((p.name, text, n));
+        }
+    }
+    let mut d = app.dialog().file();
+    if let Some(dir) = dir.filter(|d| std::path::Path::new(d).is_dir()).or_else(|| dirs::document_dir().map(|p| p.display().to_string())) {
+        d = d.set_directory(dir);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || d.blocking_pick_folder()).await.map_err(|e| e.to_string())?;
+    let Some(fp) = picked else { return Ok(None) };
+    let folder = fp.into_path().map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    for (path, name, n) in adif_file::write_parts(&folder, texts)? {
+        eprintln!("ADIF export: {n} QSOs -> {}", path.display());
+        files.push(serde_json::json!({"path": path.display().to_string(), "name": name, "count": n}));
+    }
+    Ok(Some(serde_json::json!({"dir": folder.display().to_string(), "files": files})))
+}
+
 /// ADIF import: a file chosen in the system "Open" window (`dir` — the folder it opens in). None — cancelled.
 #[tauri::command]
 async fn adif_import_pick(app: tauri::AppHandle, dir: Option<String>) -> Result<Option<String>, String> {
@@ -1500,6 +1545,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             adif_fields,
             adif_export,
+            adif_export_split,
             adif_import_pick,
             adif_import,
             update_check,

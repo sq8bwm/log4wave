@@ -207,6 +207,16 @@
   "adif.cs.ascii": "Without national characters (ASCII) — as the ADIF standard requires, every program accepts it",
   "adif.cs.utf8": "With national characters (UTF-8) — for programs that support it (e.g. Wavelog, QLog)",
   "adif.save": "Save file…",
+  "adif.save.split": "Choose a folder and save the files…",
+  "adif.split": {
+    "one": "A separate file for each station callsign ({n} callsign: {calls})",
+    "other": "A separate file for each station callsign ({n} callsigns: {calls})"
+  },
+  "adif.done.split": "Saved in the folder {dir}:\n{list}",
+  "adif.done.file": {
+    "one": "{name} — {n} QSO",
+    "other": "{name} — {n} QSOs"
+  },
   "adif.saving": "Preparing the file…",
   "adif.nofields": "Check at least one field.",
   "adif.err": "Export failed: {err}",
