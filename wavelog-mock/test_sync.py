@@ -240,6 +240,28 @@ try:
     states = dict(map(tuple, rep["states"]))
     ok(states.get("u-push-1") == "ok" and states.get(R[1]) == "conflict" and not rep["interrupted"], f"states for the window: {len(states)} QSOs")
 
+    print("ADIF import (e.g. from PoLo) and the upload:")
+    def adi(name, *recs):
+        f = os.path.join(T, name)
+        tag = lambda k, v: f"<{k}:{len(v)}>{v} "
+        with open(f, "w") as fh:
+            fh.write("test\n<ADIF_VER:5>3.1.5 <PROGRAMID:4>test <EOH>\n" + "".join(
+                "".join(tag(k, v) for k, v in r.items()) + "<EOR>\n" for r in recs))
+        return f
+    rec = lambda call, t: {"CALL": call, "QSO_DATE": "20261121", "TIME_ON": t, "BAND": "20m", "FREQ": "14.2", "MODE": "SSB",
+                           "RST_SENT": "59", "RST_RCVD": "59", "STATION_CALLSIGN": "SQ8BWM", "MY_GRIDSQUARE": HOME}
+    run("--adif-import", adi("polo.adi", rec("TE5TIA", "100000"), rec("TE5TIB", "100500")))
+    run("--adif-import", adi("polo-off.adi", rec("TE5TIC", "101000")), "--no-wavelog")
+    imp = dict(q("SELECT call, sync_state FROM qso WHERE call IN ('TE5TIA', 'TE5TIB', 'TE5TIC') AND deleted_at IS NULL"))
+    ok(imp == {"TE5TIA": "send", "TE5TIB": "send", "TE5TIC": "off"}, f"imported: with Wavelog \"send\", without — \"off\" {imp}")
+    rep = push()
+    remote = {x["id"]: x for x in mock("/__test/state")["qsos"]}
+    imp = q("SELECT call, sync_state, wavelog_id FROM qso WHERE call IN ('TE5TIA', 'TE5TIB', 'TE5TIC') AND deleted_at IS NULL ORDER BY call")
+    ok([(c_, s_) for c_, s_, _ in imp] == [("TE5TIA", "synced"), ("TE5TIB", "synced"), ("TE5TIC", "off")]
+       and all(i_ in remote for c_, s_, i_ in imp if c_ != "TE5TIC") and imp[2][2] is None, f"upload: the two sent at once, the third stays local {imp}")
+    run("--adif-import", adi("polo-again.adi", rec("TE5TIA", "100000")))
+    ok(q("SELECT count(*) FROM qso WHERE call = 'TE5TIA' AND deleted_at IS NULL")[0][0] == 1, "the same file again — a duplicate, nothing added")
+
     print("no network:")
     dump = mock("/__test/state")
     srv.terminate(); srv.wait(5)

@@ -631,9 +631,12 @@ pub fn run(conn: &Connection, bytes: &[u8], opts: &Opts, write: bool) -> Result<
         let g = |k: &str| r.get(&format!("{k}_intl")).or_else(|| r.get(k)).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
         let dxcc: Option<i64> = r.get("dxcc").and_then(|d| d.trim().parse().ok());
         let notes = g("notes");
+        // "send to Wavelog": the "send" decision — a new QSO from an import ("local") would not go on its own
+        // (db::sendable_source: only the window and WSJT-X)
         tx.execute(
-            "UPDATE qso SET adif_extra = ?2, notes = ?3, notes_ascii = ?4, country = ?5, dxcc = ?6 WHERE uuid = ?1",
-            rusqlite::params![uuid, Value::Object(extra).to_string(), notes, notes.as_deref().and_then(to_ascii), g("country"), dxcc],
+            "UPDATE qso SET adif_extra = ?2, notes = ?3, notes_ascii = ?4, country = ?5, dxcc = ?6,
+                            sync_state = CASE WHEN ?7 AND sync_state = 'local' THEN 'send' ELSE sync_state END WHERE uuid = ?1",
+            rusqlite::params![uuid, Value::Object(extra).to_string(), notes, notes.as_deref().and_then(to_ascii), g("country"), dxcc, wavelog],
         )
         .map_err(|e| e.to_string())?;
         // the QSO keeps the file's locator when it agrees with the location's (KO11EG41 in the location KO11EG, or KO11EG in
@@ -765,6 +768,13 @@ mod tests {
         // the same file again — everything is a duplicate
         let p = run(&c, file.as_bytes(), &Opts::default(), true).unwrap();
         assert_eq!((p.new, p.dups, p.added), (0, 3, 0));
+        // with "send to Wavelog" (the default) — the "send" decision, so the upload takes them (sync.rs: push)
+        c.execute("UPDATE qso SET deleted_at = '2026-12-03T00:00:00Z'", []).unwrap();
+        let p = run(&c, file.as_bytes(), &Opts::default(), true).unwrap();
+        assert_eq!(p.added, 3, "deleted QSOs are not duplicates: {p:?}");
+        let states: Vec<String> = c.prepare("SELECT DISTINCT sync_state FROM qso WHERE deleted_at IS NULL").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect();
+        assert_eq!(states, ["send"]);
         assert!(p.groups.iter().all(|g| g.location.is_some()), "the WWFF location now exists and is matched: {:?}", p.groups);
     }
 }
