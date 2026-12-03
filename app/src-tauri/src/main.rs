@@ -171,13 +171,14 @@ async fn adif_export(
     utf8: bool,
     name: String,
     dir: Option<String>,
+    set: Option<String>,
 ) -> Result<Option<serde_json::Value>, String> {
     use tauri_plugin_dialog::DialogExt;
     let want: Option<std::collections::HashSet<String>> = fields.map(|f| f.into_iter().map(|x| x.to_uppercase()).collect());
     // the text first, while the database lock is held for a moment; the window may stay open for a long time
     let (text, n) = {
         let conn = state.db.lock().map_err(|e| e.to_string())?;
-        adif_file::export(&conn, &uuids, want.as_ref(), utf8, env!("CARGO_PKG_VERSION"))?
+        adif_file::export(&conn, &uuids, want.as_ref(), utf8, env!("CARGO_PKG_VERSION"), set.as_deref().unwrap_or(""))?
     };
     let mut d = app.dialog().file().set_file_name(&name).add_filter("ADIF", &["adi", "adif"]);
     if let Some(dir) = dir.filter(|d| std::path::Path::new(d).is_dir()).or_else(|| dirs::document_dir().map(|p| p.display().to_string())) {
@@ -905,7 +906,7 @@ fn main() {
                 .prepare("SELECT uuid FROM qso WHERE deleted_at IS NULL AND (?1 IS NULL OR upper(station_callsign) = ?1) ORDER BY start_utc")
                 .map_err(|e| e.to_string())?;
             let ids: Vec<String> = st.query_map([station], |r| r.get(0)).map_err(|e| e.to_string())?.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
-            let (text, n) = adif_file::export(&c, &ids, None, args.iter().any(|a| a == "--utf8"), env!("CARGO_PKG_VERSION"))?;
+            let (text, n) = adif_file::export(&c, &ids, None, args.iter().any(|a| a == "--utf8"), env!("CARGO_PKG_VERSION"), "all fields")?;
             std::fs::write(&out, text).map_err(|e| e.to_string())?;
             Ok(n)
         })();

@@ -2120,17 +2120,18 @@ function adifScope() {
   if (hlSearch) return { qs: filtered.slice(), kind: "filter" };
   return null;
 }
-// file name: "SP0PYL@SPFF-0123 20261203.adi" for one callsign, one activation reference and one day (WWFF's convention),
-// otherwise the callsign (or "log4wave") and the dates
-function adifFileName(qs) {
-  const day = q => String(q.start_time || "").slice(0, 10).replace(/-/g, "");
+// file name without spaces, with the export time (UTC) — "SQ8BWM@PL-0371_2026-11-19_6-QSO_2026-12-03_10-15-02.adi" for one
+// callsign, one activation reference and one day; otherwise the callsign (several — "log4wave") and the dates
+function adifFileName(qs, now = new Date()) {
+  const day = q => String(q.start_time || "").slice(0, 10);
   const calls = [...new Set(qs.map(q => String(q.st || "").toUpperCase()))];
   const ref = q => q.my_pota || q.my_wwff || q.my_sota || q.my_sig_info || "";
   const refs = [...new Set(qs.map(ref))], days = [...new Set(qs.map(day))].sort();
-  const when = days.length === 1 ? days[0] : `${days[0]}-${days.at(-1)}`;
+  const when = days.length === 1 ? days[0] : `${days[0]}_${days.at(-1)}`;
   const who = calls.length === 1 ? calls[0] : "log4wave";
-  const name = calls.length === 1 && refs.length === 1 && refs[0] && days.length === 1 ? `${who}@${refs[0].toUpperCase()} ${when}` : `${who} ${when}`;
-  return name.replace(/[\/\\:*?"<>|]/g, "-") + ".adi";
+  const head = calls.length === 1 && refs.length === 1 && refs[0] && days.length === 1 ? `${who}@${refs[0].toUpperCase()}` : who;
+  const made = now.toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-");
+  return `${head}_${when}_${qs.length}-QSO_${made}`.replace(/[\/\\:*?"<>|\s]+/g, "-") + ".adi";
 }
 async function openAdifExport() {
   const sc = adifScope(); if (!sc || !sc.qs.length) return;
@@ -2212,7 +2213,8 @@ async function openAdifExport() {
     if (fields && !fields.length) { $("ax-msg").textContent = t("adif.nofields"); return; }
     busy = true; $("ax-ok").disabled = true; $("ax-msg").textContent = t("adif.saving");
     let r;
-    try { r = await api("adif_export", { uuids, fields, utf8: !!adifCfg.utf8, name: adifFileName(sc.qs), dir: adifCfg.dir || null }); }
+    const set = $("ax-set").selectedOptions[0]?.textContent || "";
+    try { r = await api("adif_export", { uuids, fields, utf8: !!adifCfg.utf8, name: adifFileName(sc.qs), dir: adifCfg.dir || null, set }); }
     catch (e) { busy = false; $("ax-ok").disabled = false; $("ax-msg").textContent = t("adif.err", { err: String(e) }); return; }
     busy = false; $("ax-ok").disabled = false;
     if (!r) { $("ax-msg").textContent = ""; return; }   // the "Save as" window was cancelled — the dialog stays

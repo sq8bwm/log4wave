@@ -13,8 +13,9 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 /// Fields taken from the QSO's columns, in the order they are written; the fields from `adif_extra` follow, alphabetically.
+/// Date, time and call first — the file is easier to read by eye (as RadioDyplom's and most loggers' exports).
 pub const COLUMN_FIELDS: &[&str] = &[
-    "CALL", "QSO_DATE", "TIME_ON", "QSO_DATE_OFF", "TIME_OFF", "BAND", "FREQ", "MODE", "SUBMODE", "RST_SENT", "RST_RCVD",
+    "QSO_DATE", "TIME_ON", "CALL", "QSO_DATE_OFF", "TIME_OFF", "BAND", "FREQ", "MODE", "SUBMODE", "RST_SENT", "RST_RCVD",
     "TX_PWR", "STATION_CALLSIGN", "OPERATOR", "MY_GRIDSQUARE", "NAME", "QTH", "GRIDSQUARE", "COUNTRY", "DXCC", "POTA_REF",
     "WWFF_REF", "SOTA_REF", "IOTA", "SIG", "SIG_INFO", "MY_POTA_REF", "MY_WWFF_REF", "MY_SOTA_REF", "MY_SIG", "MY_SIG_INFO",
     "COMMENT", "NOTES",
@@ -84,9 +85,9 @@ pub fn qso_fields(conn: &Connection, uuid: &str, utf8: bool) -> Result<Option<Ve
     let (d_off, t_off) = if t[2].is_empty() { (String::new(), String::new()) } else { date_time(&t[2]) };
     let (mode, sub) = adif_pair(&t[4], &t[5]);
     let vals: Vec<(&str, String)> = vec![
-        ("CALL", t[0].to_uppercase()),
         ("QSO_DATE", d_on),
         ("TIME_ON", t_on),
+        ("CALL", t[0].to_uppercase()),
         ("QSO_DATE_OFF", d_off),
         ("TIME_OFF", t_off),
         ("BAND", t[3].to_lowercase()),
@@ -158,24 +159,39 @@ fn push_field(out: &mut String, name: &str, v: &str) {
     out.push_str(&format!("<{name}:{}>{v} ", v.chars().count()));
 }
 
-/// File header (comment line, ADIF version, program, creation time) up to `<EOH>`.
-pub fn header(version: &str) -> String {
-    let mut h = String::from("Log4Wave ADIF export\n");
-    push_field(&mut h, "ADIF_VER", "3.1.5");
-    push_field(&mut h, "PROGRAMID", "Log4Wave");
-    push_field(&mut h, "PROGRAMVERSION", version);
-    push_field(&mut h, "CREATED_TIMESTAMP", &chrono::Utc::now().format("%Y%m%d %H%M%S").to_string());
-    h.push_str("<EOH>\n");
+/// File header: a readable description (program, time, what is in the file), then the header fields one per line,
+/// `<EOH>` and an empty line. `set` — the field set's name from the window ("all fields", "activation…").
+fn header(version: &str, n: usize, calls: &[String], days: (&str, &str), set: &str, utf8: bool) -> String {
+    let now = chrono::Utc::now();
+    let day = |d: &str| if d.len() == 8 { format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]) } else { d.to_string() };
+    let period = if days.0 == days.1 { day(days.0) } else { format!("{} - {}", day(days.0), day(days.1)) };
+    let mut lines = vec![
+        format!("ADIF export from Log4Wave {version}"),
+        format!("File generated on {} UTC", now.format("%Y-%m-%d at %H:%M:%S")),
+        format!("QSOs: {n}, station {}, {period}", calls.join(", ")),
+    ];
+    if !set.trim().is_empty() {
+        lines.push(format!("Fields: {}", set.trim()));
+    }
+    lines.push(if utf8 { "Characters: UTF-8 (national characters kept)".into() } else { "Characters: ASCII (as the ADIF standard requires)".into() });
+    let mut h: String = lines.iter().map(|l| format!("{}\n", to_ascii(l).unwrap_or_else(|| l.clone()))).collect();
+    for (k, v) in [("ADIF_VER", "3.1.5".to_string()), ("PROGRAMID", "Log4Wave".into()), ("PROGRAMVERSION", version.into()),
+        ("CREATED_TIMESTAMP", now.format("%Y%m%d %H%M%S").to_string())] {
+        h.push_str(&format!("<{k}:{}>{v}\n", v.chars().count()));
+    }
+    h.push_str("<EOH>\n\n");
     h
 }
 
-/// The whole file: header and one record per line. `fields` — only these (upper-case names); None — all.
-/// Returns the text and the number of records (deleted / missing QSOs are skipped).
-pub fn export(conn: &Connection, uuids: &[String], fields: Option<&HashSet<String>>, utf8: bool, version: &str) -> Result<(String, usize), String> {
-    let mut s = header(version);
+/// The whole file: header and one record per line. `fields` — only these (upper-case names); None — all. `set` — the
+/// field set's name for the header. Returns the text and the number of records (deleted / missing QSOs are skipped).
+pub fn export(conn: &Connection, uuids: &[String], fields: Option<&HashSet<String>>, utf8: bool, version: &str, set: &str) -> Result<(String, usize), String> {
+    let mut body = String::new();
     let mut n = 0;
+    let (mut calls, mut first, mut last): (Vec<String>, String, String) = (Vec::new(), String::new(), String::new());
     for u in uuids {
         let Some(f) = qso_fields(conn, u, utf8)? else { continue };
+        let get = |k: &str| f.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone()).unwrap_or_default();
         let mut rec = String::new();
         for (k, v) in f.iter().filter(|(k, _)| fields.map_or(true, |w| w.contains(k))) {
             push_field(&mut rec, k, v);
@@ -183,11 +199,22 @@ pub fn export(conn: &Connection, uuids: &[String], fields: Option<&HashSet<Strin
         if rec.is_empty() {
             continue;
         }
-        s.push_str(&rec);
-        s.push_str("<EOR>\n");
+        body.push_str(&rec);
+        body.push_str("<EOR>\n");
         n += 1;
+        let (st, d) = (get("STATION_CALLSIGN"), get("QSO_DATE"));
+        if !st.is_empty() && !calls.contains(&st) {
+            calls.push(st);
+        }
+        if !d.is_empty() && (first.is_empty() || d < first) {
+            first = d.clone();
+        }
+        if d > last {
+            last = d;
+        }
     }
-    Ok((s, n))
+    calls.sort();
+    Ok((header(version, n, &calls, (&first, &last), set, utf8) + &body, n))
 }
 
 /// Fields that the chosen QSOs have, with the number of QSOs having each — for the field chooser. Column fields in
@@ -232,9 +259,13 @@ mod tests {
     fn export_ascii_and_utf8() {
         let c = db();
         let ids = vec!["a".to_string(), "gone".to_string(), "missing".to_string()];
-        let (s, n) = export(&c, &ids, None, false, "0.1.2").unwrap();
+        let (s, n) = export(&c, &ids, None, false, "0.1.2", "all fields").unwrap();
         assert_eq!(n, 1, "deleted and missing QSOs are skipped");
-        assert!(s.starts_with("Log4Wave ADIF export\n<ADIF_VER:5>3.1.5 <PROGRAMID:8>Log4Wave <PROGRAMVERSION:5>0.1.2 "));
+        let head = s.split("<EOH>").next().unwrap();
+        assert!(head.starts_with("ADIF export from Log4Wave 0.1.2\nFile generated on "), "{head}");
+        assert!(head.contains("\nQSOs: 1, station SQ8BWM, 2026-12-03\nFields: all fields\nCharacters: ASCII"), "{head}");
+        assert!(head.contains("\n<ADIF_VER:5>3.1.5\n<PROGRAMID:8>Log4Wave\n<PROGRAMVERSION:5>0.1.2\n<CREATED_TIMESTAMP:15>"), "{head}");
+        assert!(s.contains("<EOH>\n\n<QSO_DATE:8>20261203 <TIME_ON:6>101507 <CALL:6>SP9XYZ "), "date, time, call first: {s}");
         let rec = s.lines().find(|l| l.contains("<EOR>")).unwrap();
         for f in ["<CALL:6>SP9XYZ ", "<QSO_DATE:8>20261203 ", "<TIME_ON:6>101507 ", "<TIME_OFF:6>101600 ", "<BAND:3>20m ",
             "<FREQ:7>14.2855 ", "<MODE:3>SSB ", "<SUBMODE:3>USB ", "<TX_PWR:2>10 ", "<STATION_CALLSIGN:6>SQ8BWM ", "<NAME:5>Pawel ",
@@ -243,20 +274,20 @@ mod tests {
         }
         assert!(rec.is_ascii());
         assert!(!rec.contains("OPERATOR") && !rec.contains("_INTL") && !rec.contains("QLOG"), "{rec}");
-        let (s, _) = export(&c, &ids, None, true, "0.1.2").unwrap();
+        let (s, _) = export(&c, &ids, None, true, "0.1.2", "").unwrap();
         for f in ["<NAME:5>Paweł ", "<QTH:4>Łódź ", "<MY_CITY:6>Kraków "] {
             assert!(s.contains(f), "missing {f} in {s}");
         }
         // only the chosen fields
         let want: HashSet<String> = ["CALL", "QSO_DATE", "MY_SIG_INFO"].iter().map(|s| s.to_string()).collect();
-        let (s, _) = export(&c, &ids, Some(&want), false, "0.1.2").unwrap();
-        assert!(s.ends_with("<CALL:6>SP9XYZ <QSO_DATE:8>20261203 <MY_SIG_INFO:9>LLPL-0451 <EOR>\n"), "{s}");
+        let (s, _) = export(&c, &ids, Some(&want), false, "0.1.2", "").unwrap();
+        assert!(s.ends_with("<QSO_DATE:8>20261203 <CALL:6>SP9XYZ <MY_SIG_INFO:9>LLPL-0451 <EOR>\n"), "{s}");
     }
 
     #[test]
     fn round_trip_through_the_parser() {
         let c = db();
-        let (s, _) = export(&c, &["a".to_string()], None, true, "0.1.2").unwrap();
+        let (s, _) = export(&c, &["a".to_string()], None, true, "0.1.2", "").unwrap();
         let recs = crate::wsjtx::parse_adif(&s);
         assert_eq!(recs.len(), 1);
         assert_eq!(recs[0]["qth"], "Łódź");
@@ -268,7 +299,7 @@ mod tests {
     fn counts_for_the_chooser() {
         let c = db();
         let v = field_counts(&c, &["a".to_string(), "gone".to_string()]).unwrap();
-        assert_eq!(v[0], ("CALL".to_string(), 1));
+        assert_eq!(v[0], ("QSO_DATE".to_string(), 1));
         let names: Vec<&str> = v.iter().map(|x| x.0.as_str()).collect();
         let (i, j) = (names.iter().position(|n| *n == "NOTES").unwrap_or(0), names.iter().position(|n| *n == "CQZ").unwrap());
         assert!(!names.contains(&"NOTES") || i < j);
