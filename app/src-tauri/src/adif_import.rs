@@ -213,6 +213,15 @@ pub fn merge_split(recs: Vec<Rec>) -> (Vec<Rec>, usize) {
 }
 
 /// References as the logger keeps them: SIG POTA/WWFF/SOTA → their own fields, SIG IOTA → IOTA, LLOTA_REF → SIG LLOTA.
+/// LLOTA reference in the current form: "PL-0137" (PoLo before 2026, older logs) → "LLPL-0137" — the program adds "LL" to
+/// the country code (llota.app rules). Anything else (already with "LL", other shapes) stays as it is.
+fn llota_ref(s: &str) -> String {
+    let v = s.trim().to_uppercase();
+    let ok = v.split_once('-').is_some_and(|(c, n)| (1..=3).contains(&c.len()) && c.chars().all(|x| x.is_ascii_alphanumeric())
+        && !n.is_empty() && n.chars().all(|x| x.is_ascii_digit()));
+    if ok && !v.starts_with("LL") { format!("LL{v}") } else { s.trim().to_string() }
+}
+
 pub fn normalize(r: &mut Rec) {
     for side in ["", "my_"] {
         let sig = r.get(&format!("{side}sig")).map(|s| s.trim().to_uppercase()).unwrap_or_default();
@@ -243,6 +252,15 @@ pub fn normalize(r: &mut Rec) {
             }
             if free || same {
                 r.remove(&ll);
+            } else {
+                let fixed: Vec<String> = list.split(',').map(llota_ref).collect();
+                r.insert(ll, fixed.join(","));
+            }
+        }
+        if r.get(&format!("{side}sig")).is_some_and(|s| s.trim().eq_ignore_ascii_case("LLOTA")) {
+            let k = format!("{side}sig_info");
+            if let Some(v) = r.get(&k).map(|v| llota_ref(v)) {
+                r.insert(k, v);
             }
         }
     }
@@ -677,6 +695,15 @@ mod tests {
         assert_eq!((r["my_sig"].as_str(), r["my_sig_info"].as_str()), ("LLOTA", "LLPL-0451"));
         assert_eq!(r["wwff_ref"], "SPFF-0026");
         assert!(!r.contains_key("my_llota_ref") && !r.contains_key("sig"));
+        // PoLo 26.2 (May 2026): references without "LL" — completed as on llota.app
+        let mut r = rec(&[("my_sig", "LLOTA"), ("my_sig_info", "PL-0137"), ("my_llota_ref", "PL-0137"), ("sig", "llota"), ("sig_info", "es-0033")]);
+        normalize(&mut r);
+        assert_eq!((r["my_sig_info"].as_str(), r["sig_info"].as_str()), ("LLPL-0137", "LLES-0033"));
+        assert!(!r.contains_key("my_llota_ref"));
+        let mut r = rec(&[("my_sig", "GMA"), ("my_sig_info", "X-1"), ("my_llota_ref", "PL-0137"), ("sig", "LLOTA"), ("sig_info", "LLPL-0451")]);
+        normalize(&mut r);
+        assert_eq!((r["my_sig_info"].as_str(), r["my_llota_ref"].as_str(), r["sig_info"].as_str()), ("X-1", "LLPL-0137", "LLPL-0451"));
+        assert_eq!(llota_ref("PL0621"), "PL0621");
     }
 
     #[test]
