@@ -26,8 +26,9 @@ function fake(cfg) {
         location: (o.locations || {})[`${st}|KO01XH12|PL-0371||||`] ?? (st === "SQ8BWM" ? 6 : null), name: "Aktywacja POTA PL-0371",
         choices: st === "SQ8BWM" ? [[5, "Dom"], [6, "Aktywacja POTA PL-0371"]] : [[7, "Dom"]] }];
     groups[0].location = groups[0].location === 0 ? null : groups[0].location;
-    return { encoding: "UTF-8", program: "Ham2K Portable Logger 25.12", rows: 4, merged: 1, groups, new: 2, dups: 1, errors: 0,
-      ex_new: ["20261203 10:15 SP9AAA 20m SSB [" + st + "]", "20261203 10:20 SP9BBB 20m SSB [" + st + "]"], ex_dup: ["20261203 10:30 SP9CCC 20m SSB [" + st + "]"], ex_err: [],
+    return { encoding: "UTF-8", program: "Ham2K Portable Logger 25.12", rows: 4, merged: 1, groups,
+      new: F.allDup && st === "SQ8BWM" ? 0 : 2, dups: 1, errors: 0,
+      ex_new: F.allDup && st === "SQ8BWM" ? [] : ["20261203 10:15 SP9AAA 20m SSB [" + st + "]", "20261203 10:20 SP9BBB 20m SSB [" + st + "]"], ex_dup: ["20261203 10:30 SP9CCC 20m SSB [" + st + "]"], ex_err: [],
       fields: [["CALL", 4], ["COMMENT", 2], ["MY_SIG", 4], ["NAME", 1]], added: o.write ? 2 : 0, locations_created: [] };
   };
   const h = {
@@ -119,6 +120,24 @@ console.log("import (Polish):");
   const r = await p.evaluateHandle(() => document.querySelector("#rows tr")); await r.click({ button: "right" }); await sleep(150);
   ok(await p.evaluate(() => [...document.querySelectorAll("#ctxmenu div")].some(x => x.textContent === "Import ADIF…")), "\"Import ADIF…\" in the right-click menu");
   await p.keyboard.press("Escape");
+  ok(errors.length === 0, `page errors: ${errors.join(" | ") || "none"}`);
+  await p.close();
+}
+
+console.log("nothing new in the file:");
+{
+  const { p, errors } = await open();
+  await p.evaluate(() => { window.FAKE.allDup = true; });
+  await p.click("#adifimpbtn"); await sleep(300);
+  let d = await p.evaluate(() => ({ ok: $("ai-ok").hidden, cancel: $("ai-cancel").textContent, sum: $("ai-sum").textContent }));
+  ok(d.ok && d.cancel === "Zamknij" && /Nowe: 0/.test(d.sum), `only duplicates — no Import button, "${d.cancel}"`);
+  await p.focus("#ai-comment"); await p.keyboard.press("Enter"); await sleep(200);
+  ok(!(await calls(p, "adif_import")).some(c => c.write), "Enter does not import");
+  await p.select("#ai-st", "SQ8BWA"); await sleep(600);
+  d = await p.evaluate(() => ({ ok: !$("ai-ok").hidden && !$("ai-ok").disabled && $("ai-ok").textContent, cancel: $("ai-cancel").textContent }));
+  ok(d.ok === "Importuj (2)" && d.cancel === "Anuluj", `another station callsign gives new QSOs — "${d.ok}" back, "${d.cancel}"`);
+  await p.click("#ai-cancel"); await sleep(100);
+  ok(!(await p.$("#adifimp")), "closed");
   ok(errors.length === 0, `page errors: ${errors.join(" | ") || "none"}`);
   await p.close();
 }

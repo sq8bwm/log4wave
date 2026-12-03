@@ -2318,7 +2318,10 @@ async function openAdifImport() {
     drawGroups();
     $("ai-ex").textContent = [list(t("adif.imp.ex.new", { n: p.new }), p.ex_new, p.new), list(t("adif.imp.ex.dup", { n: p.dups }), p.ex_dup, p.dups),
       list(t("adif.imp.ex.err", { n: p.errors }), p.ex_err, p.errors)].filter(Boolean).join("\n\n");
-    $("ai-ok").textContent = t("adif.imp.go", { n: p.new }); $("ai-ok").disabled = !p.new || busy;
+    // nothing new — no Import button (it would do nothing); "Cancel" becomes "Close". A change of the station callsign or
+    // of the fields may give new QSOs — then the button is back.
+    $("ai-ok").textContent = t("adif.imp.go", { n: p.new }); $("ai-ok").disabled = !p.new || busy; $("ai-ok").hidden = !p.new;
+    $("ai-cancel").textContent = t(p.new ? "dialog.cancel" : "dialog.close");
   };
   const replan = async () => {
     const my = ++gen;
