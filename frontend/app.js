@@ -2000,6 +2000,10 @@ function showSelBar() {
   const mc = moveCall();
   $("movebtn").hidden = !APP || !mc; $("movebtn").textContent = t("move.btn", { n: sel.size }); $("movebtn").title = t("ctx.move", { n: sel.size });
   $("bulkbtn").title = t("ctx.bulk", { n: sel.size });
+  // ADIF export: the selected QSOs, or the visible ones while searching the log (not while typing a callsign in the form)
+  const ax = adifScope();
+  $("adifbtn").hidden = !APP || !ax || !ax.qs.length;
+  if (ax) { $("adifbtn").textContent = t("adif.btn", { n: ax.qs.length }); $("adifbtn").title = t(ax.kind === "sel" ? "adif.btn.title.sel" : "adif.btn.title.filter"); }
   $("dxspotbtn").hidden = !APP || sel.size !== 1 || !(typeof dxc !== "undefined" && dxc.connected);
   $("dxspotbtn").textContent = t("dxc.spot.btn"); $("dxspotbtn").title = t("dxc.spot.sel.title");
 }
@@ -2100,6 +2104,133 @@ async function openMove() {
   check();
 }
 $("movebtn").addEventListener("click", openMove);
+
+// ---------- ADIF export ----------
+// From the selected QSOs or — with nothing selected and a search in the log — from the visible ones. Field sets: all fields,
+// activation (what POTA / WWFF / SOTA / LLOTA activation logs need) and own sets of chosen fields, stored under a name.
+// The file is written by the backend (adif_file.rs) to a place chosen in the system "Save as" window.
+const ADIF_ACTIVATION = ["CALL", "QSO_DATE", "TIME_ON", "BAND", "FREQ", "MODE", "SUBMODE", "RST_SENT", "RST_RCVD", "TX_PWR",
+  "STATION_CALLSIGN", "OPERATOR", "MY_GRIDSQUARE", "MY_POTA_REF", "MY_WWFF_REF", "MY_SOTA_REF", "MY_SIG", "MY_SIG_INFO",
+  "POTA_REF", "WWFF_REF", "SOTA_REF", "SIG", "SIG_INFO"];
+let adifCfg = (() => { try { return JSON.parse(localStorage.getItem("log4wave-adif-export") || "{}"); } catch (e) { return {}; } })();
+const adifSave = () => localStorage.setItem("log4wave-adif-export", JSON.stringify(adifCfg));
+function adifScope() {
+  if (sel.size) return { qs: log.filter(q => sel.has(q._id)), kind: "sel" };
+  if (hlSearch) return { qs: filtered.slice(), kind: "filter" };
+  return null;
+}
+// file name: "SP0PYL@SPFF-0123 20261203.adi" for one callsign, one activation reference and one day (WWFF's convention),
+// otherwise the callsign (or "log4wave") and the dates
+function adifFileName(qs) {
+  const day = q => String(q.start_time || "").slice(0, 10).replace(/-/g, "");
+  const calls = [...new Set(qs.map(q => String(q.st || "").toUpperCase()))];
+  const ref = q => q.my_pota || q.my_wwff || q.my_sota || q.my_sig_info || "";
+  const refs = [...new Set(qs.map(ref))], days = [...new Set(qs.map(day))].sort();
+  const when = days.length === 1 ? days[0] : `${days[0]}-${days.at(-1)}`;
+  const who = calls.length === 1 ? calls[0] : "log4wave";
+  const name = calls.length === 1 && refs.length === 1 && refs[0] && days.length === 1 ? `${who}@${refs[0].toUpperCase()} ${when}` : `${who} ${when}`;
+  return name.replace(/[\/\\:*?"<>|]/g, "-") + ".adi";
+}
+async function openAdifExport() {
+  const sc = adifScope(); if (!sc || !sc.qs.length) return;
+  const uuids = sc.qs.map(q => q.uuid).filter(Boolean), n = uuids.length;
+  const own = adifCfg.own || {};
+  let cur = adifCfg.set && (adifCfg.set === "full" || adifCfg.set === "act" || own[adifCfg.set.slice(4)]) ? adifCfg.set : "full";
+  let counts = null;   // fields of these QSOs with counts — loaded when an own set is shown
+  const bg = document.createElement("div");
+  bg.id = "adifdlg"; bg.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:60";
+  const opts = () => [["full", t("adif.set.full")], ["act", t("adif.set.act")], ...Object.keys(own).sort().map(k => ["own:" + k, t("adif.set.own", { name: k })]),
+    ["new", t("adif.set.new")]].map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+  bg.innerHTML = `<div class="box" style="width:680px;max-height:90vh;display:grid;gap:8px;grid-template-rows:auto">
+    <h3 style="margin:0">${esc(t("adif.title", { n }))}</h3>
+    <div class="note">${esc(sc.kind === "sel" ? t("adif.scope.sel") : t("adif.scope.filter", { s: hlSearch }))}</div>
+    <div style="display:flex;gap:8px;align-items:center"><label style="flex-direction:row;align-items:center;gap:6px">${esc(t("adif.set"))}
+      <select id="ax-set">${opts()}</select></label><button id="ax-del" hidden>${esc(t("adif.set.del"))}</button></div>
+    <div class="note" id="ax-note"></div>
+    <div id="ax-fields" hidden style="border:1px solid var(--line);padding:6px;max-height:40vh;overflow:auto">
+      <div style="display:flex;gap:6px;margin-bottom:4px"><button id="ax-all">${esc(t("adif.fields.all"))}</button><button id="ax-none">${esc(t("adif.fields.none"))}</button>
+        <span class="note" style="align-self:center">${esc(t("adif.fields.note"))}</span></div>
+      <div id="ax-list" style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px 10px;font-family:var(--font-mono)"></div></div>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="ax-cs" value="ascii" style="width:auto"> ${esc(t("adif.cs.ascii"))}</label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="ax-cs" value="utf8" style="width:auto"> ${esc(t("adif.cs.utf8"))}</label>
+    <div class="note" id="ax-msg" style="color:var(--warn)"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button id="ax-cancel">${esc(t("dialog.cancel"))}</button><button id="ax-ok" style="border-color:var(--accent)">${esc(t("adif.save"))}</button></div></div>`;
+  const prev = document.activeElement;
+  document.body.appendChild(bg);
+  bg.querySelector(`input[name=ax-cs][value=${adifCfg.utf8 ? "utf8" : "ascii"}]`).checked = true;
+  const close = () => { bg.remove(); if (prev && prev.focus) prev.focus(); };
+  const ownName = () => cur.startsWith("own:") ? cur.slice(4) : null;
+  const chosen = () => cur === "full" ? null : cur === "act" ? ADIF_ACTIVATION : own[ownName()] || [];
+  const drawList = () => {
+    const set = new Set(own[ownName()] || []);
+    const all = [...counts.map(c => c[0]), ...[...set].filter(f => !counts.some(c => c[0] === f))];
+    const cnt = Object.fromEntries(counts);
+    $("ax-list").innerHTML = all.map(f => `<label style="flex-direction:row;align-items:center;gap:4px;white-space:nowrap" title="${esc(f)}">
+      <input type="checkbox" data-axf="${esc(f)}" style="width:auto"${set.has(f) ? " checked" : ""}> ${esc(f)} <span class="note">${cnt[f] || 0}</span></label>`).join("");
+  };
+  const show = async () => {
+    $("ax-set").value = cur;
+    $("ax-del").hidden = !ownName();
+    $("ax-fields").hidden = !ownName();
+    $("ax-msg").textContent = "";
+    $("ax-note").textContent = cur === "full" ? t("adif.set.full.note") : cur === "act" ? t("adif.set.act.note", { fields: ADIF_ACTIVATION.join(", ") }) : "";
+    if (!ownName()) return;
+    if (!counts) {
+      $("ax-list").textContent = t("adif.fields.loading");
+      try { counts = await api("adif_fields", { uuids }); } catch (e) { $("ax-list").textContent = String(e); return; }
+    }
+    drawList();
+  };
+  const storeOwn = () => {
+    own[ownName()] = [...$("ax-list").querySelectorAll("input[data-axf]:checked")].map(x => x.dataset.axf);
+    adifCfg.own = own; adifSave();
+  };
+  $("ax-set").addEventListener("change", async () => {
+    const v = $("ax-set").value;
+    if (v === "new") {
+      const name = ((await uiDialog({ title: t("adif.set.new.title"), input: "" })) || "").trim();
+      if (name) { own[name] = own[name] || ADIF_ACTIVATION.slice(); adifCfg.own = own; adifSave(); cur = "own:" + name; $("ax-set").innerHTML = opts(); }
+    } else cur = v;
+    adifCfg.set = cur; adifSave(); show();
+  });
+  $("ax-del").addEventListener("click", async () => {
+    const name = ownName(); if (!name) return;
+    if (!(await uiDialog({ title: t("adif.set.del.title", { name }), ok: t("adif.set.del"), danger: true }))) return;
+    delete own[name]; adifCfg.own = own; cur = "full"; adifCfg.set = cur; adifSave(); $("ax-set").innerHTML = opts(); show();
+    $("ax-set").focus();   // the button had the focus and is hidden now — Esc and Enter must still reach the dialog
+  });
+  $("ax-list").addEventListener("change", storeOwn);
+  $("ax-all").addEventListener("click", () => { $("ax-list").querySelectorAll("input[data-axf]").forEach(x => { x.checked = true; }); storeOwn(); });
+  $("ax-none").addEventListener("click", () => { $("ax-list").querySelectorAll("input[data-axf]").forEach(x => { x.checked = false; }); storeOwn(); });
+  bg.querySelectorAll("input[name=ax-cs]").forEach(x => x.addEventListener("change", () => { adifCfg.utf8 = x.value === "utf8" && x.checked; adifSave(); }));
+  let busy = false;
+  const go = async () => {
+    if (busy) return;
+    const fields = chosen();
+    if (fields && !fields.length) { $("ax-msg").textContent = t("adif.nofields"); return; }
+    busy = true; $("ax-ok").disabled = true; $("ax-msg").textContent = t("adif.saving");
+    let r;
+    try { r = await api("adif_export", { uuids, fields, utf8: !!adifCfg.utf8, name: adifFileName(sc.qs), dir: adifCfg.dir || null }); }
+    catch (e) { busy = false; $("ax-ok").disabled = false; $("ax-msg").textContent = t("adif.err", { err: String(e) }); return; }
+    busy = false; $("ax-ok").disabled = false;
+    if (!r) { $("ax-msg").textContent = ""; return; }   // the "Save as" window was cancelled — the dialog stays
+    adifCfg.dir = r.path.replace(/[\/\\][^\/\\]*$/, ""); adifSave();
+    close();
+    uiDialog({ title: t("adif.done.title"), message: t("adif.done", { n: r.count, path: r.path }), cancel: null });
+  };
+  $("ax-ok").addEventListener("click", go);
+  $("ax-cancel").addEventListener("click", close);
+  bg.addEventListener("click", e => e.stopPropagation());
+  bg.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    if (e.key === "Enter" && e.target.tagName !== "BUTTON" && e.target.tagName !== "SELECT") { e.preventDefault(); go(); }
+  });
+  $("ax-set").focus();
+  show();
+}
+$("adifbtn").addEventListener("click", openAdifExport);
 
 // ---------- bulk edit ----------
 const BULK_FIELDS = [["st", "field.st"], ["band", "field.band"], ["emis", "field.mode"], ["rs", "field.rs"],
@@ -2284,6 +2415,7 @@ document.addEventListener("contextmenu", e => {
   else items.push([t("ctx.bulk", { n }), openBulk]);
   if (!$("movebtn").hidden) items.push([t("ctx.move", { n }), openMove]);
   if (!$("udpbtn").hidden) items.push([t("ctx.udp", { n }), () => $("udpbtn").click()]);
+  if (APP) items.push([t("ctx.adif", { n }), openAdifExport]);
   if (!$("dxspotbtn").hidden) items.push([t("ctx.spot"), () => $("dxspotbtn").click()]);
   items.push("-");
   items.push([one ? t("ctx.copy.call", { call: one.callsign }) : t("ctx.copy.calls", { n }), () => copyText(qs.map(q => q.callsign).join("\n"))]);

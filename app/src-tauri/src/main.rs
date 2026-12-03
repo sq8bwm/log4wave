@@ -25,6 +25,7 @@
 #[macro_use]
 mod tr; // first: the tr! macro is used by the modules below
 mod adif;
+mod adif_file;
 mod cat;
 mod cty;
 mod db;
@@ -149,6 +150,44 @@ fn udp_out_auto(on: bool) {
         eprintln!("UDP: sending new QSOs {}", if on { "resumed" } else { "paused" });
     }
     udp_out::set_auto(on);
+}
+
+/// ADIF export, field chooser: fields the chosen QSOs have, with counts.
+#[tauri::command]
+async fn adif_fields(state: tauri::State<'_, AppState>, uuids: Vec<String>) -> Result<Vec<(String, usize)>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    adif_file::field_counts(&conn, &uuids)
+}
+
+/// ADIF export to a file chosen in the system "Save as" window. `fields` — only these (None: all); `dir` — the folder
+/// the window opens in (the last one used). None — the window was cancelled; otherwise the path and the record count.
+#[tauri::command]
+async fn adif_export(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    uuids: Vec<String>,
+    fields: Option<Vec<String>>,
+    utf8: bool,
+    name: String,
+    dir: Option<String>,
+) -> Result<Option<serde_json::Value>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let want: Option<std::collections::HashSet<String>> = fields.map(|f| f.into_iter().map(|x| x.to_uppercase()).collect());
+    // the text first, while the database lock is held for a moment; the window may stay open for a long time
+    let (text, n) = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        adif_file::export(&conn, &uuids, want.as_ref(), utf8, env!("CARGO_PKG_VERSION"))?
+    };
+    let mut d = app.dialog().file().set_file_name(&name).add_filter("ADIF", &["adi", "adif"]);
+    if let Some(dir) = dir.filter(|d| std::path::Path::new(d).is_dir()).or_else(|| dirs::document_dir().map(|p| p.display().to_string())) {
+        d = d.set_directory(dir);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || d.blocking_save_file()).await.map_err(|e| e.to_string())?;
+    let Some(fp) = picked else { return Ok(None) };
+    let path = fp.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, text.as_bytes()).map_err(|e| tr!("writing {}: {e}", "zapis {}: {e}", path.display()))?;
+    eprintln!("ADIF export: {n} QSOs -> {}", path.display());
+    Ok(Some(serde_json::json!({"path": path.display().to_string(), "count": n})))
 }
 
 /// UDP send targets (from the window settings).
@@ -801,6 +840,28 @@ fn main() {
         return;
     }
     // password store test: write, read, delete a test entry (touches nothing else)
+    if let Some(out) = arg_value(&args, "--adif-export") {
+        // all QSOs (or --station CALL) to an ADIF file; --utf8 — with Polish letters; never overwrites
+        let r = (|| -> Result<usize, String> {
+            if std::path::Path::new(&out).exists() {
+                return Err(format!("{out} already exists"));
+            }
+            let c = db::open(&db_path)?;
+            let station = arg_value(&args, "--station").map(|s| s.to_uppercase());
+            let mut st = c
+                .prepare("SELECT uuid FROM qso WHERE deleted_at IS NULL AND (?1 IS NULL OR upper(station_callsign) = ?1) ORDER BY start_utc")
+                .map_err(|e| e.to_string())?;
+            let ids: Vec<String> = st.query_map([station], |r| r.get(0)).map_err(|e| e.to_string())?.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+            let (text, n) = adif_file::export(&c, &ids, None, args.iter().any(|a| a == "--utf8"), env!("CARGO_PKG_VERSION"))?;
+            std::fs::write(&out, text).map_err(|e| e.to_string())?;
+            Ok(n)
+        })();
+        match r {
+            Ok(n) => println!("exported {n} QSOs to {out}"),
+            Err(e) => { eprintln!("error: {e}"); std::process::exit(1); }
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--test-secrets") {
         let user = "test:usun-mnie";
         let r = secrets::set(user, "wartosc-probna-123")
@@ -1309,6 +1370,7 @@ fn main() {
     let win_file = window::path(&db_path);
     let win_file_save = win_file.clone();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             db: Mutex::new(conn),
             db_path: db_path.clone(),
@@ -1382,6 +1444,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            adif_fields,
+            adif_export,
             update_check,
             add_location,
             startup_status,

@@ -30,6 +30,8 @@ dirs = "5"
 # Wavelog HTTP client (blocking, TLS via rustls — no dependency on OpenSSL)
 ureq = { version = "2", features = ["json"] }
 # Wavelog tokens in the system password store (Linux: Secret Service / GNOME Keyring; macOS / Windows: native)
+# native "Save as" / "Open" windows for ADIF files (called from Rust only — no window permissions)
+tauri-plugin-dialog = "2"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
 
 # Windows: stderr of the GUI program to log4wave.log (SetStdHandle); version from Cargo.lock — already in Tauri deps
