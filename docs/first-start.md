@@ -189,6 +189,22 @@ a landscape park). A locator given in the spot takes precedence, and whatever yo
 The program downloads the catalogs by itself about 20 seconds after the first start (about 70 MB in total, then once
 every 30 days); status and the „Refresh catalogs now” button — **⚙ → General**.
 
+## 8. ADIF export and import
+
+**Export** — for sending an activation log (POTA, WWFF, SOTA, LLOTA) or for another program. Select QSOs in the log
+(Ctrl+A — all visible ones) or just search, e.g. for a park number — the **„ADIF (n) ↓”** button appears above the log
+(also in the right-click menu). Choose **all fields**, **activation** (only the fields an activation log needs) or your
+**own set** of fields. By default the file has no national characters, as the ADIF standard requires; with them
+(UTF-8) — for programs that support it (e.g. Wavelog). For one activation on one day the suggested name is
+`CALL@REFERENCE YYYYMMDD.adi`.
+
+**Import** — QSOs logged in another program, e.g. Ham2K PoLo on a phone: the **„Import ADIF…”** button above the log.
+Before anything is saved, the dialog shows how many QSOs are new, how many are already in the log (they are skipped) and
+which location each group goes to — an existing one, or a new one made from the file's locator and references. You can
+change the station callsign for all QSOs, append something to the comment, set any field (always, only when empty, or
+appended) and decide whether the QSOs go to Wavelog. QSOs Wavelog already has (e.g. sent from PoLo) are not duplicated —
+the program finds and links them.
+
 ## Reporting problems
 
 Describe what you did and what happened; attach `log4wave.log` (⚙ → About → „📂 Show log and data”; the program's

@@ -960,7 +960,7 @@ fn opt(s: &Option<String>) -> Option<&str> {
     s.as_deref().map(str::trim).filter(|v| !v.is_empty())
 }
 
-fn check(q: &QsoIn) -> Result<(String, Option<String>), String> {
+pub(crate) fn check(q: &QsoIn) -> Result<(String, Option<String>), String> {
     if q.callsign.trim().is_empty() {
         return Err(tr!("missing the contacted station's callsign", "brak znaku korespondenta"));
     }

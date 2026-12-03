@@ -2000,6 +2000,7 @@ function showSelBar() {
   const mc = moveCall();
   $("movebtn").hidden = !APP || !mc; $("movebtn").textContent = t("move.btn", { n: sel.size }); $("movebtn").title = t("ctx.move", { n: sel.size });
   $("bulkbtn").title = t("ctx.bulk", { n: sel.size });
+  $("adifimpbtn").hidden = !APP;   // import — always (no selection needed); not in the browser mock-up
   // ADIF export: the selected QSOs, or the visible ones while searching the log (not while typing a callsign in the form)
   const ax = adifScope();
   $("adifbtn").hidden = !APP || !ax || !ax.qs.length;
@@ -2232,6 +2233,118 @@ async function openAdifExport() {
 }
 $("adifbtn").addEventListener("click", openAdifExport);
 
+// ---------- ADIF import ----------
+// A file from another program (e.g. Ham2K PoLo on a phone): first the plan from the backend (adif_import.rs — nothing is
+// written), then the import. In the dialog: the station callsign for all QSOs, the location of each group of QSOs
+// (existing, or a new one made from the file's locator and references), field overrides (always / only when empty /
+// append), "append to comment", and whether to send to Wavelog. Every change asks the backend for a new plan.
+const ADIF_IMPORT_FIELDS = ["COMMENT", "NOTES", "OPERATOR", "TX_PWR", "MY_GRIDSQUARE", "MY_POTA_REF", "MY_WWFF_REF", "MY_SOTA_REF", "MY_SIG",
+  "MY_SIG_INFO", "RST_SENT", "RST_RCVD", "BAND", "MODE", "NAME", "QTH"];
+async function openAdifImport() {
+  if (!APP) return;
+  let path;
+  try { path = await api("adif_import_pick", { dir: adifCfg.importDir || null }); } catch (e) { uiDialog({ title: t("adif.imp.title", { file: "" }), message: String(e), cancel: null }); return; }
+  if (!path) return;
+  adifCfg.importDir = path.replace(/[\/\\][^\/\\]*$/, ""); adifSave();
+  const file = path.replace(/^.*[\/\\]/, "");
+  const st = { station: "", comment: "", overrides: [], locations: {}, wavelog: true };
+  let plan = null, gen = 0, busy = false;
+  const bg = document.createElement("div");
+  bg.id = "adifimp"; bg.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:60";
+  bg.innerHTML = `<div class="box" style="width:820px;max-height:92vh;overflow:auto;display:grid;gap:8px">
+    <h3 style="margin:0">${esc(t("adif.imp.title", { file }))}</h3>
+    <div class="note" id="ai-sum">${esc(t("adif.imp.reading"))}</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <label style="flex-direction:row;align-items:center;gap:6px">${esc(t("adif.imp.station"))} <select id="ai-st"></select></label>
+      <label style="flex-direction:row;align-items:center;gap:6px;flex:1">${esc(t("adif.imp.comment"))} <input id="ai-comment" spellcheck="false" style="flex:1"></label></div>
+    <div id="ai-groups"></div>
+    <div><div class="meta">${esc(t("adif.imp.fields"))}</div><div id="ai-ov" style="display:grid;gap:4px"></div>
+      <button id="ai-addov" style="margin-top:4px">${esc(t("adif.imp.fields.add"))}</button></div>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="ai-wl" style="width:auto" checked> ${esc(t("adif.imp.wavelog"))}</label>
+    <div class="note" id="ai-ex" style="white-space:pre-line"></div>
+    <div class="note" id="ai-msg" style="color:var(--warn)"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button id="ai-cancel">${esc(t("dialog.cancel"))}</button><button id="ai-ok" style="border-color:var(--accent)" disabled>${esc(t("adif.imp.go", { n: 0 }))}</button></div></div>`;
+  const prev = document.activeElement;
+  document.body.appendChild(bg);
+  $("ai-st").innerHTML = `<option value="">${esc(t("adif.imp.station.file"))}</option>` + PROFILES.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
+  const close = () => { gen++; bg.remove(); if (prev && prev.focus) prev.focus(); };
+  const opts = () => ({ overrides: [...(st.station ? [{ field: "STATION_CALLSIGN", value: st.station, mode: "always" }] : []),
+    ...st.overrides.filter(o => o.field && (o.value || o.mode === "always")), ...(st.comment.trim() ? [{ field: "COMMENT", value: st.comment.trim(), mode: "append" }] : [])],
+    locations: st.locations, wavelog: st.wavelog });
+  const list = (title, items, more) => items.length ? `${title}\n` + items.map(x => "  " + x).join("\n") + (more > items.length ? "\n  " + t("sync.r.more", { n: more - items.length }) : "") : "";
+  const drawGroups = () => {
+    const gs = plan.groups;
+    $("ai-groups").innerHTML = !gs.length ? "" : `<div class="meta">${esc(t("adif.imp.locs"))}</div><table class="log" style="width:100%"><tbody>${gs.map((g, i) => `<tr>
+      <td style="white-space:nowrap">${esc(g.callsign || "?")}</td><td>${esc([g.grid, ...g.refs].filter(Boolean).join(" · ") || "—")}</td>
+      <td style="text-align:right">${g.n}</td><td><select data-aig="${i}" style="width:100%">
+        ${g.matched === null ? `<option value="0">${esc(t("adif.imp.loc.new", { name: g.refs.length ? "Aktywacja " + g.refs.join(" · ") : g.grid || "bez lokatora" }))}</option>` : ""}
+        ${g.choices.map(([id, n]) => `<option value="${id}">${esc(n)}${id === g.matched ? " " + esc(t("adif.imp.loc.match")) : ""}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table>`;
+    gs.forEach((g, i) => { bg.querySelector(`select[data-aig="${i}"]`).value = String(g.location ?? 0); });
+  };
+  const drawOv = () => {
+    const names = [...new Set([...ADIF_IMPORT_FIELDS, ...(plan ? plan.fields.map(f => f[0]) : [])])].filter(f => !["STATION_CALLSIGN", "CALL", "QSO_DATE", "TIME_ON"].includes(f)).sort();
+    $("ai-ov").innerHTML = st.overrides.map((o, i) => `<div style="display:flex;gap:6px;align-items:center">
+      <select data-aio="${i}" data-k="field" style="font-family:var(--font-mono)">${names.map(n => `<option${n === o.field ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+      <input data-aio="${i}" data-k="value" value="${esc(o.value)}" spellcheck="false" style="flex:1">
+      <select data-aio="${i}" data-k="mode">${["always", "empty", "append"].map(m => `<option value="${m}"${m === o.mode ? " selected" : ""}>${esc({ always: t("adif.imp.mode.always"), empty: t("adif.imp.mode.empty"), append: t("adif.imp.mode.append") }[m])}</option>`).join("")}</select>
+      <button data-aiodel="${i}" title="${esc(t("adif.imp.fields.del"))}">✕</button></div>`).join("");
+  };
+  const draw = () => {
+    const p = plan;
+    const prog = [p.program, p.encoding].filter(Boolean).join(", ");
+    $("ai-sum").textContent = t("adif.imp.sum", { n: p.rows, prog }) + (p.merged ? " " + t("adif.imp.merged", { n: p.merged }) : "") + "\n" +
+      t("adif.imp.counts", { n: p.new, d: p.dups, e: p.errors });
+    $("ai-sum").style.whiteSpace = "pre-line";
+    drawGroups();
+    $("ai-ex").textContent = [list(t("adif.imp.ex.new", { n: p.new }), p.ex_new, p.new), list(t("adif.imp.ex.dup", { n: p.dups }), p.ex_dup, p.dups),
+      list(t("adif.imp.ex.err", { n: p.errors }), p.ex_err, p.errors)].filter(Boolean).join("\n\n");
+    $("ai-ok").textContent = t("adif.imp.go", { n: p.new }); $("ai-ok").disabled = !p.new || busy;
+  };
+  const replan = async () => {
+    const my = ++gen;
+    $("ai-ok").disabled = true; $("ai-msg").textContent = plan ? t("adif.imp.checking") : "";
+    let p;
+    try { p = await api("adif_import", { path, opts: opts(), write: false }); }
+    catch (e) { if (my === gen) { $("ai-msg").textContent = String(e); if (!plan) $("ai-sum").textContent = String(e); } return; }
+    if (my !== gen) return;
+    const first = !plan;
+    plan = p; $("ai-msg").textContent = ""; draw(); if (first) drawOv();
+  };
+  let timer = null;
+  const later = () => { clearTimeout(timer); timer = setTimeout(replan, 350); };
+  $("ai-st").addEventListener("change", () => { st.station = $("ai-st").value; st.locations = {}; replan(); });
+  $("ai-comment").addEventListener("input", () => { st.comment = $("ai-comment").value; later(); });
+  $("ai-wl").addEventListener("change", () => { st.wavelog = $("ai-wl").checked; });
+  $("ai-groups").addEventListener("change", e => { const i = e.target.dataset.aig; if (i === undefined) return; st.locations[plan.groups[i].key] = Number(e.target.value); replan(); });
+  $("ai-addov").addEventListener("click", () => { st.overrides.push({ field: "OPERATOR", value: "", mode: "empty" }); drawOv(); bg.querySelector(`input[data-aio="${st.overrides.length - 1}"]`).focus(); });
+  const ovChange = e => { const i = e.target.dataset.aio; if (i === undefined) return; st.overrides[i][e.target.dataset.k] = e.target.value; st.locations = {}; later(); };
+  $("ai-ov").addEventListener("input", ovChange); $("ai-ov").addEventListener("change", ovChange);
+  $("ai-ov").addEventListener("click", e => { const i = e.target.dataset.aiodel; if (i === undefined) return; st.overrides.splice(Number(i), 1); drawOv(); replan(); });
+  const go = async () => {
+    if (!plan || !plan.new || busy) return;
+    busy = true; clearTimeout(timer); gen++; $("ai-ok").disabled = true; $("ai-msg").textContent = t("adif.imp.working");
+    let r;
+    try { r = await api("adif_import", { path, opts: opts(), write: true }); }
+    catch (e) { busy = false; $("ai-msg").textContent = t("adif.imp.err", { err: String(e) }); replan(); return; }
+    close();
+    try { await reloadFromDb(); } catch (e) { dbError(t("sync.reload.err"), e); }
+    if (st.wavelog) schedulePush(0);
+    uiDialog({ title: t("adif.imp.done.title"), cancel: null, message: t("adif.imp.done", { n: r.added, d: r.dups, e: r.errors }) +
+      (r.locations_created.length ? "\n\n" + t("adif.imp.done.locs") + "\n" + r.locations_created.map(x => "  " + x).join("\n") : "") });
+  };
+  $("ai-ok").addEventListener("click", go);
+  $("ai-cancel").addEventListener("click", close);
+  bg.addEventListener("click", e => e.stopPropagation());
+  bg.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+  });
+  $("ai-cancel").focus();
+  replan();
+}
+$("adifimpbtn").addEventListener("click", openAdifImport);
+
 // ---------- bulk edit ----------
 const BULK_FIELDS = [["st", "field.st"], ["band", "field.band"], ["emis", "field.mode"], ["rs", "field.rs"],
   ["rr", "field.rr"], ["name", "field.name"], ["qth", "field.qth"], ["grid", "field.grid"], ["refs", "field.refs"], ["comment", "field.comment"]];
@@ -2416,6 +2529,7 @@ document.addEventListener("contextmenu", e => {
   if (!$("movebtn").hidden) items.push([t("ctx.move", { n }), openMove]);
   if (!$("udpbtn").hidden) items.push([t("ctx.udp", { n }), () => $("udpbtn").click()]);
   if (APP) items.push([t("ctx.adif", { n }), openAdifExport]);
+  if (APP) items.push([t("ctx.adif.import"), openAdifImport]);
   if (!$("dxspotbtn").hidden) items.push([t("ctx.spot"), () => $("dxspotbtn").click()]);
   items.push("-");
   items.push([one ? t("ctx.copy.call", { call: one.callsign }) : t("ctx.copy.calls", { n }), () => copyText(qs.map(q => q.callsign).join("\n"))]);

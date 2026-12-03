@@ -34,6 +34,8 @@ English and Polish user interface.
 - **Map** (OpenStreetMap): my QTH, the other station and the great-circle path, spots, earlier QSOs, grey line;
   dark mode.
 - **Station info** from Wavelog (callbook: HamQTH, QRZ.com), DXCC country from cty.csv.
+- **ADIF**: export (selected or searched QSOs; all fields, activation fields or an own set) and import from other
+  programs (e.g. Ham2K PoLo) with a preview, duplicate detection and a choice of location.
 - **Data safety**: SQLite database, daily backups and a backup before every schema change, tokens in the system
   password store.
 - USB tuning knob (Linux only for now).

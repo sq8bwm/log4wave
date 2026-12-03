@@ -26,6 +26,7 @@
 mod tr; // first: the tr! macro is used by the modules below
 mod adif;
 mod adif_file;
+mod adif_import;
 mod cat;
 mod cty;
 mod db;
@@ -188,6 +189,29 @@ async fn adif_export(
     std::fs::write(&path, text.as_bytes()).map_err(|e| tr!("writing {}: {e}", "zapis {}: {e}", path.display()))?;
     eprintln!("ADIF export: {n} QSOs -> {}", path.display());
     Ok(Some(serde_json::json!({"path": path.display().to_string(), "count": n})))
+}
+
+/// ADIF import: a file chosen in the system "Open" window (`dir` — the folder it opens in). None — cancelled.
+#[tauri::command]
+async fn adif_import_pick(app: tauri::AppHandle, dir: Option<String>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut d = app.dialog().file().add_filter("ADIF", &["adi", "adif", "ADI", "ADIF"]);
+    if let Some(dir) = dir.filter(|d| std::path::Path::new(d).is_dir()).or_else(|| dirs::download_dir().map(|p| p.display().to_string())) {
+        d = d.set_directory(dir);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || d.blocking_pick_file()).await.map_err(|e| e.to_string())?;
+    match picked {
+        Some(fp) => Ok(Some(fp.into_path().map_err(|e| e.to_string())?.display().to_string())),
+        None => Ok(None),
+    }
+}
+
+/// ADIF import: the plan (`write` false — nothing is written) or the import itself (adif_import.rs).
+#[tauri::command]
+async fn adif_import(state: tauri::State<'_, AppState>, path: String, opts: adif_import::Opts, write: bool) -> Result<adif_import::Plan, String> {
+    let bytes = std::fs::read(&path).map_err(|e| tr!("reading {path}: {e}", "odczyt {path}: {e}"))?;
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    adif_import::run(&conn, &bytes, &opts, write)
 }
 
 /// UDP send targets (from the window settings).
@@ -840,6 +864,35 @@ fn main() {
         return;
     }
     // password store test: write, read, delete a test entry (touches nothing else)
+    if let Some(file) = arg_value(&args, "--adif-import") {
+        // plan (--dry-run) or import; --station CALL for all QSOs, --comment TEXT appended, --no-wavelog; --json — the plan as JSON
+        let r = (|| -> Result<adif_import::Plan, String> {
+            let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+            let c = db::open(&db_path)?;
+            let mut opts = adif_import::Opts { wavelog: Some(!args.iter().any(|a| a == "--no-wavelog")), ..Default::default() };
+            if let Some(st) = arg_value(&args, "--station") {
+                opts.overrides.push(adif_import::Override { field: "station_callsign".into(), value: st, mode: "always".into() });
+            }
+            if let Some(cm) = arg_value(&args, "--comment") {
+                opts.overrides.push(adif_import::Override { field: "comment".into(), value: cm, mode: "append".into() });
+            }
+            adif_import::run(&c, &bytes, &opts, !args.iter().any(|a| a == "--dry-run"))
+        })();
+        match r {
+            Ok(p) if args.iter().any(|a| a == "--json") => println!("{}", serde_json::to_string_pretty(&p).unwrap_or_default()),
+            Ok(p) => {
+                println!("rows {} (joined {}), new {}, duplicates {}, errors {}, added {}", p.rows, p.merged, p.new, p.dups, p.errors, p.added);
+                for g in &p.groups {
+                    println!("  {} {} {} — {} QSOs → {}{}", g.callsign, g.grid, g.refs.join(" "), g.n, g.name, if g.location.is_none() { " (new)" } else { "" });
+                }
+                for e in &p.ex_err {
+                    println!("  error: {e}");
+                }
+            }
+            Err(e) => { eprintln!("error: {e}"); std::process::exit(1); }
+        }
+        return;
+    }
     if let Some(out) = arg_value(&args, "--adif-export") {
         // all QSOs (or --station CALL) to an ADIF file; --utf8 — with Polish letters; never overwrites
         let r = (|| -> Result<usize, String> {
@@ -1446,6 +1499,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             adif_fields,
             adif_export,
+            adif_import_pick,
+            adif_import,
             update_check,
             add_location,
             startup_status,

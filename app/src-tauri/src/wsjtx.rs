@@ -203,7 +203,7 @@ pub fn parse_adif(s: &str) -> Vec<HashMap<String, String>> {
 
 // ---------------------------------------------------------------- saving QSOs
 
-fn iso(date: &str, time: &str) -> Option<String> {
+pub(crate) fn iso(date: &str, time: &str) -> Option<String> {
     let t = if time.len() == 4 { format!("{time}00") } else { time.to_string() };
     let dt = chrono::NaiveDateTime::parse_from_str(&format!("{date}{}", t.get(..6)?), "%Y%m%d%H%M%S").ok()?;
     Some(dt.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())

@@ -34,6 +34,8 @@ Polski i angielski interfejs.
 - **Mapa** (OpenStreetMap): moje QTH, korespondent i droga po kole wielkim, spoty, wcześniejsze łączności,
   szara strefa; tryb ciemny.
 - **Dane o korespondencie** z Waveloga (callbook: HamQTH, QRZ.com), kraj DXCC z tabeli cty.csv.
+- **ADIF**: eksport (zaznaczone albo wyszukane łączności; wszystkie pola, pola aktywacji albo własny zestaw) i import
+  z innych programów (np. Ham2K PoLo) z podglądem, wykrywaniem duplikatów i wyborem lokalizacji.
 - **Bezpieczeństwo danych**: baza SQLite, kopie dzienne i przed każdą zmianą schematu, tokeny w systemowym sejfie haseł.
 - Pokrętło USB do strojenia (na razie tylko Linux).
 

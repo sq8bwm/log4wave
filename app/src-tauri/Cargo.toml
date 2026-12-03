@@ -13,7 +13,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: numbers in adif_extra (e.g. DISTANCE) read back exactly — without it the last digit can change
+serde_json = { version = "1", features = ["float_roundtrip"] }
 # bundled: own copy of SQLite in the program — no dependency on the system version
 rusqlite = { version = "0.32", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }

@@ -188,6 +188,22 @@ krajobrazowego). Lokator podany w spocie ma pierwszeństwo, a to, co wpiszesz sa
 Katalogi program pobiera sam ok. 20 sekund po pierwszym uruchomieniu (razem ok. 70 MB, potem raz na 30 dni);
 stan i przycisk „Odśwież katalogi teraz” — **⚙ → Ogólne**.
 
+## 8. Eksport i import ADIF
+
+**Eksport** — do wysyłki logu aktywacji (POTA, WWFF, SOTA, LLOTA) albo do innego programu. Zaznacz łączności w logu
+(Ctrl+A — wszystkie widoczne) albo tylko wyszukaj, np. numer parku — nad logiem pojawi się przycisk **„ADIF (n) ↓”**
+(to samo w menu pod prawym przyciskiem). Do wyboru: **wszystkie pola**, **aktywacja** (tylko pola potrzebne w logu
+aktywacji) albo **własny zestaw** pól. Domyślnie plik jest bez polskich liter, jak wymaga standard ADIF; z polskimi
+literami (UTF-8) — dla programów, które to obsługują (np. Wavelog). Dla jednej aktywacji jednego dnia program proponuje
+nazwę `ZNAK@REFERENCJA RRRRMMDD.adi`.
+
+**Import** — łączności zalogowane w innym programie, np. w Ham2K PoLo na telefonie: przycisk **„Import ADIF…”** nad
+logiem. Zanim cokolwiek się zapisze, okno pokazuje, ile łączności jest nowych, ile już jest w logu (te zostaną
+pominięte) i do jakiej lokalizacji trafi każda grupa — istniejącej albo nowej, założonej z lokatora i referencji
+z pliku. Można zmienić znak stacji dla wszystkich łączności, dopisać coś do komentarza, ustawić dowolne pole (zawsze,
+tylko gdy puste albo dopisać na końcu) i zdecydować, czy łączności mają pójść do Waveloga. Łączności, które Wavelog już
+ma (np. wysłane z PoLo), nie zdublują się — program je odnajdzie i powiąże.
+
 ## Zgłaszanie uwag
 
 Opisz, co robiłeś i co się stało; dołącz plik `log4wave.log` (⚙ → O programie → „📂 Pokaż dziennik i dane”; dziennik
