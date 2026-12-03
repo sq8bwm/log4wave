@@ -33,9 +33,9 @@ function fake(cfg) {
   };
   const h = {
     system_locale: () => "pl-PL", list_fonts: () => ({ all: [], mono: [] }), js_log: () => null, set_ui_zoom: () => null, set_ui_lang: () => null,
-    list_locations: () => [{ id: 5, callsign: "SQ8BWM", name: "Dom", grid: "KO11BB", active: true, refs: [], qsos: 1 },
-      { id: 6, callsign: "SQ8BWM", name: "Aktywacja POTA PL-0371", grid: "KO01XH", active: false, refs: [["POTA", "PL-0371"]], qsos: 0 },
-      { id: 7, callsign: "SQ8BWA", name: "Dom", grid: "KO11BB", active: true, refs: [], qsos: 0 }],
+    list_locations: () => [{ id: 5, callsign: "SQ8BWM", name: "Dom", grid: "KO11BB", active: true, refs: [], qsos: F.locQsos?.[5] ?? 1 },
+      { id: 6, callsign: "SQ8BWM", name: "Aktywacja POTA PL-0371", grid: "KO01XH", active: false, refs: [["POTA", "PL-0371"]], qsos: F.locQsos?.[6] ?? 0 },
+      { id: 7, callsign: "SQ8BWA", name: "Dom", grid: "KO11BB", active: true, refs: [], qsos: F.locQsos?.[7] ?? 0 }],
     list_qsos: () => F.imported ? [q("n1", "SP9AAA", "2026-12-03T10:15:00.000Z"), q("n2", "SP9BBB", "2026-12-03T10:20:00.000Z"), q("h1", "SP9HOM", "2026-11-18T09:00:00.000Z")]
       : [q("h1", "SP9HOM", "2026-11-18T09:00:00.000Z")],
     list_accounts: () => [], sync_running: () => false, list_pending: () => [],
@@ -138,6 +138,23 @@ console.log("nothing new in the file:");
   ok(d.ok === "Importuj (2)" && d.cancel === "Anuluj", `another station callsign gives new QSOs — "${d.ok}" back, "${d.cancel}"`);
   await p.click("#ai-cancel"); await sleep(100);
   ok(!(await p.$("#adifimp")), "closed");
+  ok(errors.length === 0, `page errors: ${errors.join(" | ") || "none"}`);
+  await p.close();
+}
+
+console.log("QSO counts in Settings → Callsigns and locations:");
+{
+  const { p, errors } = await open();
+  const cells = () => p.evaluate(() => [...document.querySelectorAll("#setbg table.st tr")].slice(1).map(r => [...r.cells].map(c => c.textContent.trim())).map(c => c[1].replace(/^✎\s*/, "") + "=" + c[4]));
+  await p.evaluate(() => { window.FAKE.locQsos = { 5: 12345, 6: 2, 7: 0 }; setSec = "profiles"; openSettings(); }); await sleep(300);
+  const head = await p.evaluate(() => [...document.querySelectorAll("#setbg table.st tr:first-child th")].map(x => x.textContent));
+  let c = await cells();
+  ok(head.join("|") === "Znak|Lokalizacja|Lokator|Referencje|QSO|Wavelog", `columns: ${head.join(" | ")}`);
+  ok(c.some(x => /^Dom.*=12\s?345$/.test(x)) && c.some(x => /POTA PL-0371=2$/.test(x)) && c.some(x => /=0$/.test(x)), `counts: ${c.join(", ")}`);
+  await p.keyboard.press("Escape"); await sleep(100);
+  await p.evaluate(() => { window.FAKE.locQsos = { 5: 12345, 6: 0, 7: 0 }; openSettings(); }); await sleep(300);   // QSOs deleted meanwhile
+  c = await cells();
+  ok(c.some(x => /POTA PL-0371=0$/.test(x)), `reopened — fresh counts: ${c.join(", ")}`);
   ok(errors.length === 0, `page errors: ${errors.join(" | ") || "none"}`);
   await p.close();
 }

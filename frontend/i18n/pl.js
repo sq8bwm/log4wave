@@ -431,6 +431,7 @@
   "settings.prof.call": "Znak",
   "settings.prof.loc": "Lokalizacja",
   "settings.prof.plan": "Znaki i lokalizacje przychodzą z logu i ze stacji Waveloga; nowa lokalizacja — przyciskiem wyżej albo „+ nowa lokalizacja…” na pasku.",
+  "settings.prof.qsos.title": "Łączności w tej lokalizacji (bez usuniętych)",
   "radio.cat.off": "CAT wyłączony (⚙ → Radio) — wartości wpisywane ręcznie",
   "radio.mode.pick": "Kliknij — zmień emisję w radiu",
   "radio.mode.pktusb": "USB-D (dane, FT8)",

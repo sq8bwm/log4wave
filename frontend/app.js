@@ -2690,9 +2690,10 @@ function showSettings() {
         const hit = !modeFilter || [m, ...subs].some(x => x.includes(modeFilter.toUpperCase()));
         return `<div class="mrow" data-m="${esc(m)}"${hit ? "" : " hidden"}>${box(m)}<div class="chk">${subs.map(box).join("")}</div></div>`; }).join(""),
     profiles: () => `<h4>${esc(t("settings.sec.profiles"))}</h4><div style="margin:4px 0 8px"><button id="locnew2">${esc(t("loc.new"))}</button></div>
-      <table class="st"><tr><th>${esc(t("settings.prof.call"))}</th><th>${esc(t("settings.prof.loc"))}</th><th>${esc(t("field.grid"))}</th><th>${esc(t("field.refs"))}</th><th>Wavelog</th></tr>` +
-      (PROFILES.length ? "" : `<tr><td colspan="5" class="note">${esc(t("settings.prof.none"))}</td></tr>`) +
+      <table class="st"><tr><th>${esc(t("settings.prof.call"))}</th><th>${esc(t("settings.prof.loc"))}</th><th>${esc(t("field.grid"))}</th><th>${esc(t("field.refs"))}</th><th style="text-align:right">QSO</th><th>Wavelog</th></tr>` +
+      (PROFILES.length ? "" : `<tr><td colspan="6" class="note">${esc(t("settings.prof.none"))}</td></tr>`) +
       PROFILES.map(pr => (LOCATIONS[pr] || []).map((l, i) => `<tr><td>${i ? "" : `<b>${esc(pr)}</b>`}</td><td><button class="mini" data-locedit="${l.id}" data-call="${esc(pr)}" title="${esc(t("loc.edit"))}">✎</button> ${esc(locLabel(l))}${l.active ? " ★" : ""}</td><td>${esc(l.grid)}</td><td>${(l.refs || []).map(([p, r]) => tag({ prog: p, ref: r, ok: true })).join(" ")}</td>` +
+        `<td class="meta" style="text-align:right" title="${esc(t("settings.prof.qsos.title"))}">${l.qsos == null ? "" : esc(Number(l.qsos).toLocaleString(LANG))}</td>` +
         `<td class="meta"${l.note ? ` title="${esc(l.note)}" style="color:var(--warn)"` : ""}>${esc(locWlState(l))}${(n => n.length ? `<br><small>${esc(n.join(", "))}</small>` : "")(locWlAccounts(l))}</td></tr>`).join("")).join("") +
       `</table>` + opAssignHtml() + plan("settings.prof.plan"),
     cat: () => `<h4>${esc(t("settings.sec.cat"))}</h4><fieldset${APP ? "" : " disabled"}><legend>${esc(t("settings.cat.legend"))}</legend>
@@ -2807,8 +2808,10 @@ const lookupFields = () => { const v = JSON.parse(localStorage.getItem("log4wave
 const lookupCfg = () => Object.assign({ logStops: true, skipLog: true, cacheDays: 10, trigger: "pause", pauseMs: 700 }, JSON.parse(localStorage.getItem("log4wave-lookup-options") || "{}"));
 const saveLookupCfg = c => localStorage.setItem("log4wave-lookup-options", JSON.stringify(c));
 const saveLookup = o => { localStorage.setItem("log4wave-lookup-sources", JSON.stringify(o)); showSettings(); };
+// "Callsigns and locations": fresh QSO counts (deleting or importing QSOs does not reload the locations)
+const freshProfiles = () => { if (APP && setSec === "profiles") refreshLocations(); };
 function openSettings() {
-  showSettings(); $("setbg").hidden = false; $("setnav").querySelector(".on").focus();
+  showSettings(); $("setbg").hidden = false; $("setnav").querySelector(".on").focus(); freshProfiles();
   if (APP && accounts === null) api("list_accounts").then(a => { accounts = a; if (!$("setbg").hidden && setSec === "wavelog") showSettings(); }).catch(() => { accounts = []; });
 }
 const closeSettings = () => { $("setbg").hidden = true; $("call").focus(); };
@@ -2822,7 +2825,7 @@ function applyFormat(update) {
 $("setbtn").addEventListener("click", openSettings);
 $("setclose").addEventListener("click", closeSettings);
 $("setbg").addEventListener("click", e => { if (e.target === $("setbg")) closeSettings(); });   // a click outside the window closes it
-$("setnav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { setSec = b.dataset.sec; showSettings(); $("setnav").querySelector(".on").focus(); } });
+$("setnav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { setSec = b.dataset.sec; showSettings(); $("setnav").querySelector(".on").focus(); freshProfiles(); } });
 // a dialog above settings (uidlg, stdlg) closes itself — Escape must not close the settings underneath it
 document.addEventListener("keydown", e => { if (!$("setbg").hidden && e.key === "Escape" && !$("uidlg") && !$("stdlg") && !$("locdlg") && !$("movedlg")) { e.preventDefault(); e.stopImmediatePropagation(); closeSettings(); } }, true);
 $("setmenu").addEventListener("change", e => {

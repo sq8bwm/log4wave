@@ -407,6 +407,7 @@
   "settings.prof.call": "Callsign",
   "settings.prof.loc": "Location",
   "settings.prof.plan": "Callsigns and locations come from the log and from Wavelog stations; a new location — with the button above or “+ new location…” on the bar.",
+  "settings.prof.qsos.title": "QSOs at this location (deleted ones excluded)",
   "radio.cat.off": "CAT off (⚙ → Radio) — values entered manually",
   "radio.mode.pick": "Click — change the radio's mode",
   "radio.mode.pktusb": "USB-D (data, FT8)",
