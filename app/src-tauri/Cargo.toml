@@ -31,7 +31,7 @@ dirs = "5"
 ureq = { version = "2", features = ["json"] }
 # Wavelog tokens in the system password store (Linux: Secret Service / GNOME Keyring; macOS / Windows: native)
 # native "Save as" / "Open" windows for ADIF files (called from Rust only — no window permissions)
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "~2.8.4"   # 2.9 needs Tauri 2.13 (gtk-rs 0.19, webkit2gtk-rs 3) — that upgrade separately
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
 
 # Windows: stderr of the GUI program to log4wave.log (SetStdHandle); version from Cargo.lock — already in Tauri deps
