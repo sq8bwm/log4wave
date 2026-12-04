@@ -206,6 +206,22 @@ z pliku. Można zmienić znak stacji dla wszystkich łączności, dopisać coś 
 tylko gdy puste albo dopisać na końcu) i zdecydować, czy łączności mają pójść do Waveloga. Łączności, które Wavelog już
 ma (np. wysłane z PoLo), nie zdublują się — program je odnajdzie i powiąże.
 
+## 9. Zły znak, lokalizacja albo operator
+
+Łączność zapisana pod złym znakiem (np. własnym zamiast znaku partnerki), w złej lokalizacji (aktywacja zapisana jako
+dom) albo ze złym operatorem: zaznacz ją (albo kilka) i wybierz **„Przenieś”** na pasku zaznaczenia albo w menu pod
+prawym przyciskiem — albo zmień „Mój znak”, „Lokalizację” i „Operatora” w oknie edycji. Przy znaku z osobistym kontem
+Waveloga operatorem jest zawsze jego właściciel.
+
+Łączności, których jeszcze nie ma w Wavelogu, zmieniają się od razu. Te, które już są w Wavelogu, przenoszą się także
+tam — program najpierw pokazuje plan:
+- na inną stację Waveloga (inna lokalizacja albo inne konto): najpierw wysyłka na nową, a dopiero gdy Wavelog ją
+  przyjmie — usunięcie ze starej; nic nie ginie, gdy nowe konto odmówi;
+- na tej samej stacji klubowej, gdy zmienia się tylko operator: usunięcie i ponowna wysyłka tokenem nowego operatora.
+
+Łączności już wysłane do serwisów albo potwierdzone (LoTW, eQSL, QRZ.com…) zostają bez zmian, z podanym powodem — ich
+stanu w Wavelogu nie wolno zgubić.
+
 ## Zgłaszanie uwag
 
 Opisz, co robiłeś i co się stało; dołącz plik `log4wave.log` (⚙ → O programie → „📂 Pokaż dziennik i dane”; dziennik

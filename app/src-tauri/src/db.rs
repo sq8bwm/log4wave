@@ -1027,13 +1027,7 @@ pub fn add_qso_src(conn: &Connection, q: &QsoIn, source: &str) -> Result<String,
     };
     // a callsign with a personal Wavelog account (SQ8BWM, SQ8BWA) — the operator is always that callsign, even when the
     // WSJT-X record names another
-    let personal: bool = conn
-        .query_row(
-            "SELECT EXISTS (SELECT 1 FROM account WHERE upper(owner) = upper(?1) AND coalesce(trim(operator), '') = '' AND removed_at IS NULL)",
-            [q.st.trim()],
-            |r| r.get(0),
-        )
-        .unwrap_or(false);
+    let personal = personal_call(conn, &q.st).unwrap_or(false);
     let chosen = if personal { None } else { opt(&q.operator).map(str::to_uppercase).or_else(|| acc_op.filter(|o| !o.trim().is_empty()).map(|o| o.trim().to_uppercase())) };
     if let Some(op) = chosen {
         conn.execute("UPDATE qso SET operator = ?2 WHERE uuid = ?1", rusqlite::params![uuid, op]).map_err(|e| tr!("saving the operator: {e}", "zapis operatora: {e}"))?;
@@ -1047,13 +1041,23 @@ pub fn add_qso_src(conn: &Connection, q: &QsoIn, source: &str) -> Result<String,
     Ok(uuid)
 }
 
+/// A callsign with a personal Wavelog account (SQ8BWM, SQ8BWA) — the operator of its QSOs is always that callsign.
+pub fn personal_call(conn: &Connection, call: &str) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM account WHERE upper(owner) = upper(?1) AND coalesce(trim(operator), '') = '' AND removed_at IS NULL)",
+        [call.trim()],
+        |r| r.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
 /// QSO change; fields outside the form (adif_extra, my_*, operator) stay untouched. In sync with Wavelog (and one whose
 /// change upload failed) → "queued"; other states stay (decisions, "don't send", conflict).
 /// Returns the upload state for the UI.
 pub fn update_qso(conn: &Connection, uuid: &str, q: &QsoIn) -> Result<&'static str, String> {
     let (start, end) = check(q)?;
-    // station callsign of a QSO already in Wavelog — locked for now: PATCH does not move a QSO to another account's log,
-    // the change would stay only here; eventually a move (first upload to the new account, then delete from the old one)
+    // station callsign of a QSO already in Wavelog — only through the move (sync::move_qsos: first upload to the new
+    // account, then delete from the old one); PATCH does not move a QSO to another account's log
     let linked: Option<String> = conn
         .query_row("SELECT station_callsign FROM qso WHERE uuid = ?1 AND wavelog_id IS NOT NULL AND deleted_at IS NULL", [uuid], |r| r.get(0))
         .optional()

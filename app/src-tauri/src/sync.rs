@@ -750,9 +750,17 @@ fn match_key(sid: i64, f: &Fields) -> Option<MatchKey> {
 }
 
 fn load_locals(tx: &Connection) -> Result<Vec<Local>, String> {
-    let mut st = tx
-        .prepare_cached(
-            "SELECT id, call, station_callsign, start_utc, end_utc, freq_mhz,
+    read_locals(tx, None)
+}
+
+/// One QSO as `Local` (by uuid) — for a move, which sends a single QSO.
+fn load_local(tx: &Connection, uuid: &str) -> Result<Option<Local>, String> {
+    Ok(read_locals(tx, Some(uuid))?.pop())
+}
+
+fn read_locals(tx: &Connection, uuid: Option<&str>) -> Result<Vec<Local>, String> {
+    let sql = format!(
+        "SELECT id, call, station_callsign, start_utc, end_utc, freq_mhz,
                     coalesce(band,''), coalesce(grid,''), coalesce(rst_sent,''), coalesce(rst_rcvd,''), coalesce(name,''), coalesce(qth,''),
                     coalesce(comment,''), coalesce(notes,''), coalesce(sota_ref,''), coalesce(pota_ref,''), coalesce(wwff_ref,''),
                     coalesce(iota,''), coalesce(sig,''), coalesce(sig_info,''), coalesce(submode,''), coalesce(mode,''),
@@ -760,12 +768,14 @@ fn load_locals(tx: &Connection) -> Result<Vec<Local>, String> {
                     coalesce(operator,''), wavelog_id, wavelog_account_id, wavelog_station_id, sync_state, source,
                     deleted_at IS NOT NULL, wavelog_snapshot, sync_version,
                     name_ascii, qth_ascii, comment_ascii, notes_ascii, uuid, wavelog_force
-             FROM qso",
-        )
-        .map_err(e)?;
+             FROM qso{}",
+        if uuid.is_some() { " WHERE uuid = ?1" } else { "" }
+    );
+    let mut st = tx.prepare_cached(&sql).map_err(e)?;
+    let args: Vec<&str> = uuid.into_iter().collect();
     let names: [&'static str; 16] = ["band", "grid", "rst_sent", "rst_rcvd", "name", "qth", "comment", "notes", "sota_ref", "pota_ref", "wwff_ref", "iota", "sig", "sig_info", "submode", "mode"];
     let rows = st
-        .query_map([], |r| {
+        .query_map(rusqlite::params_from_iter(args), |r| {
             let mut t = HashMap::new();
             for (i, k) in names.iter().enumerate() {
                 t.insert(*k, r.get::<_, String>(6 + i)?);
@@ -1197,7 +1207,7 @@ fn loc_key_of(tx: &Connection, lid: i64) -> Result<LocKey, String> {
 pub struct MoveReport {
     /// only in the logger (not yet in Wavelog) — moved locally, the upload goes to the new location's station
     pub local: Vec<String>,
-    /// in Wavelog, without any uploads or confirmations — deleted there and sent again to the new location's station
+    /// in Wavelog, without any uploads or confirmations — moved there too ("label: how"; see `move_qsos`)
     pub wavelog: Vec<String>,
     /// already in this location
     pub same: Vec<String>,
@@ -1205,6 +1215,8 @@ pub struct MoveReport {
     pub blocked: Vec<(String, String, String)>,
     /// actually moved
     pub done: usize,
+    /// moved, with something left to finish (an old copy in Wavelog to delete on the next upload)
+    pub notes: Vec<String>,
 }
 
 /// ADIF fields with uploads and confirmations (Wavelog, AdifHelper): value Y/M/Q/R/V = something already went out or
@@ -1240,37 +1252,78 @@ fn qsl_state(cl: &Client, wl_id: i64, sid: i64) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Moves QSOs to location `loc_id` (same callsign). Unsent — locally only. Sent to Wavelog: first the upload and
-/// confirmation state is read; with none — deleted in Wavelog and locally "to send" (the upload puts them on the new
-/// location's station with its locator and references; API PATCH changes only the station and keeps the old MY_*).
-/// With anything sent/confirmed — left untouched (the LoTW/eQSL/QRZ state in Wavelog must not be lost).
+/// Moves QSOs to location `loc_id` — of the same or another callsign — and, optionally, to another operator (`operator`;
+/// on a callsign with a personal Wavelog account the operator is always its owner; None — each QSO keeps its own).
+/// Unsent — locally only (the upload goes to the new location's station with its operator's token, `route`).
+/// Sent to Wavelog: first the upload and confirmation state is read; with anything sent/confirmed — left untouched (the
+/// LoTW/eQSL/QRZ state in Wavelog must not be lost). Without — moved in Wavelog too:
+/// - to another station (another location or another account): first sent to the new station, and only once Wavelog has
+///   accepted it deleted from the old one — nothing is lost when the new account refuses; when the deletion fails, the
+///   old copy waits as a deletion marker for the next upload of its account;
+/// - on the same station (only the operator changes): Wavelog would refuse the new copy as a duplicate (same station) and
+///   the API does not change the operator — deleted there and sent again (the QSO stays here "to send").
+///
 /// `dry_run` — classification only (with a Wavelog read), no changes.
-pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: bool) -> Result<MoveReport, String> {
-    type L = (String, String, String, String, String, String, String, Option<i64>, Option<i64>);
+pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, operator: Option<&str>, dry_run: bool) -> Result<MoveReport, String> {
+    type L = (String, String, String, String, String, String, String, Option<i64>, Option<i64>, String);
     let loc: L = conn
         .query_row(
-            "SELECT callsign, grid, my_pota_ref, my_wwff_ref, my_sota_ref, my_sig, my_sig_info, account_id, wavelog_station_id FROM location WHERE id = ?1",
+            "SELECT callsign, coalesce(grid,''), coalesce(my_pota_ref,''), coalesce(my_wwff_ref,''), coalesce(my_sota_ref,''),
+                    coalesce(my_sig,''), coalesce(my_sig_info,''), account_id, wavelog_station_id, name FROM location WHERE id = ?1",
             [loc_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?)),
         )
         .optional()
         .map_err(e)?
         .ok_or_else(|| tr!("no location {loc_id}", "nie ma lokalizacji {loc_id}"))?;
+    let up = |x: &str| x.trim().to_uppercase();
+    let call = up(&loc.0);
+    // someone's personal callsign — the operator is always its owner (as when saving a QSO, db::add_qso)
+    let personal = db::personal_call(conn, &call)?;
+    let want_op = operator.map(up).filter(|o| !o.is_empty());
     let g6 = |g: &str| g.chars().take(6).collect::<String>().to_uppercase();
+    let accounts = list_accounts(conn)?;
+    let acc_name = |id: i64| accounts.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| format!("#{id}"));
+    // accounts of the new location's station: (station, [(account, its operator, main account)]) — like `station_routes`
+    let routes: HashMap<i64, Vec<(i64, String, bool)>> = match loc.8 {
+        Some(sid) => {
+            let mut st = conn
+                .prepare(
+                    "SELECT a.id, upper(coalesce(nullif(trim(a.operator), ''), a.owner)), l.account_id IS a.id
+                     FROM location l JOIN location_account la ON la.location_id = l.id JOIN account a ON a.id = la.account_id
+                     WHERE l.id = ?1 AND a.removed_at IS NULL ORDER BY a.id",
+                )
+                .map_err(e)?;
+            let v = st.query_map([loc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
+            HashMap::from([(sid, v)])
+        }
+        None => HashMap::new(),
+    };
+    struct Remote {
+        uuid: String,
+        label: String,
+        id: i64,
+        acc: i64,
+        sid: i64,
+        op: String,
+        old_st: String,
+        old_op: String,
+        to_acc: i64,
+        to_sid: i64,
+    }
     let mut rep = MoveReport::default();
-    // (uuid, label, wl_id, wl_acc, wl_station)
-    let mut remote: Vec<(String, String, i64, i64, i64)> = Vec::new();
-    let mut local_u: Vec<String> = Vec::new();
+    let mut remote: Vec<Remote> = Vec::new();
+    let mut local_u: Vec<(String, String)> = Vec::new();
     for u in uuids {
-        type Q = (String, String, String, String, String, String, String, String, String, String, Option<i64>, Option<i64>, Option<i64>, String, bool);
+        type Q = (String, String, String, String, String, String, String, String, String, String, Option<i64>, Option<i64>, Option<i64>, String, bool, String);
         let q: Option<Q> = conn
             .query_row(
-                "SELECT station_callsign, call, substr(start_utc,1,16), coalesce(band,''), upper(coalesce(my_grid,'')), upper(coalesce(my_pota_ref,'')),
+                "SELECT upper(station_callsign), call, substr(start_utc,1,16), coalesce(band,''), upper(coalesce(my_grid,'')), upper(coalesce(my_pota_ref,'')),
                         upper(coalesce(my_wwff_ref,'')), upper(coalesce(my_sota_ref,'')), upper(coalesce(my_sig,'')), upper(coalesce(my_sig_info,'')),
-                        wavelog_id, wavelog_account_id, wavelog_station_id, sync_state, deleted_at IS NOT NULL
+                        wavelog_id, wavelog_account_id, wavelog_station_id, sync_state, deleted_at IS NOT NULL, upper(coalesce(operator,''))
                  FROM qso WHERE uuid = ?1",
                 [u],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?)),
             )
             .optional()
             .map_err(e)?;
@@ -1279,17 +1332,10 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
             continue;
         }
         let label = format!("{} {} {}", q.2.replace('T', " "), q.1, q.3);
-        if q.0 != loc.0 {
-            let why = tr!(
-                "station callsign ({}) differs from the location's ({})",
-                "inny znak stacji ({}) niż lokalizacji ({})",
-                q.0,
-                loc.0
-            );
-            rep.blocked.push((u.clone(), label, why));
-            continue;
-        }
-        if g6(&q.4) == g6(&loc.1) && q.5 == loc.2 && q.6 == loc.3 && q.7 == loc.4 && q.9 == loc.6 && (q.8 == loc.5 || loc.5.is_empty()) {
+        let op = if personal { call.clone() } else { want_op.clone().unwrap_or_else(|| q.15.clone()) };
+        let same_loc = g6(&q.4) == g6(&loc.1) && q.5 == up(&loc.2) && q.6 == up(&loc.3) && q.7 == up(&loc.4) && q.9 == up(&loc.6)
+            && (q.8 == up(&loc.5) || loc.5.is_empty());
+        if same_loc && q.0 == call && q.15 == op {
             rep.same.push(label);
             continue;
         }
@@ -1297,58 +1343,90 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
             (Some(id), Some(acc), Some(sid)) => {
                 if q.13 == "conflict" {
                     rep.blocked.push((u.clone(), label, tr!("resolve the conflict with Wavelog first", "najpierw rozstrzygnij konflikt z Wavelogiem")));
-                } else if loc.8.is_none()
-                    || !conn
-                        .query_row("SELECT EXISTS (SELECT 1 FROM location_account WHERE location_id = ?1 AND account_id = ?2)", params![loc_id, acc], |r| r.get::<_, bool>(0))
-                        .map_err(e)?
-                {
+                    continue;
+                }
+                let to = loc.8.and_then(|to_sid| route(&routes, to_sid, &op).map(|a| (a, to_sid)));
+                let Some((to_acc, to_sid)) = to else {
                     let why = tr!(
-                        "the new location has no Wavelog station on this QSO's account — deleted there, it would have nowhere to go back to",
-                        "nowa lokalizacja nie ma stacji w Wavelogu na koncie tej łączności — usunięta tam, nie miałaby dokąd wrócić"
+                        "the new location has no Wavelog station — deleted there, the QSO would have nowhere to go back to",
+                        "nowa lokalizacja nie ma stacji w Wavelogu — usunięta tam, łączność nie miałaby dokąd wrócić"
                     );
                     rep.blocked.push((u.clone(), label, why));
-                } else {
-                    remote.push((u.clone(), label, id, acc, sid));
-                }
+                    continue;
+                };
+                remote.push(Remote { uuid: u.clone(), label, id, acc, sid, op, old_st: q.0, old_op: q.15, to_acc, to_sid });
             }
             _ => {
-                local_u.push(u.clone());
+                local_u.push((u.clone(), op));
                 rep.local.push(label);
             }
         }
     }
-    // read the confirmation state (both in a dry run and for real — right before deleting)
-    let accounts = list_accounts(conn)?;
-    let mut clients: HashMap<i64, Option<Client>> = HashMap::new();
-    let mut ok_remote: Vec<(String, String, i64, i64)> = Vec::new();
-    for (u, label, id, acc, sid) in remote {
-        let cl = clients.entry(acc).or_insert_with(|| {
-            let a = accounts.iter().find(|a| a.id == acc)?;
-            let t = a.token().ok()?;
-            Some(Client::new(&a.base_url, &t))
-        });
-        let Some(cl) = cl.as_ref() else {
-            let why = tr!("this QSO's Wavelog account is removed or has no token", "konto Waveloga tej łączności jest usunięte albo bez tokenu");
-            rep.blocked.push((u, label, why));
+    // Wavelog clients by account (the old one reads the confirmation state and deletes, the new one receives)
+    let mut clients: HashMap<i64, Client> = HashMap::new();
+    for id in remote.iter().flat_map(|r| [r.acc, r.to_acc]) {
+        if clients.contains_key(&id) {
             continue;
-        };
-        match qsl_state(cl, id, sid) {
-            Ok(v) if v.is_empty() => ok_remote.push((u, label, id, acc)),
-            Ok(v) => rep.blocked.push((u, label, tr!("in Wavelog: {}", "w Wavelogu: {}", v.join(", ")))),
-            Err(x) => rep.blocked.push((u, label, x)),
+        }
+        if let Some(a) = accounts.iter().find(|a| a.id == id) {
+            if let Ok(t) = a.token() {
+                clients.insert(id, Client::new(&a.base_url, &t));
+            }
         }
     }
-    rep.wavelog = ok_remote.iter().map(|x| x.1.clone()).collect();
+    let client = |acc: i64| clients.get(&acc);
+    let same_server = |a: i64, b: i64| {
+        let url = |id: i64| accounts.iter().find(|x| x.id == id).map(|x| x.base_url.trim_end_matches('/').to_lowercase());
+        url(a).is_some() && url(a) == url(b)
+    };
+    let mut ok_remote: Vec<Remote> = Vec::new();
+    for r in remote {
+        let (Some(cl), Some(_)) = (client(r.acc), client(r.to_acc)) else {
+            let why = tr!("a Wavelog account of this move is removed or has no token", "konto Waveloga tego przeniesienia jest usunięte albo bez tokenu");
+            rep.blocked.push((r.uuid, r.label, why));
+            continue;
+        };
+        match qsl_state(cl, r.id, r.sid) {
+            Ok(v) if v.is_empty() => ok_remote.push(r),
+            Ok(v) => rep.blocked.push((r.uuid, r.label, tr!("in Wavelog: {}", "w Wavelogu: {}", v.join(", ")))),
+            Err(x) => rep.blocked.push((r.uuid, r.label, x)),
+        }
+    }
+    let in_place = |r: &Remote| r.to_sid == r.sid && same_server(r.acc, r.to_acc);
+    rep.wavelog = ok_remote
+        .iter()
+        .map(|r| {
+            if in_place(r) {
+                tr!("{}: deleted in Wavelog and sent again (\"{}\")", "{}: usunięta w Wavelogu i wysłana ponownie („{}”)", r.label, acc_name(r.to_acc))
+            } else if r.to_acc == r.acc {
+                tr!(
+                    "{}: sent to the station of \"{}\", then deleted from the old one",
+                    "{}: wysłana na stację lokalizacji „{}”, potem usunięta ze starej",
+                    r.label,
+                    loc.9
+                )
+            } else {
+                tr!(
+                    "{}: sent to \"{}\", then deleted from \"{}\"",
+                    "{}: wysłana na „{}”, potem usunięta z „{}”",
+                    r.label,
+                    acc_name(r.to_acc),
+                    acc_name(r.acc)
+                )
+            }
+        })
+        .collect();
     if dry_run {
         return Ok(rep);
     }
     let nz = |x: &str| (!x.is_empty()).then(|| x.to_string());
     let now = db::now_iso();
-    let set_loc = |c: &Connection, u: &str, unlink: bool| -> Result<usize, String> {
+    // the QSO's new callsign, location fields and operator; `unlink` — no longer in Wavelog, "to send"
+    let set_loc = |c: &Connection, u: &str, op: &str, unlink: bool| -> Result<usize, String> {
         c.execute(
             &format!(
-                "UPDATE qso SET my_grid = ?2, my_pota_ref = ?3, my_wwff_ref = ?4, my_sota_ref = ?5, my_sig = ?6, my_sig_info = ?7,
-                        updated_at = ?8, sync_version = sync_version + 1{}
+                "UPDATE qso SET station_callsign = ?9, operator = ?10, my_grid = ?2, my_pota_ref = ?3, my_wwff_ref = ?4, my_sota_ref = ?5,
+                        my_sig = ?6, my_sig_info = ?7, updated_at = ?8, sync_version = sync_version + 1{}
                  WHERE uuid = ?1 AND deleted_at IS NULL",
                 if unlink {
                     ", wavelog_id = NULL, wavelog_account_id = NULL, wavelog_station_id = NULL, wavelog_snapshot = NULL,
@@ -1357,26 +1435,100 @@ pub fn move_qsos(conn: &mut Connection, uuids: &[String], loc_id: i64, dry_run: 
                     ""
                 }
             ),
-            params![u, nz(&loc.1), nz(&loc.2), nz(&loc.3), nz(&loc.4), nz(&loc.5), nz(&loc.6), now],
+            params![u, nz(&loc.1), nz(&loc.2), nz(&loc.3), nz(&loc.4), nz(&loc.5), nz(&loc.6), now, call, nz(op)],
         )
         .map_err(e)
     };
     {
         let tx = conn.transaction().map_err(e)?;
-        for u in &local_u {
-            rep.done += set_loc(&tx, u, false)?;
+        for (u, op) in &local_u {
+            rep.done += set_loc(&tx, u, op, false)?;
         }
         tx.commit().map_err(e)?;
     }
-    for (u, label, id, acc) in ok_remote {
-        let cl = clients.get(&acc).and_then(|c| c.as_ref()).ok_or_else(|| tr!("no Wavelog client", "brak klienta Waveloga"))?;
-        match cl.request("DELETE", &format!("qso/{id}"), None) {
-            Ok(r) if r.ok() || r.status == 404 => {
-                rep.done += set_loc(conn, &u, true)?;
-                eprintln!("move: {label} — deleted in Wavelog (#{id}), to be sent to the station of location {loc_id}");
+    for r in ok_remote {
+        let (Some(old_cl), Some(new_cl)) = (client(r.acc), client(r.to_acc)) else { continue };
+        if in_place(&r) {
+            match old_cl.request("DELETE", &format!("qso/{}", r.id), None) {
+                Ok(x) if x.ok() || x.status == 404 => {
+                    rep.done += set_loc(conn, &r.uuid, &r.op, true)?;
+                    eprintln!("move: {} — deleted in Wavelog (#{}), to be sent again to station #{}", r.label, r.id, r.to_sid);
+                }
+                Ok(x) => rep.blocked.push((r.uuid, r.label, tr!("deletion in Wavelog refused: {}", "usunięcie w Wavelogu odrzucone: {}", x.error_text()))),
+                Err(x) => rep.blocked.push((r.uuid, r.label, x)),
             }
-            Ok(r) => rep.blocked.push((u, label, tr!("deletion in Wavelog refused: {}", "usunięcie w Wavelogu odrzucone: {}", r.error_text()))),
-            Err(x) => rep.blocked.push((u, label, x)),
+            continue;
+        }
+        // first to the new station — the QSO as it will be after the move
+        let Some(mut l) = load_local(conn, &r.uuid)? else { continue };
+        if l.deleted || l.wl_id != Some(r.id) {
+            rep.blocked.push((r.uuid, r.label, tr!("the QSO changed meanwhile — try again", "łączność zmieniła się w międzyczasie — spróbuj ponownie")));
+            continue;
+        }
+        l.station = call.clone();
+        l.operator = r.op.clone();
+        l.my_grid = loc.1.clone();
+        l.my_pota = loc.2.clone();
+        l.my_wwff = loc.3.clone();
+        l.my_sota = loc.4.clone();
+        let lf = local_fields(&l);
+        let body = post_body(&l, &lf, r.to_sid);
+        let res = match new_cl.request("POST", "qso", Some(&Value::Object(body))) {
+            Ok(x) if x.ok() => num(&x.body["data"]["id"]).map(|id| (id, remote_fields(&x.body["data"]))).ok_or_else(|| {
+                tr!("Wavelog accepted it but returned no id", "Wavelog przyjął, ale nie podał numeru")
+            }),
+            // already on the new station (an earlier, interrupted move) — link to it
+            Ok(x) if x.status == 400 => match find_remote(new_cl, r.to_sid, &l)? {
+                Some(f) => Ok((num(&f["id"]).unwrap_or(0), remote_fields(&f))),
+                None => Err(x.error_text()),
+            },
+            Ok(x) => Err(x.error_text()),
+            Err(x) => Err(x),
+        };
+        let (rid, rf) = match res {
+            Ok(v) => v,
+            Err(x) => {
+                let why = tr!("refused by \"{}\": {} — left unchanged", "odrzucona przez „{}”: {} — bez zmian", acc_name(r.to_acc), x);
+                rep.blocked.push((r.uuid, r.label, why));
+                continue;
+            }
+        };
+        let snap = serde_json::to_string(&rf).map_err(e)?;
+        conn.execute(
+            "UPDATE qso SET station_callsign = ?2, operator = ?3, my_grid = ?4, my_pota_ref = ?5, my_wwff_ref = ?6, my_sota_ref = ?7,
+                    my_sig = ?8, my_sig_info = ?9, updated_at = ?10, sync_version = sync_version + 1,
+                    wavelog_id = ?11, wavelog_account_id = ?12, wavelog_station_id = ?13, wavelog_snapshot = ?14,
+                    sync_state = 'synced', sync_error = NULL, sync_conflict = NULL
+             WHERE uuid = ?1 AND deleted_at IS NULL",
+            params![r.uuid, call, nz(&r.op), nz(&loc.1), nz(&loc.2), nz(&loc.3), nz(&loc.4), nz(&loc.5), nz(&loc.6), now, rid, r.to_acc, r.to_sid, snap],
+        )
+        .map_err(e)?;
+        rep.done += 1;
+        eprintln!("move: {} — sent to station #{} (#{rid}, account {}), deleting #{} from account {}", r.label, r.to_sid, r.to_acc, r.id, r.acc);
+        let deleted = match old_cl.request("DELETE", &format!("qso/{}", r.id), None) {
+            Ok(x) if x.ok() || x.status == 404 => Ok(()),
+            Ok(x) => Err(x.error_text()),
+            Err(x) => Err(x),
+        };
+        if let Err(x) = deleted {
+            // the old copy waits as a deletion marker — the next upload of the old account deletes it (`push`)
+            conn.execute(
+                "INSERT INTO qso (uuid, station_callsign, operator, call, start_utc, end_utc, freq_mhz, band, mode, submode,
+                                  wavelog_id, wavelog_account_id, wavelog_station_id, sync_state, source, created_at, updated_at, deleted_at)
+                 SELECT ?2, ?3, ?4, call, start_utc, end_utc, freq_mhz, band, mode, submode, ?5, ?6, ?7, 'queued', 'move', ?8, ?8, ?8
+                 FROM qso WHERE uuid = ?1",
+                params![r.uuid, uuid::Uuid::new_v4().to_string(), r.old_st, nz(&r.old_op), r.id, r.acc, r.sid, now],
+            )
+            .map_err(e)?;
+            eprintln!("move: {} — deleting the old copy #{} failed ({x}), waits for the next upload", r.label, r.id);
+            rep.notes.push(tr!(
+                "{}: the old copy (#{}) in \"{}\" was not deleted ({}) — it will be deleted on the next upload",
+                "{}: starej kopii (#{}) w „{}” nie udało się usunąć ({}) — zostanie usunięta przy następnej wysyłce",
+                r.label,
+                r.id,
+                acc_name(r.acc),
+                x
+            ));
         }
     }
     Ok(rep)
@@ -1736,9 +1888,9 @@ pub fn wavelog_distance_km(my: &str, dx: &str) -> Option<f64> {
     Some(if km.is_finite() { (km * 10.0).round() / 10.0 } else { 0.0 })
 }
 
-fn push_post(c: &Connection, cl: &Client, acc: i64, l: &mut Local, sid: i64, rep: &mut Report) -> Result<(), String> {
-    let lf = local_fields(l);
-    let mut body = api_body(l, &lf, None);
+/// Body of a new QSO for Wavelog (POST qso): fields, station, power, operator, distance.
+fn post_body(l: &Local, lf: &Fields, sid: i64) -> Map<String, Value> {
+    let mut body = api_body(l, lf, None);
     body.insert("station_profile_id".into(), json!(sid));
     if let Some(p) = l.tx_pwr {
         body.insert("tx_pwr".into(), json!(p));
@@ -1751,6 +1903,12 @@ fn push_post(c: &Connection, cl: &Client, acc: i64, l: &mut Local, sid: i64, rep
     if let Some(d) = wavelog_distance_km(&l.my_grid, l.t.get("grid").map(String::as_str).unwrap_or("")) {
         body.insert("distance".into(), json!(d));
     }
+    body
+}
+
+fn push_post(c: &Connection, cl: &Client, acc: i64, l: &mut Local, sid: i64, rep: &mut Report) -> Result<(), String> {
+    let lf = local_fields(l);
+    let body = post_body(l, &lf, sid);
     let r = cl.request("POST", "qso", Some(&Value::Object(body)))?;
     if r.ok() {
         let d = &r.body["data"];

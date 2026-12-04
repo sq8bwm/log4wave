@@ -1104,10 +1104,11 @@ document.addEventListener("scroll", e => {
   const sel = $(m.dataset.for || "");
   if (!sel || e.target === document || e.target === document.documentElement || e.target.contains?.(sel)) closeSelPop();
 }, true);
-// also band and mode in the radio bar's manual mode (all lists look the same), knob step,
-// the QSO edit dialog and bulk edit (the window list has z-layer 50 — above dialogs; Esc closes the list itself first)
-for (const id of ["operator", "profile", "location", "mband", "mmode", "kstep", "e_band", "e_mode", "e_submode", "e_st", "b_field"]) {
-  $(id).addEventListener("mousedown", e => {
+// also band and mode in the radio bar's manual mode (all lists look the same), knob step, the QSO edit dialog, bulk edit
+// and the move dialog (the window list has z-layer 62 — above dialogs, below menus; Esc closes the list itself first)
+function winList(el) {
+  const id = el.id;
+  el.addEventListener("mousedown", e => {
     if (e.button !== 0 || e.currentTarget.disabled) return;
     e.preventDefault(); e.stopPropagation();
     const open = $("selpop")?.dataset.for === id;
@@ -1115,11 +1116,12 @@ for (const id of ["operator", "profile", "location", "mband", "mmode", "kstep", 
     if (!open) { e.currentTarget.focus(); openSelPop(e.currentTarget); $("selpop") && ($("selpop").dataset.for = id); }
   });
   // from the keyboard: space, Alt+↓, F4 — the same list instead of the native one
-  $(id).addEventListener("keydown", e => {
+  el.addEventListener("keydown", e => {
     if ($("selpop") || !(e.key === " " || e.key === "F4" || (e.altKey && e.key === "ArrowDown"))) return;
     e.preventDefault(); openSelPop(e.currentTarget); $("selpop") && ($("selpop").dataset.for = id);
   });
 }
+for (const id of ["operator", "profile", "location", "mband", "mmode", "kstep", "e_band", "e_mode", "e_submode", "e_st", "e_loc", "e_op", "b_field"]) winList($(id));
 $("profile").addEventListener("change", e => {
   profile = e.target.value; extras.delete(profile); locationId = LOCATIONS[profile].find(l => l.active).id;
   for (const p of extras.keys()) extras.set(p, matchLocation(p)); showProfiles(); $("call").focus();
@@ -1966,10 +1968,11 @@ function save() {
   logChanged(); clearForm();
 }
 // change in the database; ⏳ right away, the actual upload state from the response (e.g. "do not upload" and decisions stay)
+// → Promise: true when saved (the edit dialog then moves the QSO, if asked)
 function storeEdit(q) {
   if (q.sync === "ok") q.sync = "wait";
-  dbw("update_qso", { uuid: q.uuid, q: toDb(q) }).then(st => { q.sync = st; render(); })
-    .catch(e => { q.sync = "err"; render(); dbError(t("db.update", { call: q.callsign }), e); });
+  return dbw("update_qso", { uuid: q.uuid, q: toDb(q) }).then(st => { q.sync = st; render(); return true; })
+    .catch(e => { q.sync = "err"; render(); dbError(t("db.update", { call: q.callsign }), e); return false; });
 }
 // ---------- top bar in one row ----------
 // No wrapping; when something still sticks out after the location list narrows (CSS) — wrap (.wrap) as before. Checked on
@@ -1996,9 +1999,9 @@ function showSelBar() {
   // also the targets' station callsigns — SQ8BWM QSOs with a target only for SQ8BWA go nowhere)
   $("udpbtn").hidden = !APP || sel.size === 0 || !udpPlan(log.filter(x => sel.has(x._id))).targets.length;
   $("udpbtn").textContent = t("sel.udp", { n: sel.size }); $("udpbtn").title = t("sel.udp.title");
-  // moving to another location: selected QSOs of one callsign that has at least two locations
+  // moving (callsign, location, operator): any selection, when there is a location to move to
   const mc = moveCall();
-  $("movebtn").hidden = !APP || !mc; $("movebtn").textContent = t("move.btn", { n: sel.size }); $("movebtn").title = t("ctx.move", { n: sel.size });
+  $("movebtn").hidden = !mc; $("movebtn").textContent = t("move.btn", { n: sel.size }); $("movebtn").title = t("ctx.move", { n: sel.size });
   $("bulkbtn").title = t("ctx.bulk", { n: sel.size });
   $("adifimpbtn").hidden = !APP;   // import — always (no selection needed); not in the browser mock-up
   // ADIF export: the selected QSOs, or the visible ones while searching the log (not while typing a callsign in the form)
@@ -2039,60 +2042,91 @@ const clearSel = () => { sel.clear(); paintSel(); };
 $("selall").addEventListener("click", selectAll);
 $("selclear").addEventListener("click", clearSel);
 
-// ---------- moving QSOs to another location ----------
-// First a dry run (sync::move_qsos with dry_run — reads confirmation state from Wavelog), then for real. Sent to Wavelog without
-// any uploads and confirmations: deleted there and sent again to the new location's station; with confirmations — left alone.
-function moveCall() {
-  if (!sel.size) return null;
-  const calls = new Set(log.filter(q => sel.has(q._id)).map(q => q.st));
-  const c = calls.size === 1 ? [...calls][0] : null;
-  return c && (LOCATIONS[c] || []).length >= 2 ? c : null;
+// ---------- moving QSOs: callsign, location, operator ----------
+// One mechanism (sync::move_qsos) for the "Move…" dialog and for the edit dialog: a location of any callsign plus, optionally,
+// another operator. First a dry run (reads the upload and confirmation state from Wavelog), then for real. Unsent — locally;
+// sent without uploads and confirmations — to the new station first, then deleted from the old one (the same station, only
+// the operator changes: deleted and sent again); with confirmations — left alone.
+// someone's personal callsign (accounts without an operator): the operator of its QSOs is always the owner
+const personalOwner = call => { const a = accsOf(call); return a.length && a.every(x => !x.operator) ? String(a[0].owner || call).toUpperCase() : null; };
+const moveCalls = () => [...new Set([...PROFILES, ...Object.keys(LOCATIONS)])].filter(c => (LOCATIONS[c] || []).length);
+const moveTargets = () => moveCalls().flatMap(c => LOCATIONS[c].map(l => ({ call: c, l })));
+// operator list for a target callsign: personal — only the owner (locked); otherwise "unchanged" or one of the operators
+// `empty` — label of the first option with an empty value ("unchanged" in the dialog; "—" in the edit dialog for a QSO without
+// an operator); `cur` — the selected one
+function fillMoveOp(selEl, call, cur, empty) {
+  const owner = personalOwner(call);
+  if (owner) { selEl.innerHTML = `<option value="">${esc(owner)}</option>`; selEl.disabled = true; selEl.title = t("move.op.personal", { call }); return; }
+  const ops = [...new Set([...OPERATORS, ...(cur ? [cur] : [])])];
+  selEl.innerHTML = (empty ? `<option value="">${esc(empty)}</option>` : "") +
+    ops.map(o => `<option value="${esc(o)}"${o === cur ? " selected" : ""}>${esc(o)}</option>`).join("");
+  selEl.disabled = false; selEl.title = "";
 }
+// the plan of a move: HTML (the dialog) or plain text (uiDialog)
+function movePlan(r, html) {
+  const h = html ? esc : x => x;
+  const list = (title, items) => items.length ? (html ? `<b>${h(title)} (${items.length})</b>` : `${title} (${items.length}):`) + "\n" +
+    items.slice(0, 8).map(x => "  " + h(x)).join("\n") + (items.length > 8 ? "\n  " + h(t("sync.r.more", { n: items.length - 8 })) : "") : "";
+  return [list(t("move.local"), r.local), list(t("move.wavelog"), r.wavelog), list(t("move.same"), r.same),
+    list(t("move.blocked"), r.blocked.map(b => `${b[1]} — ${b[2]}`))].filter(Boolean).join("\n\n") || h(t("move.nothing"));
+}
+async function moveDone(r) {
+  try { await reloadFromDb(); } catch (e) { dbError(t("sync.reload.err"), e); }
+  schedulePush(0);
+  const parts = [r.blocked.length ? t("move.result", { done: r.done }) + "\n" + r.blocked.map(b => `${b[1]} — ${b[2]}`).join("\n") : "",
+    (r.notes || []).length ? t("move.notes") + "\n" + r.notes.join("\n") : ""].filter(Boolean);
+  if (parts.length) uiDialog({ title: t("move.result.title"), cancel: null, message: (r.blocked.length ? "" : t("move.result.done", { done: r.done }) + "\n\n") + parts.join("\n\n") });
+}
+function moveCall() { return APP && sel.size > 0 && moveTargets().length > 0; }
 async function openMove() {
-  const call = moveCall(); if (!call) return;
-  const uuids = log.filter(q => sel.has(q._id)).map(q => q.uuid);
-  const locs = LOCATIONS[call];
+  if (!moveCall()) return;
+  const qs = log.filter(q => sel.has(q._id)), uuids = qs.map(q => q.uuid);
+  const targets = moveTargets();
   const bg = document.createElement("div");
   bg.id = "movedlg"; bg.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:60";
-  bg.innerHTML = `<div class="box" style="width:640px;display:grid;gap:6px">
-    <h3 style="margin:0 0 4px">${esc(t("move.title", { n: uuids.length, call }))}</h3>
-    <label>${esc(t("move.to"))} <select id="mv-loc">${locs.map(l => `<option value="${l.id}">${esc(locLabel(l))}${l.active ? " ★" : ""}</option>`).join("")}</select></label>
+  bg.innerHTML = `<div class="box" style="width:680px;display:grid;gap:6px">
+    <h3 style="margin:0 0 4px">${esc(t("move.title", { n: uuids.length }))}</h3>
+    <label>${esc(t("move.to"))} <select id="mv-loc">${targets.map(x => `<option value="${x.l.id}">${esc(x.call)} · ${esc(locLabel(x.l))}${x.l.active ? " ★" : ""}</option>`).join("")}</select></label>
+    <label>${esc(t("op.label"))} <select id="mv-op"></select></label>
     <div class="note" id="mv-plan">${esc(t("move.checking"))}</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
       <button id="mv-cancel">${esc(t("dialog.cancel"))}</button><button id="mv-ok" style="border-color:var(--accent)" disabled>${esc(t("move.go", { n: 0 }))}</button>
     </div></div>`;
   const prev = document.activeElement;
   document.body.appendChild(bg);
-  // default: the first location other than the default ★ (typical mistake: an activation saved as home)
-  $("mv-loc").value = String((locs.find(l => !l.active) || locs[0]).id);
+  winList($("mv-loc")); winList($("mv-op"));
+  // default: QSOs of one callsign — its first location other than the default ★ (typical mistake: an activation saved as
+  // home); several callsigns — the active location of the first one
+  const calls = [...new Set(qs.map(q => q.st))];
+  const own = calls.length === 1 ? targets.filter(x => x.call === calls[0]) : [];
+  $("mv-loc").value = String(((own.length > 1 ? own.find(x => !x.l.active) : null) || own[0] || targets.find(x => x.l.active) || targets[0]).l.id);
+  const target = () => targets.find(x => String(x.l.id) === $("mv-loc").value);
+  const fillOp = () => fillMoveOp($("mv-op"), target().call, "", t("move.op.keep"));
+  fillOp();
   let gen = 0, ready = 0;
-  const list = (title, items) => items.length ? `<b>${esc(title)} (${items.length})</b>\n` + items.slice(0, 8).map(x => "  " + x).join("\n") +
-    (items.length > 8 ? "\n  " + t("sync.r.more", { n: items.length - 8 }) : "") : "";
+  const args = dryRun => ({ uuids, locationId: Number($("mv-loc").value), operator: $("mv-op").disabled ? null : $("mv-op").value || null, dryRun });
   const check = async () => {
     const my = ++gen; ready = 0; $("mv-ok").disabled = true; $("mv-plan").textContent = t("move.checking");
     let r;
-    try { r = await api("move_qsos", { uuids, locationId: Number($("mv-loc").value), dryRun: true }); }
+    try { r = await api("move_qsos", args(true)); }
     catch (x) { if (my === gen) $("mv-plan").textContent = String(x); return; }
     if (my !== gen) return;
     ready = r.local.length + r.wavelog.length;
-    $("mv-plan").innerHTML = [list(t("move.local"), r.local.map(esc)), list(t("move.wavelog"), r.wavelog.map(esc)), list(t("move.same"), r.same.map(esc)),
-      list(t("move.blocked"), r.blocked.map(b => esc(`${b[1]} — ${b[2]}`)))].filter(Boolean).join("\n\n") || esc(t("move.nothing"));
+    $("mv-plan").innerHTML = movePlan(r, true);
     $("mv-ok").textContent = t("move.go", { n: ready }); $("mv-ok").disabled = !ready;
   };
-  const close = () => { gen++; bg.remove(); if (prev && prev.focus) prev.focus(); };
+  const close = () => { gen++; closeSelPop(); bg.remove(); if (prev && prev.focus) prev.focus(); };
   const go = async () => {
     if (!ready) return;
     $("mv-ok").disabled = true; $("mv-plan").textContent = t("move.working");
     let r;
-    try { r = await api("move_qsos", { uuids, locationId: Number($("mv-loc").value), dryRun: false }); }
+    try { r = await api("move_qsos", args(false)); }
     catch (x) { $("mv-plan").textContent = String(x); return; }
     close();
-    try { await reloadFromDb(); } catch (e) { dbError(t("sync.reload.err"), e); }
-    schedulePush(0);
-    if (r.blocked.length) uiDialog({ title: t("move.result.title"), cancel: null,
-      message: t("move.result", { done: r.done }) + "\n\n" + r.blocked.map(b => `${b[1]} — ${b[2]}`).join("\n") });
+    await moveDone(r);
   };
-  $("mv-loc").addEventListener("change", check);
+  $("mv-loc").addEventListener("change", () => { fillOp(); check(); });
+  $("mv-op").addEventListener("change", check);
   $("mv-ok").addEventListener("click", go);
   $("mv-cancel").addEventListener("click", close);
   bg.addEventListener("click", e => e.stopPropagation());
@@ -2368,7 +2402,8 @@ async function openAdifImport() {
 $("adifimpbtn").addEventListener("click", openAdifImport);
 
 // ---------- bulk edit ----------
-const BULK_FIELDS = [["st", "field.st"], ["band", "field.band"], ["emis", "field.mode"], ["rs", "field.rs"],
+// station callsign, location and operator — "Move…" (sync::move_qsos: also QSOs already in Wavelog)
+const BULK_FIELDS = [["band", "field.band"], ["emis", "field.mode"], ["rs", "field.rs"],
   ["rr", "field.rr"], ["name", "field.name"], ["qth", "field.qth"], ["grid", "field.grid"], ["refs", "field.refs"], ["comment", "field.comment"]];
 const APPENDABLE = ["refs", "comment"];
 // plural forms by number (1 entry, 2 entries, 5 entries) — in the language files, via t(key, { n })
@@ -2377,8 +2412,7 @@ function showBulkFields() { const f = $("b_field").value;
 showBulkFields();
 function bulkValueInput() {
   const f = $("b_field").value;
-  $("b_valwrap").innerHTML = f === "st" ? `<select id="b_val">${PROFILES.map(p => `<option>${p}</option>`).join("")}</select>`
-    : f === "band" ? `<select id="b_val">${bandOptions()}</select>`
+  $("b_valwrap").innerHTML = f === "band" ? `<select id="b_val">${bandOptions()}</select>`
     : f === "emis" ? `<select id="b_val">${modeOptions()}</select>`
     : `<input id="b_val" spellcheck="false"${f === "refs" ? ' style="text-transform:uppercase;font-family:var(--font-mono)"' : ""}>`;
   $("b_moderow").hidden = !APPENDABLE.includes(f);
@@ -2405,9 +2439,7 @@ function applyBulk() {
   if ($("b_apply").disabled) return;
   const f = $("b_field").value, v = $("b_val").value;
   const append = APPENDABLE.includes(f) && document.querySelector('input[name="b_mode"]:checked').value === "append";
-  // station callsign of a QSO already in Wavelog — skipped, with a count
-  const skipped = f === "st" ? log.filter(x => sel.has(x._id) && x.linked && x.st !== v).length : 0;
-  for (const q of log.filter(x => sel.has(x._id) && !(f === "st" && x.linked))) {
+  for (const q of log.filter(x => sel.has(x._id))) {
     if (f === "refs") {
       const rs = [...(append ? refsOf(q) : []), ...parseRefs(v)];
       for (const p of MAIN) q[p.toLowerCase()] = [...new Set(rs.filter(r => r.prog === p).map(r => r.ref))].join(",");
@@ -2420,7 +2452,6 @@ function applyBulk() {
     else { q.sync = $("sync").checked ? "wait" : "off"; if ($("sync").checked) setTimeout(() => { q.sync = "ok"; render(); }, 1200 + Math.random() * 1500); }
   }
   logChanged(); closeBulk(); render();
-  if (skipped) uiDialog({ title: t("bulk.st.skipped.title"), message: t("bulk.st.skipped", { n: skipped }), cancel: null });
 }
 $("bulkbtn").addEventListener("click", openBulk);
 $("b_cancel").addEventListener("click", closeBulk);
@@ -2462,13 +2493,38 @@ function openEdit(id) {
   fillModeSelects(fix ? fix[0] : q.mode, fix ? fix[1] : q.submode);
   set("e_call", q.callsign);
   set("e_freq", q.freq ? Number(q.freq).toFixed(4) : ""); set("e_rs", q.rs); set("e_rr", q.rr);
-  $("e_st").innerHTML = [...new Set([...PROFILES, q.st])].map(p => `<option${p === q.st ? " selected" : ""}>${esc(p)}</option>`).join("");
-  // QSO already in Wavelog — station callsign unchanged (locked for now; the change would only happen here)
-  $("e_st").disabled = !!q.linked; $("e_st").title = q.linked ? t("edit.st.linked") : "";
-  set("e_loc", qsoLocText(q) || t("loc.col.unknown"));
+  // callsign → location → operator: a change goes through the move (sync::move_qsos — also for QSOs already in Wavelog)
+  $("e_st").innerHTML = [...new Set([...(APP ? moveCalls() : PROFILES), q.st])].map(p => `<option${p === q.st ? " selected" : ""}>${esc(p)}</option>`).join("");
+  fillEditLoc(q.st);
   set("e_name", q.name); set("e_qth", q.qth); set("e_grid", q.grid); set("e_ref", refsToText(q)); set("e_comment", q.comment);
   showEditTags(); $("e_note").textContent = fix ? t("edit.modefixed", { old: q.mode, mode: fix.filter(Boolean).join("/") }) : "";
   $("editbg").hidden = false; $("e_call").focus();
+}
+// locations of the chosen callsign: the QSO's own callsign — its current location (none matching — an extra first entry
+// "no change"); another callsign — its default ★. Operator as in the "Move…" dialog (personal callsign — the owner, locked).
+function fillEditLoc(call) {
+  const q = editing, list = LOCATIONS[call] || [], own = q && q.st === call;
+  const cur = own ? qsoLoc(q) : null;
+  const none = own && !cur ? `<option value="">${esc(t("edit.loc.nomatch", { text: qsoLocText(q) || t("loc.col.unknown") }))}</option>` : "";
+  $("e_loc").innerHTML = none + list.map(l => `<option value="${l.id}">${esc(locLabel(l))}${l.active ? " ★" : ""}</option>`).join("");
+  $("e_loc").value = cur ? String(cur.id) : none ? "" : String((list.find(l => l.active) || list[0] || { id: "" }).id);
+  const op = String(q?.operator || "").toUpperCase();
+  fillMoveOp($("e_op"), call, op, op ? null : "—");
+}
+$("e_st").addEventListener("change", () => fillEditLoc($("e_st").value));
+// after saving the other fields: the move to another callsign / location / operator — a plan to confirm when the QSO is
+// in Wavelog (it goes to another account or is deleted and sent again), at once when it is only here
+async function editMove(q, to) {
+  const args = dryRun => ({ uuids: [q.uuid], locationId: to.locationId, operator: to.operator, dryRun });
+  let r;
+  try { r = await api("move_qsos", args(true)); }
+  catch (x) { uiDialog({ title: t("edit.move.title"), message: String(x), cancel: null }); return; }
+  const n = r.local.length + r.wavelog.length;
+  if (!n) { if (r.blocked.length) uiDialog({ title: t("edit.move.title"), message: movePlan(r, false), cancel: null }); return; }
+  if (r.wavelog.length && !await uiDialog({ title: t("edit.move.title"), message: movePlan(r, false), ok: t("move.go", { n }) })) return;
+  try { r = await api("move_qsos", args(false)); }
+  catch (x) { uiDialog({ title: t("edit.move.title"), message: String(x), cancel: null }); return; }
+  await moveDone(r);
 }
 function closeEdit() { $("editbg").hidden = true; editing = null; render(); $("call").focus(); }
 function saveEdit() {
@@ -2483,12 +2539,18 @@ function saveEdit() {
   q.callsign = $("e_call").value.trim().toUpperCase(); q.band = $("e_band").value;
   q.mode = $("e_mode").value; q.submode = $("e_submode").value;
   q.freq = parseFloat($("e_freq").value.replace(",", ".")) || q.freq;
-  q.rs = $("e_rs").value; q.rr = $("e_rr").value; q.st = $("e_st").value;
+  q.rs = $("e_rs").value; q.rr = $("e_rr").value;
+  // callsign, location, operator — the move after saving (the station callsign stays until then)
+  const st = $("e_st").value, locSel = $("e_loc").value, opSel = $("e_op").disabled ? null : $("e_op").value;
+  if (st !== q.st && !locSel) { $("e_note").textContent = t("edit.move.pick", { call: st }); $("e_loc").focus(); return; }
+  const moveTo = locSel && (st !== q.st || Number(locSel) !== qsoLoc(q)?.id || (opSel !== null && opSel !== String(q.operator || "").toUpperCase()))
+    ? { locationId: Number(locSel), operator: opSel || null } : null;
+  if (!APP) q.st = st;
   q.name = $("e_name").value; q.qth = $("e_qth").value; q.grid = $("e_grid").value.toUpperCase(); q.comment = $("e_comment").value;
   for (const p of MAIN) q[p.toLowerCase()] = refs.filter(r => r.prog === p).map(r => r.ref).join(",");
   ({ sig: q.sig, sig_info: q.sig_info, comment: q.comment } = sigSplit(refs, q.comment));
   markFresh(q); q._cu = q._base = undefined;
-  if (APP) storeEdit(q);
+  if (APP) { const w = storeEdit(q); if (moveTo) w.then(ok => { if (ok) editMove(q, moveTo); }); }
   else { q.sync = $("sync").checked ? "wait" : "off"; if ($("sync").checked) setTimeout(() => { q.sync = "ok"; render(); }, 1200 + Math.random() * 1200); }
   log.sort((a, b) => b.start_time.localeCompare(a.start_time));
   logChanged(); closeEdit();

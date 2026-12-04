@@ -23,7 +23,7 @@ Reproduces the behaviour of the Wavelog code (master ca2ed3d, 7.11.2026; specifi
 - DELETE /api/v2/qso/{id}: hard delete, 204,
 - rate limit (option --limit N): N requests per 60 s per token and resource → 429 + Retry-After.
 
-Test control (no token): POST /__test/reset|seed|edit|delete, GET /__test/state, GET /__test/log.
+Test control (no token): POST /__test/reset|seed|edit|delete|fail, GET /__test/state, GET /__test/log.
 
 - club token of a member below officer (club_level < 9, member=CALL — the token's creator): like Qso_resource in dev
   (since 3.1): list and single QSO only with OPERATOR = member (someone else's → 404), POST always with operator member;
@@ -168,6 +168,9 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"data": {"id": 1, "name": "test", "owner": tok["owner"], "user_id": tok["user_id"],
                                             "scopes": tok["scopes"], "expires_at": None}, "meta": {}})
         method = self.command
+        # /__test/fail: a server error for this method on QSOs (a move: refused upload, failed deletion)
+        if resource == "qso" and STATE.get("fail", {}).get(method):
+            return self.send(*api_error("server_error", f"Simulated failure of {method}", 500))
         need = {"GET": "read", "DELETE": "delete"}.get(method, "write")
         if resource not in ("qso", "station", "lookup", "logbook"):
             return self.send(*api_error("not_found", "Unknown resource", 404))
@@ -422,6 +425,9 @@ class H(BaseHTTPRequestHandler):
             if path == "/__test/delstation":   # deleting a station in Wavelog (through the web UI) — together with its QSOs
                 STATE["stations"] = [x for x in STATE["stations"] if x["id"] != b["id"]]
                 STATE["qsos"] = [x for x in STATE["qsos"] if x["station_id"] != b["id"]]
+                return self.send(200, {"ok": True})
+            if path == "/__test/fail":          # {"method": "POST"|"DELETE"|…, "on": bool}
+                STATE.setdefault("fail", {})[b["method"]] = bool(b.get("on", True))
                 return self.send(200, {"ok": True})
             if path == "/__test/noadif":
                 STATE["noadif"] = bool(b.get("on", True))

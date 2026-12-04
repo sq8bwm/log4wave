@@ -216,10 +216,9 @@ try:
     before = json.dumps(state()["qsos"], sort_keys=True)
     d = mv(["m-a", "m-b", "m-c", "m-d", "m-x"], lid, "--dry-run")
     why = {b[0]: b[2] for b in d["blocked"]} if d else {}
-    ok(d and len(d["wavelog"]) == 2 and len(d["local"]) == 1 and set(why) == {"m-c", "m-x"} and d["done"] == 0,
-       f"dry run: 2 to delete and send again, 1 local, 2 untouched — {d and (d['wavelog'], d['local'])}")
+    ok(d and len(d["wavelog"]) == 2 and len(d["local"]) == 2 and set(why) == {"m-c"} and d["done"] == 0,
+       f"dry run: 2 to delete and send again, 2 local (also another callsign's), 1 untouched — {d and (d['wavelog'], d['local'])}")
     ok("LoTW wysłana" in why.get("m-c", "") and "QRZ.com wysłana" in why.get("m-c", ""), f"reason: {why.get('m-c')}")
-    ok("inny znak" in why.get("m-x", ""), f"reason: {why.get('m-x')}")
     ok(json.dumps(state()["qsos"], sort_keys=True) == before and c.execute("SELECT my_grid FROM qso WHERE uuid='m-d'").fetchone()[0] == "KO11AA",
        "a dry run changes nothing (neither in Wavelog nor here)")
     d = mv(["m-a", "m-b", "m-c", "m-d"], lid)
@@ -227,8 +226,9 @@ try:
     ids = {q["id"] for q in S["qsos"]}
     ok(d and d["done"] == 3 and wl["m-a"] not in ids and wl["m-b"] not in ids and wl["m-c"] in ids, f"for real: 3 moved, A and B deleted in Wavelog, C stays ({d and d['done']})")
     rows = {r[0]: r[1:] for r in c.execute("SELECT uuid, my_grid, my_pota_ref, wavelog_id, sync_state FROM qso WHERE uuid IN ('m-a','m-c','m-d')")}
-    ok(rows["m-a"] == ("KO01XH", "PL-0371", None, "send") and rows["m-d"][:2] == ("KO01XH", "PL-0371") and rows["m-c"][0] == "KO11AA",
-       f"locally: A to be sent with the new locator and POTA, D moved, C unchanged {rows}")
+    ok(rows["m-a"][:2] == ("KO01XH", "PL-0371") and rows["m-a"][2] not in (None, wl["m-a"]) and rows["m-a"][3] == "synced"
+       and rows["m-d"][:2] == ("KO01XH", "PL-0371") and rows["m-c"][0] == "KO11AA",
+       f"locally: A already linked to its new copy (sent before deleting the old one), D moved, C unchanged {rows}")
     rep, err = sync(1, "--push")
     S = state()
     a = [(q["call"], q["station_id"]) for q in S["qsos"] if q["call"] in ("TE5TMA", "TE5TMB")]

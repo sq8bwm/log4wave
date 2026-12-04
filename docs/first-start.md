@@ -207,6 +207,21 @@ change the station callsign for all QSOs, append something to the comment, set a
 appended) and decide whether the QSOs go to Wavelog. QSOs Wavelog already has (e.g. sent from PoLo) are not duplicated —
 the program finds and links them.
 
+## 9. Wrong callsign, location or operator
+
+A QSO saved under the wrong callsign (e.g. yours instead of your partner's), at the wrong location (an activation saved
+as home) or with the wrong operator: select it (or several) and choose **„Move”** in the selection bar or the
+right-click menu — or change „My call”, „Location” and „Operator” in the edit dialog. On a callsign with a personal
+Wavelog account the operator is always its owner.
+
+QSOs not yet in Wavelog change at once. QSOs already in Wavelog move there too — the program shows the plan first:
+- to another Wavelog station (another location or another account): first sent to the new one, and only after Wavelog
+  accepts it deleted from the old one — nothing is lost when the new account refuses;
+- on the same club station, when only the operator changes: deleted and sent again with the new operator's token.
+
+QSOs already uploaded to online logbooks or confirmed (LoTW, eQSL, QRZ.com…) are left untouched, with the reason — their
+state in Wavelog must not be lost.
+
 ## Reporting problems
 
 Describe what you did and what happened; attach `log4wave.log` (⚙ → About → „📂 Show log and data”; the program's

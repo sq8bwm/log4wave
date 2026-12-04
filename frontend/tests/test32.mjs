@@ -55,8 +55,9 @@ function fakeBackend(lang) {
       const patch = !!l.station_id && (l.name !== a.name || (l.qth || "") !== a.qth);
       Object.assign(l, { name: a.name, qth: a.qth, active: a.active || l.active, patch }); return patch; },
     // moving QSOs: dry run — classification as in sync::move_qsos; for real — the number moved
-    move_qsos: a => ({ local: ["2026-11-20 10:00 TE5TAA 20m"], wavelog: ["2026-11-17 09:00 TE5THD 20m"], same: [],
-      blocked: [["u5", "2026-11-18 09:00 TE5TMT 20m", "w Wavelogu: LoTW wysłana"]], done: a.dryRun ? 0 : 2 }),
+    move_qsos: a => ({ local: ["2026-11-20 10:00 TE5TAA 20m"], wavelog: ["2026-11-17 09:00 TE5THD 20m: wysłana na „SQ8BWA”, potem usunięta z „SQ8BWM”"], same: [],
+      blocked: [["u5", "2026-11-18 09:00 TE5TMT 20m", "w Wavelogu: LoTW wysłana"]], done: a.dryRun ? 0 : 2,
+      notes: a.dryRun ? [] : ["2026-11-17 09:00 TE5THD 20m: starej kopii (#7) w „SQ8BWM” nie udało się usunąć (HTTP 500) — zostanie usunięta przy następnej wysyłce"] }),
     // new location: the same as an existing one (locator up to 6 characters + references) → error as from db::add_location
     add_location: a => {
       const l = a.loc, refs = [["POTA", l.pota], ["WWFF", l.wwff], ["SOTA", l.sota]].filter(r => r[1]).map(r => [r[0], r[1].toUpperCase()]);
@@ -1173,21 +1174,42 @@ ok(await p.evaluate(() => localStorage.getItem("log4wave-updates") === "on"), "e
 await p.evaluate(() => { delete window.FAKE.handlers.update_check; delete window.FAKE.update; });
 await p.keyboard.press("Escape"); await sleep(50);
 
-console.log("station callsign of a QSO already in Wavelog:");
+console.log("callsign, location and operator in the edit dialog:");
 await p.evaluate(() => openEdit(log.find(q => q.uuid === "u1")._id)); await sleep(100);
-ok(await p.evaluate(() => $("e_st").disabled && /już w Wavelogu/.test($("e_st").title)), "edit dialog of a QSO in Wavelog — \"Mój znak\" locked with a tooltip");
-await p.keyboard.press("Escape"); await sleep(80);
+const ed = await p.evaluate(() => ({ st: $("e_st").disabled, loc: $("e_loc").value, locs: [...$("e_loc").options].map(o => o.textContent),
+  op: $("e_op").disabled, opv: [...$("e_op").options].map(o => o.textContent), opt: $("e_op").title }));
+ok(!ed.st && ed.loc === "5" && ed.locs.length === 2 && ed.op && ed.opv.join() === "SQ8BWM" && /Znak osobisty SQ8BWM/.test(ed.opt),
+   `QSO in Wavelog: callsign changeable, SQ8BWM's locations, operator = owner (locked): ${JSON.stringify(ed)}`);
+await p.select("#e_st", "SQ8BWA"); await sleep(50);
+const ed2 = await p.evaluate(() => ({ loc: $("e_loc").value, n: $("e_loc").options.length, op: $("e_op").disabled, ops: [...$("e_op").options].map(o => o.textContent) }));
+ok(ed2.loc === "7" && ed2.n === 1 && !ed2.op && ed2.ops.join() === "—,SQ8BWM", `another callsign: its location (★), operator to choose: ${JSON.stringify(ed2)}`);
+const u0 = (await calls(p, "update_qso")).length, mv0 = (await calls(p, "move_qsos")).length;
+await p.evaluate(() => saveEdit()); await sleep(300);
+const eup = (await calls(p, "update_qso")).slice(u0), mvs = (await calls(p, "move_qsos")).slice(mv0);
+const edlg = await p.evaluate(() => $("uidlg")?.innerText || "");
+ok(eup.length === 1 && eup[0].q.st === "SQ8BWM" && mvs.length === 1 && mvs[0].dryRun === true && mvs[0].locationId === 7 && mvs[0].operator === null
+   && /Zmiana znaku, lokalizacji lub operatora/.test(edlg) && /przeniosę także tam/.test(edlg) && /Przenieś \(2\)/.test(edlg),
+   `save: the other fields with the old callsign, then the plan to confirm (${eup.map(x => x.q.st)}; ${JSON.stringify(mvs)}): ${edlg.replace(/\n/g, " | ")}`);
+await p.click("#uidlg-ok"); await sleep(400);
+const mvs2 = (await calls(p, "move_qsos")).slice(mv0);
+ok(mvs2.length === 2 && mvs2[1].dryRun === false && mvs2[1].locationId === 7, "confirmed — moved for real");
+await p.click("#uidlg-ok").catch(() => {}); await sleep(80);   // the result (the fake leaves one QSO untouched)
+// only here (unsent) — moved at once, without a question
+await p.evaluate(() => { window.FAKE.handlers.move_qsos = a => ({ local: ["2026-11-17 09:00 TE5THD 20m"], wavelog: [], same: [], blocked: [], done: a.dryRun ? 0 : 1, notes: [] }); });
 await p.evaluate(() => openEdit(log.find(q => q.uuid === "u5")._id)); await sleep(100);
-ok(await p.evaluate(() => !$("e_st").disabled), "unsent QSO — \"Mój znak\" can be changed");
-await p.keyboard.press("Escape"); await sleep(80);
-const ue0 = (await calls(p, "update_qso")).length;
+await p.select("#e_loc", "6"); await sleep(50);
+const mv1 = (await calls(p, "move_qsos")).length;
+await p.evaluate(() => saveEdit()); await sleep(400);
+const mvs3 = (await calls(p, "move_qsos")).slice(mv1);
+ok(mvs3.length === 2 && mvs3[0].locationId === 6 && mvs3[1].dryRun === false && await p.evaluate(() => !$("uidlg")), `unsent: moved at once, no dialog (${JSON.stringify(mvs3)})`);
+await p.evaluate(() => openEdit(log.find(q => q.uuid === "u5")._id)); await sleep(100);
+const mv2 = (await calls(p, "move_qsos")).length;
+await p.evaluate(() => saveEdit()); await sleep(300);
+ok((await calls(p, "move_qsos")).length === mv2, "nothing changed in callsign / location / operator — no move");
+await p.evaluate(() => { delete window.FAKE.handlers.move_qsos; });
 await p.evaluate(() => { sel.clear(); for (const u of ["u1", "u4"]) sel.add(log.find(q => q.uuid === u)._id); paintSel(); openBulk(); }); await sleep(100);
-await p.select("#b_field", "st"); await p.evaluate(() => $("b_field").dispatchEvent(new Event("change", { bubbles: true }))); await sleep(80);
-await p.evaluate(() => { $("b_val").value = "SQ8BWA"; $("b_val").dispatchEvent(new Event("input", { bubbles: true })); $("b_val").dispatchEvent(new Event("change", { bubbles: true })); applyBulk(); }); await sleep(200);
-const ue = (await calls(p, "update_qso")).slice(ue0);
-ok(ue.length === 1 && ue[0].q.st === "SQ8BWA" && /1 zaznaczonych łączności jest już w Wavelogu/.test(await p.evaluate(() => document.getElementById("uidlg")?.innerText || "")),
-   `bulk callsign change: the QSO in Wavelog skipped with a note, the unsent one changed (${ue.map(x => x.uuid).join()})`);
-await p.click("#uidlg-ok").catch(() => {}); await sleep(80);
+ok(await p.evaluate(() => [...$("b_field").options].every(o => o.value !== "st")), "bulk edit: no station callsign (that is \"Move…\")");
+await p.keyboard.press("Escape"); await sleep(80);
 await p.evaluate(() => dbError("Zmiana łączności", "qso.err.st_linked|SQ8BWM")); await sleep(50);
 ok(await p.evaluate(() => /jest już w Wavelogu jako SQ8BWM/.test(document.querySelector(".dberr")?.textContent || "")), "backend error in plain words");
 await p.evaluate(() => document.querySelectorAll(".dberr").forEach(e => e.remove()));
@@ -1281,7 +1303,8 @@ console.log("QSO location:");
   ok(await p.evaluate(() => filtered.length === 1 && filtered[0].callsign === "TE5TMS"), "search covers the location");
   await p.$eval("#search", e => { e.value = ""; e.dispatchEvent(new Event("input")); }); await sleep(300);
   await p.evaluate(() => openEdit(log.find(q => q.callsign === "TE5TAA")._id)); await sleep(100);
-  ok(await p.evaluate(() => $("e_loc").value === "Dom · KO11BB44" && $("e_loc").disabled), "edit dialog: location (read-only)");
+  ok(await p.evaluate(() => $("e_loc").value === "5" && $("e_loc").selectedOptions[0].textContent === "Dom · KO11BB44 ★" && !$("e_loc").disabled),
+     "edit dialog: the location chosen from a list");
   await p.keyboard.press("Escape"); await sleep(50);
   // a new QSO before it is read back from the database — by location_id
   ok(await p.evaluate(() => qsoLocText({ st: "SQ8BWM", location_id: 6 }) === locLabel(LOCATIONS.SQ8BWM.find(l => l.id === 6))), "new QSO: by location_id");
@@ -1491,7 +1514,7 @@ console.log("right-click menu:");
   ok(/^https:\/\/www\.qrz\.com\/db\/[A-Z0-9]+$/.test((await calls(p, "open_url")).at(-1)?.url || ""), `QRZ → open_url ${(await calls(p, "open_url")).at(-1)?.url}`);
   await p.evaluate(() => { clearSel(); for (const q of log.slice(0, 3)) sel.add(q._id); paintSel(); });
   const b = await ctx('#rows tr:nth-child(1) td:nth-child(3)');
-  ok(b.items && b.items[0] === "Zmień zaznaczone (3)…" && b.items.includes("Przenieś do lokalizacji (3)…") && b.items.includes("Kopiuj 3 łączności jako tekst")
+  ok(b.items && b.items[0] === "Zmień zaznaczone (3)…" && b.items.includes("Przenieś — znak, lokalizacja, operator (3)…") && b.items.includes("Kopiuj 3 łączności jako tekst")
      && !b.items.some(x => /QRZ/.test(x)) && b.items.at(-1) === "Usuń 3 łączności…" && (await p.evaluate(() => sel.size)) === 3,
      `several selected: the selection stays, menu ${JSON.stringify(b.items)}`);
   await p.evaluate(() => [...$("ctxmenu").children].find(x => /jako tekst/.test(x.textContent)).click());
@@ -1581,20 +1604,30 @@ console.log("new location:");
   // moving QSOs
   await p.evaluate(() => { clearSel(); for (const q of log.slice(0, 2)) sel.add(q._id); paintSel(); }); await sleep(50);
   const mb = await p.evaluate(() => ({ hidden: $("movebtn").hidden, text: $("movebtn").textContent, title: $("movebtn").title }));
-  ok(!mb.hidden && mb.text === "Przenieś (2)" && mb.title === "Przenieś do lokalizacji (2)…", `button in the selection bar: ${JSON.stringify(mb)}`);
+  ok(!mb.hidden && mb.text === "Przenieś (2)" && mb.title === "Przenieś — znak, lokalizacja, operator (2)…", `button in the selection bar: ${JSON.stringify(mb)}`);
   await p.click("#movebtn"); await sleep(300);
   const m0 = await p.evaluate(() => ({ title: $("movedlg").querySelector("h3").textContent, plan: $("mv-plan").innerText, ok: $("mv-ok").textContent, dis: $("mv-ok").disabled,
     loc: $("mv-loc").value }));
   const dry = (await calls(p, "move_qsos")).at(-1);
-  ok(dry && dry.dryRun === true && dry.uuids.length === 2 && String(dry.locationId) === m0.loc, `dry run first: ${JSON.stringify(dry)}`);
-  ok(/Tylko w loggerze.*\(1\)/.test(m0.plan) && /usunę tam i wyślę na nowo.*\(1\)/.test(m0.plan) && /Nie ruszę \(1\)/.test(m0.plan) && /LoTW wysłana/.test(m0.plan)
+  ok(dry && dry.dryRun === true && dry.uuids.length === 2 && String(dry.locationId) === m0.loc && dry.operator === null, `dry run first: ${JSON.stringify(dry)}`);
+  const lo = await p.evaluate(() => ({ locs: [...$("mv-loc").options].map(o => o.textContent), op: $("mv-op").disabled, opt: [...$("mv-op").options].map(o => o.textContent) }));
+  ok(lo.locs.some(x => /^SQ8BWA · /.test(x)) && lo.locs.some(x => /^SQ8BWM · /.test(x)) && lo.op && lo.opt.join() === "SQ8BWM",
+     `targets of every callsign; to SQ8BWM's location (personal) the operator is the owner: ${JSON.stringify(lo)}`);
+  await p.select("#mv-loc", "7"); await sleep(300);
+  const lo2 = await p.evaluate(() => ({ op: $("mv-op").disabled, opt: [...$("mv-op").options].map(o => o.textContent) }));
+  await p.select("#mv-op", "SQ8BWM"); await sleep(300);
+  const dry2 = (await calls(p, "move_qsos")).at(-1);
+  ok(!lo2.op && lo2.opt.join() === "— bez zmiany —,SQ8BWM" && dry2.locationId === 7 && dry2.operator === "SQ8BWM" && dry2.dryRun,
+     `SQ8BWA's location (no personal account): operator to choose, the plan checked again (${JSON.stringify(lo2)}; ${JSON.stringify(dry2)})`);
+  ok(/Tylko w loggerze.*\(1\)/.test(m0.plan) && /przeniosę także tam.*\(1\)/.test(m0.plan) && /Nie ruszę \(1\)/.test(m0.plan) && /LoTW wysłana/.test(m0.plan)
      && m0.ok === "Przenieś (2)" && !m0.dis, `preview: ${m0.plan.replace(/\n/g, " | ")} · ${m0.ok}`);
   const lq0 = (await calls(p, "list_qsos")).length;
   await p.click("#mv-ok"); await sleep(400);
   const real = (await calls(p, "move_qsos")).at(-1);
   const m1 = await p.evaluate(() => ({ open: !!$("movedlg"), dlg: $("uidlg") ? $("uidlg").innerText : "" }));
   ok(real && real.dryRun === false && !m1.open && (await calls(p, "list_qsos")).length > lq0, "for real: move_qsos, dialog closed, log reloaded from the database");
-  ok(/Przeniesione: 2/.test(m1.dlg) && /TE5TMT.*LoTW wysłana/.test(m1.dlg), `untouched ones shown: ${m1.dlg.replace(/\n/g, " | ")}`);
+  ok(/Przeniesione: 2/.test(m1.dlg) && /TE5TMT.*LoTW wysłana/.test(m1.dlg) && /Do dokończenia:.*\n.*starej kopii \(#7\)/.test(m1.dlg),
+     `untouched ones and what is left to finish shown: ${m1.dlg.replace(/\n/g, " | ")}`);
   await p.click("#uidlg-ok"); await sleep(50);
   await p.evaluate(() => { clearSel(); paintSel(); }); await sleep(50);
   ok(await p.evaluate(() => $("movebtn").hidden), "no selection — no button");

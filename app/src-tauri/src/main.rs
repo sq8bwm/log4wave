@@ -747,13 +747,25 @@ async fn update_location(state: tauri::State<'_, AppState>, id: i64, name: Strin
 /// Moving QSOs to another location (dry run — classification with a Wavelog read; for real — the changes). Own database
 /// connection: reads and deletions in Wavelog take time, and the window keeps saving meanwhile.
 #[tauri::command]
-async fn move_qsos(state: tauri::State<'_, AppState>, uuids: Vec<String>, location_id: i64, dry_run: bool) -> Result<sync::MoveReport, String> {
+async fn move_qsos(
+    state: tauri::State<'_, AppState>,
+    uuids: Vec<String>,
+    location_id: i64,
+    operator: Option<String>,
+    dry_run: bool,
+) -> Result<sync::MoveReport, String> {
     let path = state.db_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut c = db::open(&path)?;
-        let r = sync::move_qsos(&mut c, &uuids, location_id, dry_run)?;
+        let r = sync::move_qsos(&mut c, &uuids, location_id, operator.as_deref(), dry_run)?;
         if !dry_run {
-            eprintln!("moving {} QSOs to location {location_id}: done {}, untouched {}", uuids.len(), r.done, r.blocked.len());
+            eprintln!(
+                "moving {} QSOs to location {location_id}{}: done {}, untouched {}",
+                uuids.len(),
+                operator.as_deref().map(|o| format!(", operator {o}")).unwrap_or_default(),
+                r.done,
+                r.blocked.len()
+            );
         }
         Ok(r)
     })
@@ -1090,10 +1102,10 @@ fn main() {
         return;
     }
     if let Some(list) = arg_value(&args, "--move-qsos") {
-        // uuid,uuid… --location N [--dry-run] — report JSON (MoveReport)
+        // uuid,uuid… --location N [--operator CALL] [--dry-run] — report JSON (MoveReport)
         let uuids: Vec<String> = list.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
         let r = arg_value(&args, "--location").and_then(|x| x.parse::<i64>().ok()).ok_or_else(|| "missing --location N".to_string())
-            .and_then(|lid| db::open(&db_path).and_then(|mut c| sync::move_qsos(&mut c, &uuids, lid, args.iter().any(|a| a == "--dry-run"))));
+            .and_then(|lid| db::open(&db_path).and_then(|mut c| sync::move_qsos(&mut c, &uuids, lid, arg_value(&args, "--operator").as_deref(), args.iter().any(|a| a == "--dry-run"))));
         match r {
             Ok(rep) => println!("{}", serde_json::to_string(&rep).unwrap_or_default()),
             Err(e) => {
