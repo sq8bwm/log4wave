@@ -95,3 +95,7 @@ The code, comments and commit messages are in English (older commit messages are
 ## License
 
 GPL-3.0 — see [LICENSE](LICENSE).
+
+The Windows installer includes unmodified rigctld and libraries from the official Hamlib release (GPL / LGPL); versions,
+licenses and links to their source code are in `hamlib/THIRD-PARTY.txt` next to the program
+([packaging/windows/hamlib-THIRD-PARTY.txt](packaging/windows/hamlib-THIRD-PARTY.txt)).

@@ -95,6 +95,14 @@ jobs:
           New-Item -ItemType Directory -Force $dst | Out-Null
           Copy-Item "$src/bin/rigctld.exe", "$src/bin/libhamlib-4.dll", "$src/bin/libusb-1.0.dll", "$src/bin/libgcc_s_seh-1.dll", "$src/bin/libwinpthread-1.dll", "$src/COPYING.LIB.txt", "$src/COPYING.txt", "$src/LICENSE.txt" $dst
           & "$dst/rigctld.exe" --version
+          # Third-party notice: versions, licenses and where the source code is (GPL/LGPL), winpthreads MIT notice.
+          # Fails when Hamlib or its libusb changes and packaging/windows/hamlib-THIRD-PARTY.txt was not updated.
+          Copy-Item "packaging/windows/hamlib-THIRD-PARTY.txt" "$dst/THIRD-PARTY.txt"
+          $notice = Get-Content "$dst/THIRD-PARTY.txt" -Raw
+          $usb = ((Get-Item "$dst/libusb-1.0.dll").VersionInfo.ProductVersion -split '\.')[0..2] -join '.'
+          foreach ($want in "Hamlib $v,", "libusb $usb,", "releases/download/$v/hamlib-$v.tar.gz", "v$usb/libusb-$usb.tar.bz2") {
+            if (-not $notice.Contains($want)) { throw "THIRD-PARTY.txt does not mention '$want' — update packaging/windows/hamlib-THIRD-PARTY.txt" }
+          }
           Get-ChildItem $dst | Format-Table Name, Length
 
       - uses: dtolnay/rust-toolchain@stable
