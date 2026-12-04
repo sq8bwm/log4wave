@@ -18,7 +18,7 @@ release notes).
 
 Windows 10 or 11, 64-bit (Windows 7 and 8 are not supported).
 
-1. Download and run `Log4Wave_0.1.2_x64-setup.exe`.
+1. Download and run `Log4Wave_0.1.3_x64-setup.exe`.
 2. Windows may show „Windows protected your PC” (the program is not digitally signed yet): click „More info”, then
    „Run anyway”.
 3. The installer asks nothing else; a „Log4Wave” shortcut appears in the Start menu and on the desktop.
@@ -27,26 +27,26 @@ Windows 10 or 11, 64-bit (Windows 7 and 8 are not supported).
 
 WebKitGTK 4.1 is required — it is in Ubuntu 22.04 and later, Mint 21+, Debian 12+, Fedora, Arch.
 
-- **Ubuntu, Mint, Debian:** download `log4wave_0.1.2_amd64.deb` and install it (apt pulls in missing libraries):
+- **Ubuntu, Mint, Debian:** download `log4wave_0.1.3_amd64.deb` and install it (apt pulls in missing libraries):
 
   ```sh
-  sudo apt install ./log4wave_0.1.2_amd64.deb
+  sudo apt install ./log4wave_0.1.3_amd64.deb
   ```
 
-- **Fedora, openSUSE:** `log4wave-0.1.2-1.x86_64.rpm`:
+- **Fedora, openSUSE:** `log4wave-0.1.3-1.x86_64.rpm`:
 
   ```sh
-  sudo dnf install ./log4wave-0.1.2-1.x86_64.rpm
+  sudo dnf install ./log4wave-0.1.3-1.x86_64.rpm
   ```
 
 - **Arch Linux:** an AUR package `log4wave-bin` is being prepared; use the AppImage until then.
-- **Other distributions — AppImage** (no installation, libraries included): download `log4wave_0.1.2_amd64.AppImage`,
+- **Other distributions — AppImage** (no installation, libraries included): download `log4wave_0.1.3_amd64.AppImage`,
   make it executable and run it. AppImage needs FUSE 2 (Ubuntu 22.04: `sudo apt install libfuse2`, Ubuntu 24.04:
   `libfuse2t64`).
 
   ```sh
-  chmod +x log4wave_0.1.2_amd64.AppImage
-  ./log4wave_0.1.2_amd64.AppImage
+  chmod +x log4wave_0.1.3_amd64.AppImage
+  ./log4wave_0.1.3_amd64.AppImage
   ```
 
 After installing the `.deb` or `.rpm`, the program is in the menu (Accessories / Utilities) and in the terminal as
@@ -54,8 +54,8 @@ After installing the `.deb` or `.rpm`, the program is in the menu (Accessories /
 
 ### Installing on macOS
 
-There are two builds: `Log4Wave_0.1.2_aarch64.dmg` for Macs with Apple silicon (M1 and later) and
-`Log4Wave_0.1.2_x64.dmg` for Intel Macs. **The macOS build has not been tried on a real Mac yet** — any feedback helps.
+There are two builds: `Log4Wave_0.1.3_aarch64.dmg` for Macs with Apple silicon (M1 and later) and
+`Log4Wave_0.1.3_x64.dmg` for Intel Macs. **The macOS build has not been tried on a real Mac yet** — any feedback helps.
 
 1. Open the `.dmg` and drag Log4Wave to Applications.
 2. The program is not signed by Apple yet, so macOS stops it on first launch:
