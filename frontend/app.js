@@ -521,10 +521,10 @@ const pwr = { on: null, pending: null, since: 0, unsupported: false };
 // so no tuning, mode or power changes from the logger, only a hint; frequency dimmed with "radio off"
 const radioOff = () => catLive() && pwr.on === false;
 let offTipTimer = null;
-function offHint() {
+function offHint(key = "radio.off.tune") {
   let tip = $("offtip");
   if (!tip) { tip = document.createElement("div"); tip.id = "offtip"; tip.setAttribute("role", "status"); document.body.appendChild(tip); }
-  tip.textContent = t("radio.off.tune");
+  tip.textContent = t(key);
   const r = $("freq").getBoundingClientRect(); tip.style.left = r.left + "px"; tip.style.top = (r.bottom + 6) + "px"; tip.hidden = false;
   clearTimeout(offTipTimer); offTipTimer = setTimeout(() => { tip.hidden = true; }, 3500);
 }
@@ -575,6 +575,8 @@ function showTx() {
   $("knob").title = pttOn ? t("radio.ptt.on") : rigPtt ? t("radio.ptt.rig") : pttAssigned() ? t("radio.ptt.title") : t("radio.knob.title");
 }
 function setPtt(on) {
+  // radio off: no transmitting (wfweb would accept "T 1" and the radio could carry it out after switching on); "T 0" always goes
+  if (on && radioOff()) { offHint("radio.off.ptt"); return; }
   if (on && !catLive()) { uiDialog({ title: t("radio.ptt.err.title"), message: t("radio.ptt.nocat"), cancel: null }); return; }
   pttWait = true; api("cat_set_ptt", { on }).catch(e => { pttWait = false; uiDialog({ title: t("radio.ptt.err.title"), message: String(e), cancel: null }); });
 }
@@ -733,6 +735,7 @@ let knobAngle = 0;
 function turnKnob(steps) { if (radioOff()) { offHint(); return; } knobAngle += steps * 15; $("knob").style.transform = `rotate(${knobAngle}deg)`; $("knobtx").style.transform = `rotate(${-knobAngle}deg)`; tune(steps * Number($("kstep").value)); }
 $("knob").addEventListener("wheel", e => { e.preventDefault(); turnKnob(e.deltaY < 0 ? 1 : -1); }, { passive: false });
 $("knob").addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;   // right button — the radio bar menu, never transmitting; middle — nothing
   const r = $("knob").getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   let last = Math.atan2(e.clientY - cy, e.clientX - cx), acc = 0, turned = false;
   const x0 = e.clientX, y0 = e.clientY;

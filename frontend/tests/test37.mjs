@@ -22,7 +22,7 @@ function fake(cfg) {
     list_qsos: () => [], list_accounts: () => [], sync_running: () => false, list_pending: () => [],
     backup_list: () => ({ dir: "/k", db: "/k/log.sqlite", items: [] }), open_url: () => null, knob_config: () => null, cached_grids: () => ({}),
     cat_config: () => null, cat_reconnect: () => null, cat_set_freq: () => null, cat_set_mode: () => null, cat_set_power: () => null,
-    cat_set_powerstat: () => null, cat_models: () => [], cat_ports: () => [],
+    cat_set_powerstat: () => null, cat_set_ptt: a => { setTimeout(() => F.emit("cat", { type: "ptt", on: a.on, ok: true }), 10); return null; }, cat_models: () => [], cat_ports: () => [],
     udp_config: () => null, udp_out_config: () => null, dxc_config: () => null, dxc_send: () => null, lookup_call: () => null,
     map_tile: () => Promise.reject("no tiles"), sync_start: () => null,
   };
@@ -118,7 +118,22 @@ console.log("radio bar menu (Polish):");
   const off1 = { f: (await calls(p, "cat_set_freq")).length, m: (await calls(p, "cat_set_mode")).length, w: (await calls(p, "cat_set_power")).length };
   ok(JSON.stringify(off1) === JSON.stringify(off0), `nothing sent to the radio: ${JSON.stringify(off0)} → ${JSON.stringify(off1)}`);
   await p.evaluate(() => { $("call").value = ""; $("call").dispatchEvent(new Event("input", { bubbles: true })); });
+  // transmitting: a click on the dial (when set so) and a knob press — not with the radio off
+  await p.evaluate(() => { knobCfg.barClick = "ptt"; knobCfg.press = "ptt"; showTx(); });
+  await p.click("#knob"); await sleep(100);
+  await p.evaluate(() => knobPress()); await sleep(100);
+  ok((await calls(p, "cat_set_ptt")).length === 0 && /Radio wyłączone — nie nadaję/.test(await p.$eval("#offtip", e => e.textContent)) && await p.evaluate(() => !pttOn),
+     "radio off: click on the dial and knob press — no transmitting, a hint");
   await p.evaluate(() => window.FAKE.emit("cat", { type: "power", on: true })); await sleep(50);
+  // right button on the dial: the menu, never transmitting
+  await p.click("#knob", { button: "right" }); await sleep(100);
+  ok((await calls(p, "cat_set_ptt")).length === 0 && !!(await p.$("#ctxmenu")), "right-click on the dial: the menu, no transmitting");
+  await p.evaluate(() => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))); await sleep(50);
+  await p.click("#knob"); await sleep(100);
+  ok((await calls(p, "cat_set_ptt")).at(-1)?.on === true && await p.evaluate(() => pttOn), "radio on: left click on the dial transmits");
+  await p.click("#knob"); await sleep(100);
+  ok((await calls(p, "cat_set_ptt")).at(-1)?.on === false && await p.evaluate(() => !pttOn), "second click — receive");
+  await p.evaluate(() => { knobCfg.barClick = "none"; knobCfg.press = "none"; showTx(); });
   ok(await p.evaluate(() => $("pwroff").hidden && !$("freq").classList.contains("off") && $("offtip").hidden), "radio on — normal again, hint gone");
   await p.hover("#knob"); await p.mouse.wheel({ deltaY: -100 }); await sleep(100);
   ok((await calls(p, "cat_set_freq")).at(-1)?.hz === 14074100, "radio on — the knob tunes (14.0741)");
