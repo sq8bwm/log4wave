@@ -384,7 +384,7 @@ function showRadio() {
   $("catdot").className = "dot" + (catOff ? " manual" : !catConnected ? " lost" : manual ? " manual" : "");
   $("catdot").title = !APP ? (catConnected ? t("radio.cat.connected") : t("radio.cat.lost"))
     : catOff ? t(catPaused ? "radio.cat.paused" : "radio.cat.off") : catConnected ? t("radio.cat.ok", { rig: catRig || catCfg.host }) : t("radio.cat.down", { err: catErr || "…" });
-  showPower();
+  showPower();   // also "radio off" (showOff)
   $("catmode").textContent = manual ? t("radio.manual") : t("radio.cat");
   $("catmode").disabled = !catConnected;
   $("catwarn").hidden = catConnected || catOff;
@@ -516,7 +516,25 @@ if (APP) { window.__TAURI__.event.listen("knob", ev => onKnob(ev.payload)); setT
 // ---------- radio power (the radio can be switched on through wfweb; power button showing the state by colour) ----
 // with the radio off wfweb keeps reporting the frequency from memory — state from `\get_powerstat` (CAT thread, every 2 s).
 const pwr = { on: null, pending: null, since: 0, unsupported: false };
+// radio switched off (wfweb answers \get_powerstat 0) — wfweb still reports the frequency from its memory and accepts changes,
+// but the radio does not follow them (5.12: turning while off, after switching on the radio caught up for a while) —
+// so no tuning, mode or power changes from the logger, only a hint; frequency dimmed with "radio off"
+const radioOff = () => catLive() && pwr.on === false;
+let offTipTimer = null;
+function offHint() {
+  let tip = $("offtip");
+  if (!tip) { tip = document.createElement("div"); tip.id = "offtip"; tip.setAttribute("role", "status"); document.body.appendChild(tip); }
+  tip.textContent = t("radio.off.tune");
+  const r = $("freq").getBoundingClientRect(); tip.style.left = r.left + "px"; tip.style.top = (r.bottom + 6) + "px"; tip.hidden = false;
+  clearTimeout(offTipTimer); offTipTimer = setTimeout(() => { tip.hidden = true; }, 3500);
+}
+function showOff() {
+  const off = radioOff();
+  $("freq").classList.toggle("off", off); $("pwroff").hidden = !off;
+  if (!off && $("offtip")) $("offtip").hidden = true;
+}
 function showPower() {
+  showOff();
   const b = $("pwrbtn"), live = APP && catConnected && !pwr.unsupported;
   b.hidden = !live; if (!live) return;
   const pend = pwr.pending !== null && Date.now() - pwr.since < 30000;
@@ -592,6 +610,7 @@ function tune(deltaHz) {
   setFreqHz(hz);
 }
 function setFreqHz(hz, keepMode = false) {
+  if (radioOff()) { offHint(); showRadio(); return; }
   const oldBand = bandOf(freq);
   freq = hz / 1e6; lastTune = Date.now();
   if (APP && catConnected && !manual) api("cat_set_freq", { hz }).catch(() => {});   // the CAT thread coalesces changes (≤ 10/s)
@@ -644,6 +663,7 @@ setInterval(qsyTrack, 2000);
 const fmtMHz = hz => { const [a, b] = (hz / 1e6).toFixed(6).split("."); const d = b.replace(/0+$/, ""); return `${a}.${d.length < 3 ? d.padEnd(3, "0") : d}`; };
 const rigModeLabel = v => (RIG_MODE_MENU().find(x => x[1] === v) || [RIG_MODES[v] || v])[0].replace(/\s*\(.*\)$/, "");   // "USB-D (dane, FT8)" → "USB-D"
 function qsyGo(e) {
+  if (radioOff()) { offHint(); return; }
   if (e.mode && e.mode !== rigModeRaw) { rigModeRaw = e.mode; mode = RIG_MODES[e.mode] || e.mode; api("cat_set_mode", { mode: e.mode }).catch(() => {}); }
   setFreqHz(e.hz, true); $("call").focus();
 }
@@ -661,7 +681,7 @@ function radioBarMenu(x, y) {
     const call = $("call").value.trim().toUpperCase(), m = /^PKT/.test(rigModeRaw) && catLive() ? "" : ["USB", "LSB"].includes(mode) ? "SSB" : mode;
     items.push([t("radio.menu.spot", { f: (hz / 1000).toFixed(1) }), () => spotDialog({ freq: hz / 1e6, callsign: call, mode: m })]);
   }
-  const recent = catLive() ? qsyRecent.filter(e => Math.abs(e.hz - hz) > QSY_NEAR_HZ) : [];
+  const recent = catLive() && !radioOff() ? qsyRecent.filter(e => Math.abs(e.hz - hz) > QSY_NEAR_HZ) : [];
   if (recent.length) items.push("-", [t("radio.menu.recent"), null],
     ...recent.map(e => [`   ${fmtMHz(e.hz)} · ${rigModeLabel(e.mode)} · ${bandOf(e.hz / 1e6)}`, () => qsyGo(e)]));
   const ks = $("kstep");
@@ -674,6 +694,7 @@ function radioBarMenu(x, y) {
 }
 $("rmode").addEventListener("click", () => {
   if (!catLive()) return;
+  if (radioOff()) { offHint(); return; }
   radioMenu($("rmode"), RIG_MODE_MENU(), rigModeRaw, v => { rigModeRaw = v; mode = RIG_MODES[v] || v; api("cat_set_mode", { mode: v }).catch(() => {}); lastTune = Date.now(); showRadio(); $("call").focus(); });
 });
 // power from the radio bar (can also change the power on the radio)
@@ -685,6 +706,7 @@ function setPower(w) {
 }
 $("rpwrw").addEventListener("click", async () => {
   if (!catLive()) return;
+  if (radioOff()) { offHint(); return; }
   radioMenu($("rpwrw"), [5, 10, 20, 30, 50, 75, 100].map(w => [`${w} W`, String(w)]).concat([[t("radio.power.other"), "other"]]), String(power), async v => {
     if (v !== "other") { setPower(Number(v)); return; }
     const x = await uiDialog({ title: t("radio.power.title2"), message: t("radio.power.msg"), input: String(power) });
@@ -697,6 +719,7 @@ let catTx = [];
 const rigHasBand = b => !catTx.length || catTx.some(([lo, hi]) => lo < b[1] * 1e6 && hi > b[0] * 1e6);
 $("rband").addEventListener("click", () => {
   if (!catLive()) return;
+  if (radioOff()) { offHint(); return; }
   let bands = BANDS.filter(b => usedBands.has(b[2]) && BAND_FREQ[b[2]] && rigHasBand(b));
   if (!bands.length) bands = BANDS.filter(b => BAND_FREQ[b[2]] && rigHasBand(b));
   const list = bands.map(b => [`${b[2]} · ${BAND_FREQ[b[2]].toFixed(3)} MHz`, b[2]]);
@@ -707,7 +730,7 @@ $("freq").addEventListener("wheel", e => {
   e.preventDefault(); tune((e.deltaY < 0 ? 1 : -1) * Number(d.dataset.step));
 }, { passive: false });
 let knobAngle = 0;
-function turnKnob(steps) { knobAngle += steps * 15; $("knob").style.transform = `rotate(${knobAngle}deg)`; $("knobtx").style.transform = `rotate(${-knobAngle}deg)`; tune(steps * Number($("kstep").value)); }
+function turnKnob(steps) { if (radioOff()) { offHint(); return; } knobAngle += steps * 15; $("knob").style.transform = `rotate(${knobAngle}deg)`; $("knobtx").style.transform = `rotate(${-knobAngle}deg)`; tune(steps * Number($("kstep").value)); }
 $("knob").addEventListener("wheel", e => { e.preventDefault(); turnKnob(e.deltaY < 0 ? 1 : -1); }, { passive: false });
 $("knob").addEventListener("pointerdown", e => {
   const r = $("knob").getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -726,6 +749,7 @@ $("knob").addEventListener("pointerdown", e => {
 });
 $("freq").addEventListener("click", e => {
   if ($("freq").querySelector("input")) return;
+  if (radioOff()) { offHint(); return; }
   const input = document.createElement("input"); input.value = freq.toFixed(4);
   $("freq").replaceChildren(input); input.focus(); input.select();
   const done = () => { const v = parseFloat(input.value.replace(",", "."));
@@ -4031,9 +4055,12 @@ $("spots").addEventListener("click", e => {
 });
 function useSpot(s) {   // spot list and map: radio to the spot's frequency and mode, callsign into the form
   const m = spotModes(s);
-  mode = m.log;
-  if (APP && catConnected && !manual) { rigModeRaw = m.rig; api("cat_set_mode", { mode: m.rig }).catch(() => {}); }
-  setFreqHz(Math.round(s.freq_khz * 1000), true);   // mode from the spot — no automatic sideband
+  if (radioOff()) offHint();   // radio off — the callsign and references still go into the form, the radio stays
+  else {
+    mode = m.log;
+    if (APP && catConnected && !manual) { rigModeRaw = m.rig; api("cat_set_mode", { mode: m.rig }).catch(() => {}); }
+    setFreqHz(Math.round(s.freq_khz * 1000), true);   // mode from the spot — no automatic sideband
+  }
   spotCtx = { call: String(s.call).toUpperCase(), grid: s.grid || "" };
   $("call").value = s.call; $("call").dispatchEvent(new Event("input", { bubbles: true }));
   // references from the spot comment: "POTA PL-0660 WWFF SPFF-2449" → "References" field; a field typed by hand

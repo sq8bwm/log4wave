@@ -153,6 +153,9 @@ wfweb), **„Rozłącz radio na chwilę”** — port wolny dla innego programu 
 „Połącz z radiem” albo uruchomisz Log4Wave od nowa; do tego ostatnie częstotliwości (z emisją), kopiowanie
 częstotliwości, spot na częstotliwości radia i krok pokrętła.
 
+Gdy radio jest wyłączone (np. wfweb przy wyłączonym IC-7300), pasek pokazuje „radio wyłączone”, a Log4Wave nie zmienia
+częstotliwości, emisji ani mocy — zmiany i tak by nie doszły albo radio wykonałoby je dopiero po włączeniu.
+
 ## 5. WSJT-X razem z Log4Wave
 
 Port radia może mieć otwarty tylko jeden program, więc WSJT-X łączy się z radiem przez Log4Wave:

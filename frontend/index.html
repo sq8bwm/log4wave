@@ -185,6 +185,9 @@
   @keyframes flash { from { background: var(--hit); color: var(--bg); } to { background: var(--input); } }
   #mpwr { width: 4em; }
   .catwarn { color: var(--bad); font-weight: 600; font-size: 12px; }
+  #freq.off { opacity: .4; }
+  #offtip { position: fixed; z-index: 66; background: var(--panel2); border: 1px solid var(--bad); color: var(--text); border-radius: 4px;
+    padding: 4px 9px; font-size: 13px; max-width: 420px; box-shadow: 0 2px 8px rgba(0,0,0,.4); pointer-events: none; }
   #selbar { display: flex; gap: 6px; align-items: center; }
   #selinfo { color: var(--accent); font-weight: 600; }
   #bulkbg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 20; }
@@ -479,6 +482,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <select id="kstep" title="Krok pokrętła" data-i18n-title="radio.kstep.title"><option value="10">10 Hz</option><option value="100" selected>100 Hz</option><option value="1000">1 kHz</option><option value="10000">10 kHz</option></select>
     <span id="radioview" class="meta"><span id="rmode">USB</span> · <span id="rband">20m</span> · <span id="rpwrw"><span id="rpwr">100</span> W</span> · <span id="rrig">IC-7300 (wfweb)</span></span>
     <span id="radioedit" hidden><select id="mband"></select> <select id="mmode"></select> <input id="mpwr" title="Moc" data-i18n-title="radio.power.title"> W</span>
+    <span id="pwroff" class="catwarn" hidden data-i18n="radio.off" data-i18n-title="radio.off.title" title="Radio wyłączone — zmiany częstotliwości, emisji i mocy nie pójdą do radia; włącz je przyciskiem ⏻ albo na radiu">radio wyłączone</span>
     <span id="catwarn" class="catwarn" hidden data-i18n="radio.catwarn" data-i18n-title="radio.catwarn.title" title="Brak połączenia z radiem — częstotliwość, pasmo i emisja wpisywane ręcznie (sprawdź, czy są aktualne)">⚠ brak CAT — ręcznie</span>
   </div>
   <div id="profiles">

@@ -102,6 +102,28 @@ console.log("radio bar menu (Polish):");
   await menu(p); await pick(p, /^Włącz radio/); await sleep(100);
   ok((await calls(p, "cat_set_powerstat")).at(-1)?.on === true, "radio off → \"Włącz radio\" → cat_set_powerstat on");
 
+  // radio off (wfweb: \get_powerstat 0, the frequency from its memory): no changes go to the radio, only a hint
+  ok(await p.evaluate(() => !$("pwroff").hidden && $("freq").classList.contains("off")), "radio off: frequency dimmed, \"radio wyłączone\" on the bar");
+  const off0 = { f: (await calls(p, "cat_set_freq")).length, m: (await calls(p, "cat_set_mode")).length, w: (await calls(p, "cat_set_power")).length };
+  await p.hover("#knob"); await p.mouse.wheel({ deltaY: -100 }); await sleep(100);
+  ok((await calls(p, "cat_set_freq")).length === off0.f && await p.evaluate(() => Math.round(freq * 1e6) === 14074000), "knob turned — nothing sent, the frequency stays");
+  ok(await p.evaluate(() => !$("offtip").hidden && /Radio wyłączone — zmiana nie pójdzie do radia/.test($("offtip").textContent)), "hint under the frequency");
+  await p.evaluate(() => turnKnob(3)); await p.hover("#freq .d:nth-child(3)"); await p.mouse.wheel({ deltaY: -100 }); await sleep(50);
+  await p.click("#rband"); await sleep(50); await p.click("#rmode"); await sleep(50); await p.click("#rpwrw"); await sleep(50);
+  ok(!(await p.$("#radiomenu")), "band, mode and power lists do not open");
+  await p.click("#freq"); await sleep(50);
+  ok(!(await p.$("#freq input")), "clicking the frequency does not open typing");
+  await p.evaluate(() => useSpot({ call: "SP9OFF", freq_khz: 7012.5, mode: "CW", comment: "" })); await sleep(100);
+  ok(await p.$eval("#call", e => e.value) === "SP9OFF", "a spot clicked: the callsign goes into the form");
+  const off1 = { f: (await calls(p, "cat_set_freq")).length, m: (await calls(p, "cat_set_mode")).length, w: (await calls(p, "cat_set_power")).length };
+  ok(JSON.stringify(off1) === JSON.stringify(off0), `nothing sent to the radio: ${JSON.stringify(off0)} → ${JSON.stringify(off1)}`);
+  await p.evaluate(() => { $("call").value = ""; $("call").dispatchEvent(new Event("input", { bubbles: true })); });
+  await p.evaluate(() => window.FAKE.emit("cat", { type: "power", on: true })); await sleep(50);
+  ok(await p.evaluate(() => $("pwroff").hidden && !$("freq").classList.contains("off") && $("offtip").hidden), "radio on — normal again, hint gone");
+  await p.hover("#knob"); await p.mouse.wheel({ deltaY: -100 }); await sleep(100);
+  ok((await calls(p, "cat_set_freq")).at(-1)?.hz === 14074100, "radio on — the knob tunes (14.0741)");
+  await sleep(800); await state(p, 14074000, "PKTUSB"); await sleep(100);   // a read after the tuning pause
+
   // spot on the radio's frequency (cluster connected)
   await p.evaluate(() => { dxc.connected = true; dxc.server = "hamqth.com:7300"; });
   m = await menu(p);

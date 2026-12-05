@@ -153,6 +153,9 @@ Right-click on the radio bar: **„Reconnect to the radio”** (e.g. after plugg
 choose „Connect to the radio” or start Log4Wave again; also recent frequencies (with the mode), copying the frequency,
 a spot on the radio's frequency and the knob step.
 
+When the radio is off (e.g. wfweb with the IC-7300 switched off), the bar shows „radio off” and Log4Wave does not change
+the frequency, mode or power — the changes would not arrive, or the radio would carry them out only after switching on.
+
 ## 5. WSJT-X together with Log4Wave
 
 Only one program can open the radio's port, so WSJT-X reaches the radio through Log4Wave:
