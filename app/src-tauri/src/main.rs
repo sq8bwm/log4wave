@@ -557,6 +557,12 @@ fn cat_set_freq(state: tauri::State<CatState>, hz: u64) -> Result<(), String> {
     state.0.lock().map_err(|e| e.to_string())?.send(cat::Cmd::SetFreq(hz)).map_err(|e| e.to_string())
 }
 
+/// Connect to the radio again with the same settings (radio bar menu); our own rigctld is restarted.
+#[tauri::command]
+fn cat_reconnect(state: tauri::State<CatState>) -> Result<(), String> {
+    state.0.lock().map_err(|e| e.to_string())?.send(cat::Cmd::Reconnect).map_err(|e| e.to_string())
+}
+
 /// Radio power on/off: `\set_powerstat 1/0` via the CAT thread.
 #[tauri::command]
 fn cat_set_powerstat(state: tauri::State<CatState>, on: bool) -> Result<(), String> {
@@ -1303,7 +1309,7 @@ fn main() {
         return;
     }
     if let Some(addr) = arg_value(&args, "--cat") {
-        // CAT without a window (tests, diagnostics): --cat host:port [--sweep from,step,count,every_ms] [--tune-ms N] [--set-clock [--clock-mode local|utc]] [--set-power W] [--seconds N]; JSON events.
+        // CAT without a window (tests, diagnostics): --cat host:port [--sweep from,step,count,every_ms] [--tune-ms N] [--set-clock [--clock-mode local|utc]] [--set-power W] [--reconnect-ms N] [--seconds N]; JSON events.
         // --sweep imitates turning the knob: count frequency changes every every_ms (NEVER on a real radio without consent)
         let (host, port) = addr.rsplit_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap_or(4532))).unwrap_or((addr.clone(), 4532));
         let c = cat::start_with(Arc::new(|v| println!("{}", serde_json::json!({"event": "cat", "data": v}))));
@@ -1337,6 +1343,11 @@ fn main() {
         }
         if let Some(w) = arg_value(&args, "--set-power").and_then(|v| v.parse::<f64>().ok()) {
             let _ = c.tx.send(cat::Cmd::SetPower(w));
+        }
+        // "Reconnect to the radio" (radio bar menu) after N ms — the same settings, a new connection
+        if let Some(ms) = arg_value(&args, "--reconnect-ms").and_then(|v| v.parse::<u64>().ok()) {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            let _ = c.tx.send(cat::Cmd::Reconnect);
         }
         if let Some(sw) = arg_value(&args, "--sweep") {
             let v: Vec<u64> = sw.split(',').filter_map(|x| x.trim().parse().ok()).collect();
@@ -1583,7 +1594,8 @@ fn main() {
             move_qsos,
             list_qsos, stats, js_log, add_qso, update_qso, delete_qsos, system_locale, list_locations, list_accounts, set_ui_zoom,
             list_fonts, sync_start, sync_running, list_pending, resolve, add_account, remove_account, backup_list, backup_now,
-            set_ui_lang, cat_config, cat_set_freq, cat_set_mode, cat_set_power, cat_set_ptt, cat_set_powerstat, udp_config, set_account_operator, account_stations, set_account_stations, lookup_call, lookup_photo, udp_out_config, udp_resend, dxc_config, dxc_send, cty_table
+            set_ui_lang, cat_config, cat_set_freq, cat_set_mode, cat_set_power, cat_set_ptt, cat_set_powerstat,
+            cat_reconnect, udp_config, set_account_operator, account_stations, set_account_stations, lookup_call, lookup_photo, udp_out_config, udp_resend, dxc_config, dxc_send, cty_table
         ])
         .build(tauri::generate_context!())
         .expect("error while running the application")

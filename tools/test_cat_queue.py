@@ -153,6 +153,8 @@ def server():
             c, _ = s.accept()
         except socket.timeout:
             continue
+        with st["lock"]:
+            st["conns"] = st.get("conns", 0) + 1
         threading.Thread(target=client, args=(c,), daemon=True).start()
     s.close()
 
@@ -268,6 +270,19 @@ r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--seconds", "2"], cap
 ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
 sts = [e for e in ev if e.get("type") == "state"]
 ok(sts and sts[-1].get("tx_ranges") == [] and sts[-1]["freq_hz"] == 7074000, f"rigctld without \\dump_state — empty list, reading works ({sts and sts[-1].get('tx_ranges')})")
+st["dump_state"] = True
+# "Reconnect to the radio" (radio bar menu): the same settings, a new connection; while transmitting — first T 0
+st["conns"] = 0
+r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--reconnect-ms", "700", "--seconds", "2"], capture_output=True, text=True, timeout=60)
+ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
+ok(st["conns"] == 2 and len([e for e in ev if e.get("type") == "state"]) >= 2 and not [e for e in ev if e.get("type") in ("lost", "off")],
+   f"reconnect: a second connection, reads continue, no \"lost\" / \"off\" ({st['conns']} connections)")
+st["conns"] = 0; st["ptt"] = []; st["ptt_on"] = False
+r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--ptt-ms", "0", "--reconnect-ms", "700", "--seconds", "2"], capture_output=True, text=True, timeout=60)
+ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
+pe = [(e.get("on"), e.get("reason")) for e in ev if e.get("type") == "ptt"]
+ok([x[0] for x in st["ptt"]] == ["T 1", "T 0"] and (False, "config") in pe and st["conns"] == 2,
+   f"reconnect while transmitting: T 0 first ({[x[0] for x in st['ptt']]}, events {pe}, {st['conns']} connections)")
 st["stop"] = True
 print(f"FAILED: {fails}" if fails else "all OK")
 sys.exit(1 if fails else 0)

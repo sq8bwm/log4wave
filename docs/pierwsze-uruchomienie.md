@@ -148,6 +148,11 @@ Potem w programie:
 Gdy radio nie odpowiada, Log4Wave napisze, co sprawdzić (port, prędkość, czy radio włączone, czy port nie jest zajęty).
 FTX-1 ma w Hamlibie obsługę oznaczoną jako „Beta” — jeśli coś działa dziwnie (emisje, moc, nadawanie), daj znać.
 
+Prawy przycisk myszy na pasku radia: **„Połącz ponownie z radiem”** (np. po ponownym podłączeniu kabla albo restarcie
+wfweb), **„Rozłącz radio na chwilę”** — port wolny dla innego programu (np. programu producenta radia), aż wybierzesz
+„Połącz z radiem” albo uruchomisz Log4Wave od nowa; do tego ostatnie częstotliwości (z emisją), kopiowanie
+częstotliwości, spot na częstotliwości radia i krok pokrętła.
+
 ## 5. WSJT-X razem z Log4Wave
 
 Port radia może mieć otwarty tylko jeden program, więc WSJT-X łączy się z radiem przez Log4Wave:

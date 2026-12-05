@@ -148,6 +148,11 @@ Then in the program:
 If the radio does not answer, Log4Wave says what to check (port, speed, radio switched on, port used by another
 program). FTX-1 support in Hamlib is marked „Beta” — if something behaves oddly (modes, power, transmit), let me know.
 
+Right-click on the radio bar: **„Reconnect to the radio”** (e.g. after plugging the cable in again or restarting wfweb),
+**„Disconnect the radio for a while”** — the port is free for another program (e.g. the radio maker's software) until you
+choose „Connect to the radio” or start Log4Wave again; also recent frequencies (with the mode), copying the frequency,
+a spot on the radio's frequency and the knob step.
+
 ## 5. WSJT-X together with Log4Wave
 
 Only one program can open the radio's port, so WSJT-X reaches the radio through Log4Wave:

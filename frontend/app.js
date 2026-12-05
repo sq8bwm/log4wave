@@ -383,12 +383,12 @@ function showRadio() {
   $(id).classList.toggle("click", APP && catConnected && !manual); $(id).title = APP && catConnected && !manual ? t(id === "rmode" ? "radio.mode.pick" : id === "rband" ? "radio.band.pick" : "radio.power.pick") : ""; }
   $("catdot").className = "dot" + (catOff ? " manual" : !catConnected ? " lost" : manual ? " manual" : "");
   $("catdot").title = !APP ? (catConnected ? t("radio.cat.connected") : t("radio.cat.lost"))
-    : catOff ? t("radio.cat.off") : catConnected ? t("radio.cat.ok", { rig: catRig || catCfg.host }) : t("radio.cat.down", { err: catErr || "…" });
+    : catOff ? t(catPaused ? "radio.cat.paused" : "radio.cat.off") : catConnected ? t("radio.cat.ok", { rig: catRig || catCfg.host }) : t("radio.cat.down", { err: catErr || "…" });
   showPower();
   $("catmode").textContent = manual ? t("radio.manual") : t("radio.cat");
   $("catmode").disabled = !catConnected;
   $("catwarn").hidden = catConnected || catOff;
-  if (APP) $("rrig").textContent = catOff ? t("radio.rig.manual") : catRig || `rigctld ${catCfg.host}:${catCfg.port}`;
+  if (APP) $("rrig").textContent = catOff ? t(catPaused ? "radio.rig.paused" : "radio.rig.manual") : catRig || `rigctld ${catCfg.host}:${catCfg.port}`;
   if (typeof dxcSuggest === "function" && typeof dxc !== "undefined") dxcSuggest();
   applyRstDefault();
 }
@@ -431,7 +431,7 @@ function catClockHtml() {
 }
 function catStatus() {
   return [!APP ? "--dim" : catOff ? "--dim" : catConnected ? "--ok" : "--bad", !APP ? t("settings.cat.mock")
-    : catOff ? t("radio.cat.off") : catConnected ? t("settings.cat.status.ok", { rig: catRig, f: (freq).toFixed(6), mode }) : t("settings.cat.status.down", { err: catErr || "…" })];
+    : catOff ? t(catPaused ? "radio.cat.paused" : "radio.cat.off") : catConnected ? t("settings.cat.status.ok", { rig: catRig, f: (freq).toFixed(6), mode }) : t("settings.cat.status.down", { err: catErr || "…" })];
 }
 // source for the settings window: manual (no CAT), rigctld or a radio over USB
 const catSrc = () => !catCfg.enabled ? "manual" : catCfg.source === "usb" ? "usb" : "rigctld";
@@ -466,11 +466,22 @@ const CAT_OS_KEYS = {
 const catPortsNote = () => catPorts.length ? t("settings.cat.serial.list", { list: catPorts.map(p => p.name ? `${p.port} — ${p.name}` : p.port).join("; ") }) : t(CAT_OS_KEYS[OS].none);
 const catUsbNote = () => t(CAT_OS_KEYS[OS].note, { port: catRigPort || 4532 }) + (catModels.error ? " · " + catModels.error : "");
 let catRigPort = 0;   // port of our own rigctld ("state" event → rig_port), for the WSJT-X hint
+// catPaused: disconnected for a while from the radio bar menu (another program needs the radio; our own rigctld stops and
+// frees the port) — not saved, the next start connects again; "Save" in ⚙ → Radio connects too
+let catPaused = false;
 function applyCat() {
   localStorage.setItem("log4wave-cat", JSON.stringify(catCfg));
-  catOff = !catCfg.enabled; catErr = ""; catRig = "";
-  if (catCfg.enabled) { catConnected = false; if (!manual) { manual = true; manualForced = true; } else manualForced = true; }
-  if (APP) api("cat_config", { cfg: catCfg }).catch(e => { catErr = String(e); });
+  const on = catCfg.enabled && !catPaused;
+  catOff = !on; catErr = ""; catRig = "";
+  if (!on) { catConnected = false; manual = true; manualForced = false; }   // as the "off" event from cat.rs — at once
+  else { catConnected = false; if (!manual) { manual = true; manualForced = true; } else manualForced = true; }
+  if (APP) api("cat_config", { cfg: { ...catCfg, enabled: on } }).catch(e => { catErr = String(e); });
+  showRadio();
+}
+// the same settings again — e.g. after restarting wfweb or reconnecting the radio's cable (cat.rs: Reconnect)
+function reconnectCat() {
+  catConnected = false; catErr = ""; if (!manual) { manual = true; manualForced = true; }
+  api("cat_reconnect").catch(e => { catErr = String(e); showRadio(); });
   showRadio();
 }
 if (APP) { window.__TAURI__.event.listen("cat", ev => onCat(ev.payload)); setTimeout(applyCat, 0); }
@@ -612,6 +623,54 @@ function radioMenu(anchor, items, cur, pick) {
   const esc_ = e => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); } };
   m.addEventListener("click", e => { const v = e.target.dataset.v; if (v !== undefined) { close(); pick(v); } });
   setTimeout(() => { document.addEventListener("mousedown", out, true); document.addEventListener("keydown", esc_, true); }, 0);
+}
+// recent frequencies (radio bar menu): places where the radio stayed at least 10 s, with the radio's mode — a quick way back
+// e.g. after jumping to a spot; newest first, saved (they are still useful after a restart)
+const QSY_DWELL_MS = 10000, QSY_NEAR_HZ = 500, QSY_MAX = 8;
+let qsyRecent = (() => { try { const a = JSON.parse(localStorage.getItem("log4wave-qsy") || "[]"); return Array.isArray(a) ? a.filter(x => x && x.hz > 0) : []; } catch (e) { return []; } })();
+let qsyDwell = null;
+function qsyTrack(now = Date.now()) {
+  if (!catLive()) { qsyDwell = null; return; }
+  const hz = Math.round(freq * 1e6);
+  if (!qsyDwell || Math.abs(hz - qsyDwell.hz) > QSY_NEAR_HZ) { qsyDwell = { hz, since: now }; return; }
+  if (now - qsyDwell.since < QSY_DWELL_MS) return;
+  const e = { hz, mode: rigModeRaw || mode };
+  const next = [e, ...qsyRecent.filter(x => Math.abs(x.hz - hz) > QSY_NEAR_HZ)].slice(0, QSY_MAX);
+  if (JSON.stringify(next) === JSON.stringify(qsyRecent)) return;
+  qsyRecent = next; localStorage.setItem("log4wave-qsy", JSON.stringify(qsyRecent));
+}
+setInterval(qsyTrack, 2000);
+// MHz with at least 3 decimals, without trailing zeros: 14.074, 7.1535, 14.100
+const fmtMHz = hz => { const [a, b] = (hz / 1e6).toFixed(6).split("."); const d = b.replace(/0+$/, ""); return `${a}.${d.length < 3 ? d.padEnd(3, "0") : d}`; };
+const rigModeLabel = v => (RIG_MODE_MENU().find(x => x[1] === v) || [RIG_MODES[v] || v])[0].replace(/\s*\(.*\)$/, "");   // "USB-D (dane, FT8)" → "USB-D"
+function qsyGo(e) {
+  if (e.mode && e.mode !== rigModeRaw) { rigModeRaw = e.mode; mode = RIG_MODES[e.mode] || e.mode; api("cat_set_mode", { mode: e.mode }).catch(() => {}); }
+  setFreqHz(e.hz, true); $("call").focus();
+}
+// right-click on the radio bar: connection, frequency, knob step, CAT / manual, settings — only what works right now
+function radioBarMenu(x, y) {
+  const hz = Math.round(freq * 1e6), items = [];
+  if (APP && catCfg.enabled) {
+    if (!catPaused) items.push([t("radio.menu.reconnect"), reconnectCat], [t("radio.menu.pause"), () => { catPaused = true; applyCat(); }]);
+    else items.push([t("radio.menu.resume"), () => { catPaused = false; applyCat(); }]);
+  }
+  const pend = pwr.pending !== null && Date.now() - pwr.since < 30000;
+  if (!$("pwrbtn").hidden && !pend && pwr.on !== null) items.push([t(pwr.on ? "radio.menu.pwr.off" : "radio.menu.pwr.on"), () => $("pwrbtn").click()]);
+  items.push("-", [t("radio.menu.copy", { f: fmtMHz(hz) }), () => copyText(fmtMHz(hz))]);
+  if (APP && dxc.connected) {
+    const call = $("call").value.trim().toUpperCase(), m = /^PKT/.test(rigModeRaw) && catLive() ? "" : ["USB", "LSB"].includes(mode) ? "SSB" : mode;
+    items.push([t("radio.menu.spot", { f: (hz / 1000).toFixed(1) }), () => spotDialog({ freq: hz / 1e6, callsign: call, mode: m })]);
+  }
+  const recent = catLive() ? qsyRecent.filter(e => Math.abs(e.hz - hz) > QSY_NEAR_HZ) : [];
+  if (recent.length) items.push("-", [t("radio.menu.recent"), null],
+    ...recent.map(e => [`   ${fmtMHz(e.hz)} · ${rigModeLabel(e.mode)} · ${bandOf(e.hz / 1e6)}`, () => qsyGo(e)]));
+  const ks = $("kstep");
+  items.push("-", [t("radio.menu.kstep"), null], ...[...ks.options].map(o => [(o.selected ? "✓ " : "   ") + o.textContent,
+    () => { ks.value = o.value; ks.dispatchEvent(new Event("change")); }]));
+  items.push("-");
+  if (catConnected) items.push([t(manual ? "radio.menu.cat" : "radio.menu.manual"), () => $("catmode").click()]);
+  if (APP) items.push([t("radio.menu.settings"), () => { setSec = "cat"; openSettings(); }]);
+  ctxMenu(x, y, items.filter((it, i, a) => it !== "-" || (i > 0 && i < a.length - 1 && a[i - 1] !== "-")));
 }
 $("rmode").addEventListener("click", () => {
   if (!catLive()) return;
@@ -2576,7 +2635,8 @@ const openUrl = url => (APP ? api("open_url", { url }) : Promise.resolve(window.
 function ctxMenu(x, y, items) {
   $("ctxmenu")?.remove();
   const m = document.createElement("div"); m.id = "ctxmenu";
-  m.innerHTML = items.map((it, i) => it === "-" ? "<hr>" : `<div data-i="${i}"${it[2] ? ' class="danger"' : ""}>${esc(it[0])}</div>`).join("");
+  // [label, null] — a heading row, not clickable (e.g. "Knob step" above its values)
+  m.innerHTML = items.map((it, i) => it === "-" ? "<hr>" : !it[1] ? `<div class="hdr">${esc(it[0])}</div>` : `<div data-i="${i}"${it[2] ? ' class="danger"' : ""}>${esc(it[0])}</div>`).join("");
   document.body.appendChild(m);
   const r = m.getBoundingClientRect();
   m.style.left = Math.min(x, innerWidth - r.width - 4) + "px"; m.style.top = Math.min(y, innerHeight - r.height - 4) + "px";
@@ -2589,6 +2649,7 @@ function ctxMenu(x, y, items) {
 document.addEventListener("contextmenu", e => {
   if (e.target.closest("#head")) { e.preventDefault(); openColsMenu(e.clientX, e.clientY); return; }
   if (e.target.closest("#map.osm")) { e.preventDefault(); openMapMenu(e.clientX, e.clientY); return; }
+  if (e.target.closest("#radio") && !e.target.closest("input")) { e.preventDefault(); radioBarMenu(e.clientX, e.clientY); return; }   // frequency being typed — the system menu
   if (e.target.closest("#spots")) {   // spot list: sources (selectable in the menu and in the right-click menu)
     e.preventDefault();
     const cl = dxcCfg.host ? [(dxcCfg.enabled ? "✓ " : "   ") + t("dxc.menu.cluster", { server: `${dxcCfg.host}:${dxcCfg.port}` }), () => setCluster(!dxcCfg.enabled)]
@@ -3808,6 +3869,7 @@ function dxcStatus() {
 function spotCmd(q) {
   if (!q) return "";
   const m = ["USB", "LSB"].includes(q.submode) || q.mode === "SSB" ? "SSB" : (q.submode || q.mode || "");
+  if (!q.callsign) return `DX ${q.freq ? (q.freq * 1000).toFixed(1) : ""} `;   // spot from the radio bar, nothing in the form yet — the callsign comes next
   return `DX ${q.freq ? (q.freq * 1000).toFixed(1) : ""} ${q.callsign}${m ? " " + m : ""}`;
 }
 function spotDialog(q) {
@@ -4373,7 +4435,7 @@ $("setmenu").addEventListener("click", async e => {
       port: port > 0 && port < 65536 ? port : CAT_DEFAULT.port, poll_ms: poll >= 100 && poll <= 10000 ? poll : CAT_DEFAULT.poll_ms,
       tune_ms: tune >= 50 && tune <= 5000 ? tune : CAT_DEFAULT.tune_ms, tune_v2: 1, set_clock: $("catclockon").checked, clock_mode: $("catclockmode").value,
       ptt_max_s: catCfg.ptt_max_s || CAT_DEFAULT.ptt_max_s };
-    applyCat(); showSettings();
+    catPaused = false; applyCat(); showSettings();
   }
   if (b.id === "wlpending") { closeSettings(); openDecisions(); }
   if (b.dataset.wlSync) startSync([Number(b.dataset.wlSync)]);

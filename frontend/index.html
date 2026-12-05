@@ -346,6 +346,7 @@
   #mapmenu .dim b { color: var(--text); min-width: 3em; text-align: right; } #mapmenu .act { padding: 3px 12px; cursor: pointer; }
   #mapmenu .legend { padding: 3px 12px; color: var(--dim); font-size: 12px; line-height: 1.5; white-space: pre-line; }
   #mapmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  #ctxmenu div.hdr { color: var(--dim); cursor: default; font-size: 12px; padding-top: 4px; } #ctxmenu div.hdr:hover { background: none; }
   #ctxmenu div.danger { color: var(--bad); } #ctxmenu hr { border: 0; border-top: 1px solid var(--line); margin: 3px 0; }
   #radiomenu div { padding: 3px 14px; cursor: pointer; white-space: nowrap; } #radiomenu div:hover, #radiomenu div.on { background: var(--hover); }
   #dxcstat { margin-left: 14px; color: var(--ok); cursor: pointer; } #dxcstat.bad { color: var(--bad); }
@@ -601,6 +602,7 @@ if (window.__TAURI__) document.documentElement.classList.add("app");
     <tr><td data-i18n="help.radio.knob.k">pokrętło</td><td data-i18n="help.radio.knob">kółko myszy albo przeciąganie w kółko; krok z listy obok</td></tr>
     <tr><td data-i18n="help.radio.freq.k">klik na częstotliwość</td><td data-i18n="help.radio.freq">wpisz częstotliwość</td></tr>
     <tr><td data-i18n="help.radio.cat.k">CAT / Ręcznie</td><td data-i18n="help.radio.cat">dane z radia albo wpisywane ręcznie (przy braku połączenia — samo)</td></tr>
+    <tr><td data-i18n="help.radio.menu.k">prawy przycisk na pasku radia</td><td data-i18n="help.radio.menu">połącz ponownie, rozłącz na chwilę, ostatnie częstotliwości, kopiuj częstotliwość, spot, krok pokrętła</td></tr>
   </table>
   <h4 data-i18n="help.general">Ogólne</h4><table>
     <tr><td><kbd>F1</kbd></td><td data-i18n="help.general.f1">ta pomoc</td></tr>

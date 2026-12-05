@@ -136,6 +136,8 @@ pub enum Cmd {
     SetPtt(bool),
     /// radio power (the radio can be switched on through wfweb) — `\set_powerstat 1/0`
     SetPowerstat(bool),
+    /// connect again with the same settings (radio bar menu): drops the connection, our own rigctld is restarted
+    Reconnect,
 }
 
 pub struct Cat {
@@ -380,25 +382,40 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 cmds.push(c);
             }
             for c in cmds {
+                // new settings, or the same ones again on request (Reconnect) — the connection starts from scratch
+                let restart = match &c {
+                    Cmd::Config(n) => cfg.as_ref() != Some(n),
+                    Cmd::Reconnect => cfg.is_some(),
+                    _ => false,
+                };
+                if restart {
+                    // while transmitting — first end the transmission on the old connection
+                    if ptt_on.is_some() {
+                        let ok = conn.as_mut().map(|k| k.set("T 0").is_ok()).unwrap_or(false);
+                        eprintln!("{} CAT: transmission stopped by a settings change or reconnect ({})", ts(), if ok { "T 0" } else { "T 0 FAILED" });
+                        emit(json!({"type": "ptt", "on": false, "reason": "config", "ok": ok}));
+                        ptt_on = None;
+                        pending_ptt = None;
+                    }
+                    conn = None;
+                    last = None;
+                    awaiting = None;
+                    sent = None;
+                    powerstat = None;
+                    powerstat_ok = true;
+                    last_err.clear();
+                    next_try = Instant::now();
+                }
                 match c {
+                    Cmd::Reconnect => {
+                        if restart {
+                            eprintln!("{} CAT: reconnecting (radio bar menu)", ts());
+                            crate::rigctld::stop();   // our own rigctld ("usb" source) is started again below
+                            own_port = 0;
+                        }
+                    }
                     Cmd::Config(n) => {
-                        if cfg.as_ref() != Some(&n) {
-                            // settings changed while transmitting — first end the transmission on the old connection
-                            if ptt_on.is_some() {
-                                let ok = conn.as_mut().map(|k| k.set("T 0").is_ok()).unwrap_or(false);
-                                eprintln!("{} CAT: transmission stopped by a settings change ({})", ts(), if ok { "T 0" } else { "T 0 FAILED" });
-                                emit(json!({"type": "ptt", "on": false, "reason": "config", "ok": ok}));
-                                ptt_on = None;
-                                pending_ptt = None;
-                            }
-                            conn = None;
-                            last = None;
-                            awaiting = None;
-                            sent = None;
-                            powerstat = None;
-                            powerstat_ok = true;
-                            last_err.clear();
-                            next_try = Instant::now();
+                        if restart {
                             if !n.enabled {
                                 emit(json!({"type": "off"}));
                             }
