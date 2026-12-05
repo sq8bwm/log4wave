@@ -201,6 +201,14 @@ console.log("radio bar menu (Polish):");
   ok(await p.evaluate(() => !catPaused) && (await calls(p, "cat_config")).at(-1).cfg.enabled === true, "\"Zastosuj\" in the radio settings connects again");
   await p.evaluate(() => closeSettings());
 
+  // wfweb with the fix refuses a change (RPRT -20): cat.rs sends "power" off with refused, a refused "T 1" — "ptt" rig_off
+  await state(p, 14074000, "PKTUSB"); await p.evaluate(() => window.FAKE.emit("cat", { type: "power", on: true })); await sleep(50);
+  await p.evaluate(() => window.FAKE.emit("cat", { type: "power", on: false, refused: true })); await sleep(50);
+  ok(await p.evaluate(() => !$("offtip").hidden && /zmiana nie pójdzie do radia/.test($("offtip").textContent) && !$("pwroff").hidden), "refused change (RPRT -20) → radio off, hint");
+  await p.evaluate(() => window.FAKE.emit("cat", { type: "ptt", on: false, reason: "rig_off", ok: false })); await sleep(50);
+  ok(await p.evaluate(() => /nie nadaję/.test($("offtip").textContent) && !pttOn && !document.querySelector("#uidlg:not([hidden])")), "refused transmitting → hint, no dialog");
+  await p.evaluate(() => window.FAKE.emit("cat", { type: "power", on: true })); await sleep(50);
+
   // in the frequency field being typed — the system menu (Cut / Copy / Paste)
   await p.click("#freq"); await sleep(100);
   const sys = await p.evaluate(() => { const i = $("freq").querySelector("input"); if (!i) return null;

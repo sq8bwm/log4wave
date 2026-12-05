@@ -544,6 +544,7 @@ function showPower() {
 }
 function onPower(p) {
   if (p.unsupported) pwr.unsupported = true;
+  if (p.refused) offHint();   // wfweb refused a change: the radio is off (RPRT -20 — the state from \get_powerstat lagged behind)
   if (p.error) uiDialog({ title: t("radio.pwr.title"), message: String(p.error), cancel: null });
   if ("pending" in p && p.pending !== undefined && p.pending !== null) { pwr.pending = p.pending; pwr.since = Date.now(); }
   else if (p.on !== undefined && p.on !== null) { pwr.on = p.on; if (pwr.pending === p.on) pwr.pending = null; }
@@ -584,6 +585,7 @@ function onPtt(p) {
   pttWait = false; pttOn = !!p.on; showTx();
   if (p.reason === "timeout") uiDialog({ title: t("radio.ptt.stop.title"), message: t("radio.ptt.timeout", { s: catCfg.ptt_max_s }), cancel: null });
   if (p.reason === "lost") uiDialog({ title: t("radio.ptt.err.title"), message: t("radio.ptt.lost"), cancel: null, danger: true });
+  if (p.reason === "rig_off") offHint("radio.off.ptt");   // wfweb refused "T 1": the radio is off
 }
 function knobPress() {
   if (knobCfg.press === "ptt") setPtt(!pttOn);

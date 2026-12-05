@@ -101,6 +101,15 @@ def client(c):
     for raw in f:
         cmd = raw.decode().strip()
         with st["lock"]:
+            # wfweb with the fix from 5.12: radio off → changes refused with RPRT -20 (RIG_EPOWER); "rig_off_stale" — the
+            # \get_powerstat read still says 1 (state lagging behind), so the logger sends and gets refused
+            if st.get("rig_off") and (cmd.startswith(("F ", "M ", "L ")) or cmd in ("T 1", "T 0")):
+                st.setdefault("refused", []).append(cmd)
+                try:
+                    c.sendall(b"RPRT -20\n")
+                except OSError:
+                    return
+                continue
             if cmd.startswith("F "):
                 st["queue"].append(int(cmd[2:])); st["sets"] += 1; st["asked"] = int(cmd[2:])
                 st["maxq"] = max(st["maxq"], len(st["queue"]))
@@ -124,7 +133,7 @@ def client(c):
             elif cmd.startswith("M "):
                 out = "RPRT 0\n"
             elif cmd == "\\get_powerstat":   # power on/off — like wfweb: 0/1
-                out = "1\n" if st.get("pwr_on", True) else "0\n"
+                out = "1\n" if st.get("pwr_on", True) and (not st.get("rig_off") or st.get("rig_off_stale")) else "0\n"
             elif cmd.startswith("\\set_powerstat "):
                 st["pwr_on"] = cmd.split()[1] == "1"; st.setdefault("powerstat", []).append(cmd); out = "RPRT 0\n"
             elif cmd in ("T 1", "T 0"):   # transmit — with a timestamp, to check the time limit
@@ -283,6 +292,19 @@ ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
 pe = [(e.get("on"), e.get("reason")) for e in ev if e.get("type") == "ptt"]
 ok([x[0] for x in st["ptt"]] == ["T 1", "T 0"] and (False, "config") in pe and st["conns"] == 2,
    f"reconnect while transmitting: T 0 first ({[x[0] for x in st['ptt']]}, events {pe}, {st['conns']} connections)")
+# radio off, wfweb with the fix: F / T 1 refused with RPRT -20 — the connection stays, the change is dropped, the window
+# learns that the radio is off ("power" off, refused); transmitting refused → "ptt" off with the reason rig_off
+st.update({"rig_off": True, "rig_off_stale": True, "refused": [], "conns": 0, "ptt": [], "ptt_on": False, "pwr_on": True})
+r = subprocess.run([LOGGER, "--cat", f"127.0.0.1:{PORT}", "--sweep", "3700000,100,5,25", "--ptt-ms", "0", "--seconds", "3"], capture_output=True, text=True, timeout=60)
+ev = [json.loads(l)["data"] for l in r.stdout.splitlines() if l.startswith("{")]
+lost = [e for e in ev if e.get("type") == "lost"]
+pw = [e for e in ev if e.get("type") == "power" and e.get("refused")]
+pe = [(e.get("on"), e.get("reason")) for e in ev if e.get("type") == "ptt"]
+ok(not lost and st["conns"] == 1, f"RPRT -20: the connection stays ({st['conns']} connection(s), lost: {[e.get('error') for e in lost]})")
+ok(pw and pw[-1]["on"] is False and (False, "rig_off") in pe and "T 1" in st["refused"] and any(x.startswith("F ") for x in st["refused"]),
+   f"RPRT -20: \"power\" off (refused), transmitting off with the reason rig_off (refused: {st['refused'][:4]}, ptt events {pe})")
+ok(len(st["refused"]) <= 4, f"refused changes are dropped, not retried over and over ({len(st['refused'])} refused)")
+st.update({"rig_off": False, "rig_off_stale": False})
 st["stop"] = True
 print(f"FAILED: {fails}" if fails else "all OK")
 sys.exit(1 if fails else 0)

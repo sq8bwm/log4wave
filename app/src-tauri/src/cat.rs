@@ -683,6 +683,34 @@ pub fn start_with(emit_fn: Arc<dyn Fn(serde_json::Value) + Send + Sync>) -> Cat 
                 }
                 Ok(())
             })();
+            // RPRT -20 = Hamlib RIG_EPOWER ("Rig not powered on"): wfweb with the fix from 5.12 refuses changes while the radio
+            // is off (before, it accepted them and the radio carried them out after switching on). The connection is fine —
+            // the change is dropped and the window learns that the radio is off (no tuning, no transmitting there).
+            let r = match r {
+                Err(e) if e.ends_with("RPRT -20") => {
+                    eprintln!("{} CAT: radio not powered on — change dropped ({e})", ts());
+                    pending_freq = None;
+                    first_req = None;
+                    pending_mode = None;
+                    pending_power = None;
+                    awaiting = None;
+                    sent = None;
+                    // a radio that is off does not transmit — also forget our transmit state (otherwise the time limit would
+                    // keep sending "T 0", refused again)
+                    let was_tx = ptt_on.take().is_some() | (pending_ptt.take() == Some(true));
+                    if was_tx {
+                        emit(json!({"type": "ptt", "on": false, "reason": "rig_off", "ok": false}));
+                    }
+                    if powerstat != Some(false) {
+                        eprintln!("{} CAT: radio off", ts());
+                        powerstat = Some(false);
+                    }
+                    emit(json!({"type": "power", "on": false, "refused": true}));
+                    powerstat_at = Instant::now();
+                    Ok(())
+                }
+                other => other,
+            };
             if let Err(e) = r {
                 let e = usb_hint(&c, e);
                 if e != last_err {
